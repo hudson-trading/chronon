@@ -1,0 +1,43 @@
+# CI base image for chronon test jobs.
+# Pre-bakes deadsnakes Python versions and build dependencies to speed up CI.
+#
+# Build and push:
+#   podman build -t chronon-ci:latest -f Dockerfile.ci .
+#   podman login harbor.hudson-trading.com
+#   podman tag chronon-ci:latest harbor.hudson-trading.com/python-at-hrt/chronon-ci:latest
+#   podman push harbor.hudson-trading.com/python-at-hrt/chronon-ci:latest
+
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Install base dependencies + Python build deps
+RUN apt-get update -qq && \
+    apt-get install -y -qq \
+        curl \
+        build-essential \
+        git \
+        gdb \
+        gpg \
+        pkg-config \
+        libssl-dev \
+        zlib1g-dev \
+        libbz2-dev \
+        libreadline-dev \
+        libsqlite3-dev \
+        libffi-dev \
+        liblzma-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Add deadsnakes PPA
+RUN curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776" | \
+    gpg --dearmor -o /usr/share/keyrings/deadsnakes.gpg && \
+    echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" > /etc/apt/sources.list.d/deadsnakes.list
+
+# Install all Python versions from deadsnakes
+RUN apt-get update -qq && \
+    apt-get install -y -qq \
+        python3.13 python3.13-dbg \
+        python3.14 python3.14-dbg python3.14-nogil libpython3.14-nogil \
+        python3.15 python3.15-dbg python3.15-nogil libpython3.15-nogil \
+    && rm -rf /var/lib/apt/lists/*

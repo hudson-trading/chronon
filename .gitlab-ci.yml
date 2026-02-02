@@ -86,41 +86,26 @@ test-hrt-3.12:
 
 test-deadsnakes:
   stage: build
-  image: ubuntu:24.04
+  image: harbor.hudson-trading.com/python-at-hrt/chronon-ci:latest
   cache:
     key: "deadsnakes-$PYTHON_VERSION-$CI_COMMIT_REF_SLUG"
     paths:
       - .cargo/registry
       - .cargo/git
       - target/
-      - .python/
   parallel:
     matrix:
       - PYTHON_VERSION: "3.13"
-        PYTHON_PKG: "python3.13"
-        PYTHON_DBG: "python3.13-dbg"
         PYTHON_EXE: "/usr/bin/python3.13"
       - PYTHON_VERSION: "3.14"
-        PYTHON_PKG: "python3.14"
-        PYTHON_DBG: "python3.14-dbg"
         PYTHON_EXE: "/usr/bin/python3.14"
       - PYTHON_VERSION: "3.14t"
-        PYTHON_PKG: "python3.14-nogil"
-        PYTHON_DBG: "libpython3.14-nogil"
         PYTHON_EXE: "/usr/bin/python3.14t"
       - PYTHON_VERSION: "3.15"
-        PYTHON_PKG: "python3.15"
-        PYTHON_DBG: "python3.15-dbg"
         PYTHON_EXE: "/usr/bin/python3.15"
       - PYTHON_VERSION: "3.15t"
-        PYTHON_PKG: "python3.15-nogil"
-        PYTHON_DBG: "libpython3.15-nogil"
         PYTHON_EXE: "/usr/bin/python3.15t"
   before_script:
-    - apt-get update -qq
-    - apt-get install -y -qq curl build-essential gdb gpg
-    - *install_deadsnakes
-    - apt-get install -y -qq $PYTHON_PKG $PYTHON_DBG
     - *install_rust
   script:
     - $PYTHON_EXE --version
@@ -134,17 +119,13 @@ test-deadsnakes:
 
 coverage:
   stage: build
-  image: ubuntu:24.04
+  image: harbor.hudson-trading.com/python-at-hrt/chronon-ci:latest
   <<: *cache
   before_script:
-    - apt-get update -qq
-    - apt-get install -y -qq curl build-essential git gdb gpg
     - *install_rust
     - rustup component add llvm-tools-preview
     - cargo install cargo-llvm-cov
     - *install_hrt_python
-    - *install_deadsnakes
-    - apt-get install -y -qq python3.13 python3.13-dbg python3.14 python3.14-dbg python3.14-nogil libpython3.14-nogil python3.15 python3.15-dbg python3.15-nogil libpython3.15-nogil
   script:
     - export PATH="$PYTHON_PREFIX/bin:$PATH"
     - export LD_LIBRARY_PATH="$PYTHON_PREFIX/lib:$LD_LIBRARY_PATH"
