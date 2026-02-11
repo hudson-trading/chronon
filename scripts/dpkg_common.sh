@@ -7,8 +7,6 @@
 #   SCRIPT_NAME     -- display name for usage text
 #
 
-# ── Argument parsing ────────────────────────────────────────────────
-
 dpkg_parse_args() {
     SOURCE_DIR=""
     OUTPUT_DIR="./output"
@@ -57,8 +55,6 @@ EOF
     exit 0
 }
 
-# ── Validation ──────────────────────────────────────────────────────
-
 dpkg_validate() {
     if [[ -z "$SOURCE_DIR" ]]; then
         echo "Error: No source directory specified." >&2
@@ -84,8 +80,6 @@ dpkg_validate() {
         exit 1
     fi
 }
-
-# ── Build ───────────────────────────────────────────────────────────
 
 dpkg_build() {
     local PACKAGE_NAME PACKAGE_VERSION

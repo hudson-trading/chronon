@@ -7,6 +7,7 @@ stages:
   - build
   - test
   - integration
+  - package
   - coverage
   - report
 
@@ -354,6 +355,70 @@ core-dump-test:
       kill $PID 2>/dev/null || true
 
       echo "All core dump tests passed!"
+  <<: *rules
+
+
+wheels:
+  stage: package
+  image: python:3.12
+  services:
+    - name: docker:dind
+      entrypoint: ["env", "-u", "DOCKER_HOST"]
+      command: ["dockerd-entrypoint.sh"]
+  variables:
+    DOCKER_HOST: tcp://docker:2375/
+    DOCKER_DRIVER: overlay2
+    DOCKER_TLS_CERTDIR: ""
+  parallel:
+    matrix:
+      - CIBW_BUILD: "cp312-*"
+      - CIBW_BUILD: "cp313-*"
+      - CIBW_BUILD: "cp314-*"
+  needs:
+    - job: test-hrt-3.12
+      artifacts: false
+    - job: test-deadsnakes
+      artifacts: false
+  script:
+    - curl -sSL https://get.docker.com/ | sh
+    - python -m pip install cibuildwheel==3.3.1
+    - cibuildwheel --output-dir wheelhouse
+  artifacts:
+    paths:
+      - wheelhouse/
+  <<: *rules
+
+.dpkg_test: &dpkg_test
+  - dpkg -i dpkg-output/chronon_*.deb
+  - apt-get install -f -y
+  - chronon --help
+
+dpkg:
+  stage: package
+  image: debian:$DEBIAN_RELEASE
+  parallel:
+    matrix:
+      - DEBIAN_RELEASE: trixie
+      - DEBIAN_RELEASE: bullseye
+  needs:
+    - job: test-hrt-3.12
+      artifacts: false
+    - job: test-deadsnakes
+      artifacts: false
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq build-essential devscripts debhelper dh-make fakeroot equivs
+    - mk-build-deps --install --tool "apt-get -y -qq" debian/control
+  script:
+    - dpkg-buildpackage -b -us -uc -j$(nproc)
+    - ls -la ../chronon_*.deb
+    - mkdir -p dpkg-output
+    - cp ../chronon_*.deb dpkg-output/
+    - *dpkg_test
+  artifacts:
+    paths:
+      - dpkg-output/*.deb
+    expire_in: 1 hour
   <<: *rules
 
 
