@@ -3,7 +3,12 @@ workflow:
     on_new_commit: interruptible
 
 stages:
+  - lint
   - build
+  - test
+  - integration
+  - coverage
+  - report
 
 default:
   interruptible: true
@@ -21,7 +26,7 @@ variables:
     key: "$CI_JOB_NAME-$CI_COMMIT_REF_SLUG"
     paths:
       - .cargo/registry
-      - .cargo/git
+      - .python/
       - target/
 
 .install_rust: &install_rust
@@ -31,28 +36,86 @@ variables:
 
 .install_hrt_python: &install_hrt_python
   - |
-    apt-get install -y -qq libssl-dev zlib1g-dev libbz2-dev libreadline-dev libsqlite3-dev libffi-dev liblzma-dev
-    git clone --depth 1 --branch "$HRT_PYTHON_BRANCH" "$HRT_PYTHON_REPO" /tmp/cpython
-    cd /tmp/cpython
-    ./configure --prefix="$PYTHON_PREFIX" --enable-shared --with-ensurepip=install
-    make -j$(nproc)
-    make install
-    cd -
+    if [ -x "$PYTHON_PREFIX/bin/python3" ]; then
+      echo "HRT Python already cached, skipping build"
+    else
+      apt-get install -y -qq libssl-dev zlib1g-dev libbz2-dev libreadline-dev libsqlite3-dev libffi-dev liblzma-dev
+      git clone --depth 1 --branch "$HRT_PYTHON_BRANCH" "$HRT_PYTHON_REPO" /tmp/cpython
+      cd /tmp/cpython
+      ./configure --prefix="$PYTHON_PREFIX" --enable-shared --with-ensurepip=install
+      make -j$(nproc)
+      make install
+      cd -
+    fi
   - export PATH="$PYTHON_PREFIX/bin:$PATH"
   - export LD_LIBRARY_PATH="$PYTHON_PREFIX/lib:$LD_LIBRARY_PATH"
-
-.install_deadsnakes: &install_deadsnakes
-  - curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776" | gpg --dearmor -o /usr/share/keyrings/deadsnakes.gpg
-  - echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" > /etc/apt/sources.list.d/deadsnakes.list
-  - apt-get update -qq
 
 .rules: &rules
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "master"
 
+.test_target: &test_target |
+  cat > /tmp/test_target.py << 'PYTHON_EOF'
+  import functools
+  import threading
+  import time
+
+  def deep_sleep():
+      time.sleep(1000)
+
+  def inner_callback():
+      deep_sleep()
+
+  def middle_callback():
+      inner_callback()
+
+  def sorted_key_callback(x):
+      middle_callback()
+      return x
+
+  def reduce_callback(acc, x):
+      sorted_key_callback(x)
+      return acc
+
+  def with_reduce():
+      functools.reduce(reduce_callback, range(1), 0)
+
+  def with_partial():
+      fn = functools.partial(with_reduce)
+      fn()
+
+  def outer_func():
+      with_partial()
+
+  def worker_thread():
+      outer_func()
+
+  threads = [threading.Thread(target=worker_thread, daemon=True) for _ in range(4)]
+  for t in threads:
+      t.start()
+  time.sleep(0.5)
+  print("ready", flush=True)
+  time.sleep(1000)
+  PYTHON_EOF
+
+
+fmt:
+  stage: lint
+  image: ubuntu:24.04
+  <<: *cache
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq curl build-essential
+    - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+    - source "$CARGO_HOME/env"
+    - rustup component add rustfmt
+  script:
+    - cargo fmt --all -- --check
+  <<: *rules
+
 clippy:
-  stage: build
+  stage: lint
   image: ubuntu:24.04
   <<: *cache
   before_script:
@@ -65,10 +128,30 @@ clippy:
     - cargo clippy --all-targets --all-features -- -D warnings
   <<: *rules
 
-test-hrt-3.12:
+
+compile:
   stage: build
+  image: harbor.hudson-trading.com/python-at-hrt/chronon-ci:latest
+  <<: *cache
+  needs: [fmt, clippy]
+  before_script:
+    - *install_rust
+  script:
+    - cargo build --all-features
+  artifacts:
+    paths:
+      - target/debug/chronon
+    expire_in: 1 hour
+  <<: *rules
+
+
+test-hrt-3.12:
+  stage: test
   image: ubuntu:24.04
   <<: *cache
+  needs:
+    - job: compile
+      artifacts: false
   before_script:
     - apt-get update -qq
     - apt-get install -y -qq curl build-essential git gdb
@@ -85,14 +168,16 @@ test-hrt-3.12:
   <<: *rules
 
 test-deadsnakes:
-  stage: build
+  stage: test
   image: harbor.hudson-trading.com/python-at-hrt/chronon-ci:latest
   cache:
     key: "deadsnakes-$PYTHON_VERSION-$CI_COMMIT_REF_SLUG"
     paths:
       - .cargo/registry
-      - .cargo/git
       - target/
+  needs:
+    - job: compile
+      artifacts: false
   parallel:
     matrix:
       - PYTHON_VERSION: "3.13"
@@ -117,15 +202,176 @@ test-deadsnakes:
       junit: target/nextest/default/junit.xml
   <<: *rules
 
-coverage:
-  stage: build
+doc:
+  stage: test
   image: harbor.hudson-trading.com/python-at-hrt/chronon-ci:latest
   <<: *cache
+  needs:
+    - job: compile
+      artifacts: false
+  before_script:
+    - *install_rust
+  script:
+    - RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
+  <<: *rules
+
+check-features:
+  stage: test
+  image: harbor.hudson-trading.com/python-at-hrt/chronon-ci:latest
+  <<: *cache
+  needs:
+    - job: compile
+      artifacts: false
+  before_script:
+    - *install_rust
+  script:
+    - cargo check --no-default-features
+    - cargo check --features native
+    - cargo check --features compression
+    - cargo check --all-features
+  <<: *rules
+
+
+smoke-test:
+  stage: integration
+  image: harbor.hudson-trading.com/python-at-hrt/chronon-ci:latest
+  needs:
+    - job: compile
+      artifacts: true
+    - job: test-hrt-3.12
+      artifacts: false
+  before_script:
+    - *test_target
+  script:
+    - |
+      CHRONON="./target/debug/chronon"
+      PYTHON="/usr/bin/python3.13"
+      chmod +x "$CHRONON"
+
+      $PYTHON /tmp/test_target.py &
+      PID=$!
+      sleep 1
+
+      $CHRONON dump --pid "$PID"
+      $CHRONON dump --pid "$PID" --native
+      $CHRONON dump --pid "$PID" --no-source
+      $CHRONON dump --pid "$PID" --no-gc
+      $CHRONON dump --pid "$PID" --blocking
+      $CHRONON dump --pid "$PID" --blocking --native
+      $CHRONON dump --pid "$PID" --blocking --native --no-source
+      $CHRONON dump --pid "$PID" --blocking --native --no-gc
+
+      for mode in wall cpu gil all; do
+        $CHRONON run --pid "$PID" -d 1 --mode "$mode" -o "/tmp/profile_$mode.svg"
+      done
+
+      $CHRONON run --pid "$PID" -d 1 -r 100 -o /tmp/profile_rate100.svg
+      $CHRONON run --pid "$PID" -d 1 -r 1k -o /tmp/profile_rate1k.svg
+      $CHRONON run --pid "$PID" -d 1 -r 10k -o /tmp/profile_rate10k.svg
+      $CHRONON run --pid "$PID" -d 1 -r 0 -o /tmp/profile_ratemax.svg
+
+      $CHRONON run --pid "$PID" -d 1 -f flamegraph -o /tmp/profile.svg
+      $CHRONON run --pid "$PID" -d 1 -f gecko -o /tmp/profile.gecko.json
+      $CHRONON run --pid "$PID" -d 1 -f gecko --gecko-skip-idle -o /tmp/profile_skipidle.gecko.json
+      $CHRONON run --pid "$PID" -d 1 -f speedscope -o /tmp/profile.speedscope.json
+      $CHRONON run --pid "$PID" -d 1 -f binary -o /tmp/profile.bin
+
+      $CHRONON run --pid "$PID" -d 1 --native -o /tmp/profile_native.svg
+      $CHRONON run --pid "$PID" -d 1 --blocking -o /tmp/profile_blocking.svg
+      $CHRONON run --pid "$PID" -d 1 --blocking --native -o /tmp/profile_blocking_native.svg
+      $CHRONON run --pid "$PID" -d 1 --no-gc -o /tmp/profile_nogc.svg
+      $CHRONON run --pid "$PID" -d 1 --native --no-gc -o /tmp/profile_native_nogc.svg
+      $CHRONON run --pid "$PID" -d 1 --native -f gecko -o /tmp/profile_native.gecko.json
+      $CHRONON run --pid "$PID" -d 1 --native -f speedscope -o /tmp/profile_native.speedscope.json
+      $CHRONON run --pid "$PID" -d 1 --blocking -f gecko -o /tmp/profile_blocking.gecko.json
+      $CHRONON run --pid "$PID" -d 1 --blocking --native -f gecko -o /tmp/profile_blocking_native.gecko.json
+
+      $CHRONON benchmark "$PID" -d 1
+      $CHRONON benchmark "$PID" -d 1 --native
+      $CHRONON benchmark "$PID" -d 1 --blocking
+      $CHRONON benchmark "$PID" -d 1 --blocking --native
+      $CHRONON benchmark "$PID" -d 1 --no-cache
+      $CHRONON benchmark "$PID" -d 1 --threads main
+      $CHRONON benchmark "$PID" -d 1 --threads active
+      $CHRONON benchmark "$PID" -d 1 --native --threads main
+      $CHRONON benchmark "$PID" -d 1 --native --threads active
+      $CHRONON benchmark "$PID" -d 1 --show-stats
+      $CHRONON benchmark "$PID" -d 1 --native --show-stats
+
+      kill $PID 2>/dev/null || true
+
+      cat > /tmp/short_script.py << 'PYTHON_EOF'
+      import time
+      time.sleep(3)
+      PYTHON_EOF
+      $CHRONON run -d 2 -o /tmp/spawn_flame.svg -- $PYTHON /tmp/short_script.py
+      $CHRONON run -d 2 --native -o /tmp/spawn_native.svg -- $PYTHON /tmp/short_script.py
+      $CHRONON run -d 2 -f gecko -o /tmp/spawn.gecko.json -- $PYTHON /tmp/short_script.py
+      $CHRONON run -d 2 -f speedscope -o /tmp/spawn.speedscope.json -- $PYTHON /tmp/short_script.py
+
+      $CHRONON run -d 1 -m -o /tmp/module.svg -- $PYTHON http.server 0 || true
+
+      echo "All smoke tests passed!"
+  <<: *rules
+
+core-dump-test:
+  stage: integration
+  image: harbor.hudson-trading.com/python-at-hrt/chronon-ci:latest
+  needs:
+    - job: compile
+      artifacts: true
+    - job: test-hrt-3.12
+      artifacts: false
+  before_script:
+    - *test_target
+  script:
+    - |
+      CHRONON="./target/debug/chronon"
+      PYTHON="/usr/bin/python3.13"
+      chmod +x "$CHRONON"
+
+      $PYTHON /tmp/test_target.py &
+      PID=$!
+      sleep 1
+
+      CORE_FILE="/tmp/core.$PID"
+      gcore -o /tmp/core "$PID"
+
+      $CHRONON dump --core "$CORE_FILE"
+      $CHRONON dump --core "$CORE_FILE" --native
+      $CHRONON dump --core "$CORE_FILE" --no-source
+      $CHRONON dump --core "$CORE_FILE" --no-gc
+      $CHRONON dump --core "$CORE_FILE" --native --no-source
+      $CHRONON dump --core "$CORE_FILE" --native --no-gc
+      $CHRONON dump --core "$CORE_FILE" --lib-method auto
+      $CHRONON dump --core "$CORE_FILE" --lib-method auto --native
+      $CHRONON dump --core "$CORE_FILE" --lib-method rendezvous
+      $CHRONON dump --core "$CORE_FILE" --lib-method rendezvous --native
+      $CHRONON dump --core "$CORE_FILE" --lib-method nt-file
+      $CHRONON dump --core "$CORE_FILE" --lib-method nt-file --native
+
+      rm -f "$CORE_FILE"
+      kill $PID 2>/dev/null || true
+
+      echo "All core dump tests passed!"
+  <<: *rules
+
+
+coverage:
+  stage: coverage
+  image: harbor.hudson-trading.com/python-at-hrt/chronon-ci:latest
+  <<: *cache
+  needs:
+    - job: test-hrt-3.12
+      artifacts: false
+    - job: test-deadsnakes
+      artifacts: false
   before_script:
     - *install_rust
     - rustup component add llvm-tools-preview
     - cargo install cargo-llvm-cov
     - *install_hrt_python
+    - *test_target
   script:
     - export PATH="$PYTHON_PREFIX/bin:$PATH"
     - export LD_LIBRARY_PATH="$PYTHON_PREFIX/lib:$LD_LIBRARY_PATH"
@@ -139,55 +385,12 @@ coverage:
         if [ -x "$py" ]; then
           echo "Running tests with $py"
           $py --version
-          CHRONON_TEST_PYTHON="$py" cargo llvm-cov --all-features --no-report -- --nocapture
+          CHRONON_TEST_PYTHON="$py" cargo llvm-cov --workspace --all-features --no-report -- --nocapture
         fi
       done
     # CLI smoke tests also accumulate coverage data (--no-report).
     # The test script uses functools.reduce/partial to create C frames in the middle of Python stacks.
     - |
-      cat > /tmp/test_target.py << 'PYTHON_EOF'
-      import functools
-      import threading
-      import time
-
-      def deep_sleep():
-          time.sleep(1000)
-
-      def inner_callback():
-          deep_sleep()
-
-      def middle_callback():
-          inner_callback()
-
-      def sorted_key_callback(x):
-          middle_callback()
-          return x
-
-      def reduce_callback(acc, x):
-          sorted_key_callback(x)
-          return acc
-
-      def with_reduce():
-          functools.reduce(reduce_callback, range(1), 0)
-
-      def with_partial():
-          fn = functools.partial(with_reduce)
-          fn()
-
-      def outer_func():
-          with_partial()
-
-      def worker_thread():
-          outer_func()
-
-      threads = [threading.Thread(target=worker_thread, daemon=True) for _ in range(4)]
-      for t in threads:
-          t.start()
-      time.sleep(0.5)
-      print("ready", flush=True)
-      time.sleep(1000)
-      PYTHON_EOF
-
       "$PYTHON_PREFIX/bin/python3" /tmp/test_target.py &
       PID=$!
       sleep 1
@@ -280,9 +483,23 @@ coverage:
       fi
     # Merge all accumulated .profraw files and generate combined coverage reports.
     # This produces a single "Total" percentage covering all Python versions and CLI paths.
-    - cargo llvm-cov report --lcov --output-path lcov.info
-    - cargo llvm-cov report --cobertura --output-path coverage.xml
-    - cargo llvm-cov report --summary-only
+    # Stupid Note: "cargo llvm-cov report" defaults to the root package only; we must pass
+    # all workspace members explicitly so sub-crate coverage is included.
+    - >-
+      cargo llvm-cov report --lcov --output-path lcov.info
+      -p chronon -p chronon-formats -p chronon-native-engine
+      -p chronon-py -p chronon-python-engine -p chronon-process
+      -p chronon-suspend -p chronon-unwind
+    - >-
+      cargo llvm-cov report --cobertura --output-path coverage.xml
+      -p chronon -p chronon-formats -p chronon-native-engine
+      -p chronon-py -p chronon-python-engine -p chronon-process
+      -p chronon-suspend -p chronon-unwind
+    - >-
+      cargo llvm-cov report --summary-only
+      -p chronon -p chronon-formats -p chronon-native-engine
+      -p chronon-py -p chronon-python-engine -p chronon-process
+      -p chronon-suspend -p chronon-unwind
   artifacts:
     reports:
       coverage_report:
@@ -291,7 +508,28 @@ coverage:
     paths:
       - lcov.info
       - coverage.xml
-  # Regex to extract line coverage from cargo-llvm-cov TOTAL row (last percentage column).
+  # DRAGONS HERE: This regext must match the output of llbm-cov report to
+  # extract line coverage from cargo-llvm-cov TOTAL row (last percentage
+  # column) or we will get lemons.
   coverage: '/TOTAL.*\s+(\d+\.\d+)%/'
   allow_failure: true
+  <<: *rules
+
+
+ci-status:
+  stage: report
+  image: alpine:latest
+  needs:
+    - job: coverage
+      artifacts: false
+    - job: smoke-test
+      artifacts: false
+    - job: core-dump-test
+      artifacts: false
+    - job: doc
+      artifacts: false
+    - job: check-features
+      artifacts: false
+  script:
+    - echo "All pipeline stages completed successfully."
   <<: *rules
