@@ -1,19 +1,10 @@
 #!/usr/bin/make -f
 
-RUST_VERSION = 1.85.0
-
-export CARGO_HOME = $(CURDIR)/debian/cargo_home
-export RUSTUP_HOME = $(CURDIR)/debian/rustup_home
-export PATH := $(CARGO_HOME)/bin:$(PATH)
+export CARGO_HOME = /usr/local/cargo
+export RUSTUP_HOME = /usr/local/rustup
 
 %:
 	dh $@
-
-override_dh_auto_configure:
-	curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-		sh -s -- -y --default-toolchain $(RUST_VERSION) --profile minimal
-	rustc --version
-	cargo --version
 
 override_dh_auto_build:
 	cargo build --release --locked
@@ -27,7 +18,6 @@ override_dh_auto_test:
 
 override_dh_auto_clean:
 	cargo clean || true
-	rm -rf debian/cargo_home debian/rustup_home
 
 override_dh_shlibdeps:
 	dh_shlibdeps --dpkg-shlibdeps-params=--ignore-missing-info
