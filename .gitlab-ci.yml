@@ -10,6 +10,7 @@ stages:
   - package
   - coverage
   - report
+  - publish
 
 default:
   interruptible: true
@@ -388,37 +389,27 @@ wheels:
       - wheelhouse/
   <<: *rules
 
-.dpkg_test: &dpkg_test
-  - dpkg -i dpkg-output/chronon_*.deb
-  - apt-get install -f -y
-  - chronon --help
-
-dpkg:
+debian-packaging:
   stage: package
-  image: debian:$DEBIAN_RELEASE
+  trigger:
+    include:
+      - https://shagitlab.hudson-trading.com/debian/pipeline/raw/master/hrt-pipeline-base.yml
+      - https://shagitlab.hudson-trading.com/debian/pipeline/raw/master/hrt-pipeline-jobs.yml
+    strategy: depend
   parallel:
     matrix:
-      - DEBIAN_RELEASE: trixie
-      - DEBIAN_RELEASE: bullseye
+      - RELEASE: bullseye
+      - RELEASE: trixie
+  variables:
+    HRT_RUST_PIPELINE: "1"
+    HRT_RUST_VERSION: "1.93-${RELEASE}"
+    HRT_DISABLE_RUNTIME_TEST: "1"
+    HRT_DISABLE_CHROOT_TEST: "1"
   needs:
     - job: test-hrt-3.12
       artifacts: false
     - job: test-deadsnakes
       artifacts: false
-  before_script:
-    - apt-get update -qq
-    - apt-get install -y -qq build-essential devscripts debhelper dh-make fakeroot equivs
-    - mk-build-deps --install --tool "apt-get -y -qq" debian/control
-  script:
-    - dpkg-buildpackage -b -us -uc -j$(nproc)
-    - ls -la ../chronon_*.deb
-    - mkdir -p dpkg-output
-    - cp ../chronon_*.deb dpkg-output/
-    - *dpkg_test
-  artifacts:
-    paths:
-      - dpkg-output/*.deb
-    expire_in: 1 hour
   <<: *rules
 
 
@@ -598,3 +589,16 @@ ci-status:
   script:
     - echo "All pipeline stages completed successfully."
   <<: *rules
+
+
+publish-wheels:
+  stage: publish
+  script:
+    - rsync --verbose --chmod 444 wheelhouse/*.whl /systems/config/pypiserver/
+  tags:
+    - shell
+  needs:
+    - job: wheels
+      artifacts: true
+  only:
+    - tags
