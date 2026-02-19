@@ -56,6 +56,7 @@ variables:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "master"
+    - if: $CI_COMMIT_TAG
 
 .test_target: &test_target |
   cat > /tmp/test_target.py << 'PYTHON_EOF'
@@ -600,5 +601,5 @@ publish-wheels:
   needs:
     - job: wheels
       artifacts: true
-  only:
-    - tags
+  rules:
+    - if: $CI_COMMIT_TAG
