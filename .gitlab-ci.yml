@@ -18,6 +18,7 @@ default:
 variables:
   CARGO_HOME: "$CI_PROJECT_DIR/.cargo"
   RUSTUP_HOME: "$CI_PROJECT_DIR/.rustup"
+  RUST_BACKTRACE: "1"
   PYTHON_PREFIX: "$CI_PROJECT_DIR/.python"
   HRT_PYTHON_REPO: "https://shagitlab.hudson-trading.com/py3ps/cpython.git"
   HRT_PYTHON_BRANCH: "pylon/3.12"
