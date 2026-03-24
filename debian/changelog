@@ -1,3 +1,9 @@
+chronon (0.2.0) hrt; urgency=medium
+
+  * First stable release.
+
+ -- Pablo Galindo Salgado <pablo@hudson-trading.com>  Tue, 24 Mar 2026 00:00:00 +0000
+
 chronon (0.1.0) hrt; urgency=medium
 
   * Initial release.
