@@ -1,3 +1,21 @@
+chronon (0.3.0) hrt; urgency=medium
+
+  * Default --rate to 100 Hz to match py-spy
+  * Add --full-filenames flag to run and replay
+  * Add quiet mode for chronon run
+  * Stream Speedscope and Gecko merged replay from disk
+  * Preserve process identity and repeated runs in binary replay
+  * Send replay progress to stderr
+  * Include native source metadata in dump and exported formats
+  * Simplify and categorize Chronon log output
+  * Improve subprocess attach and shutdown reporting
+  * Explain native/Python merge alignment failures and export causes
+  * Skip frozen importlib frames in flamegraph aggregation
+  * Fix Python 3.15 debug offset sizing
+  * Refresh project, CLI, Python API, and internals documentation
+
+ -- Pablo Galindo Salgado <pablo@hudson-trading.com>  Thu, 23 Apr 2026 00:00:00 +0000
+
 chronon (0.2.1) hrt; urgency=medium
 
   * Split Python API and modernize Python tooling
