@@ -1,3 +1,9 @@
+chronon (0.3.1) hrt; urgency=medium
+
+  * Add syslog usage telemetry
+
+ -- Pablo Galindo Salgado <pablo@hudson-trading.com>  Fri, 24 Apr 2026 00:00:00 +0000
+
 chronon (0.3.0) hrt; urgency=medium
 
   * Default --rate to 100 Hz to match py-spy
