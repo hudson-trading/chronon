@@ -1,5 +1,16 @@
 {% extends "base.html" %}
 
-{% block announce %}
-  <strong>COMING SOON</strong> &mdash; Chronon is launching soon! Got questions? Ping @pablo or ask in <a href="https://hrt.enterprise.slack.com/archives/C03FNQYM1U2">#python-at-hrt</a>
+{% block scripts %}
+  {{ super() }}
+  <a class="chr-slack-fab"
+     href="https://hrt.enterprise.slack.com/archives/C0AMSHS84QZ"
+     target="_blank"
+     rel="noopener"
+     aria-label="Ask the Chronon team in Slack">
+    <span class="chr-slack-fab__disc" aria-hidden="true">#</span>
+    <span class="chr-slack-fab__text">
+      <span class="chr-slack-fab__lead">Questions?</span>
+      <strong class="chr-slack-fab__cta">Ask in Slack</strong>
+    </span>
+  </a>
 {% endblock %}
