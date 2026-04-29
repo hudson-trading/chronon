@@ -616,7 +616,7 @@ impl Collector for SpeedscopeCollector {
         this.cleanup_spool();
 
         eprintln!("Speedscope profile written to {output}");
-        eprintln!("Open at: https://www.speedscope.app/");
+        eprintln!("Open at: https://web.hudson-trading.com/~jserrino/speedscope/");
 
         Ok(())
     }

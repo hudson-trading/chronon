@@ -1400,7 +1400,7 @@ impl Collector for GeckoCollector {
         this.cleanup_spool();
 
         eprintln!("Gecko profile written to {output}");
-        eprintln!("Open in Firefox Profiler: https://profiler.firefox.com/");
+        eprintln!("Open in Firefox Profiler: https://firefox-profiler.hudson-trading.com/");
 
         Ok(())
     }

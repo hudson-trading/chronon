@@ -107,9 +107,9 @@ Chronon supports multiple output formats for different visualization tools:
 |--------|-----------|-------------|
 | `flamegraph` | `.svg` | Interactive SVG flamegraph (default) |
 | `binary` | `.bin` | Compact binary format for post-processing |
-| `gecko` | `.gecko.json` | Firefox Profiler format (https://profiler.firefox.com/) |
-| `speedscope` | `.speedscope.json` | Speedscope format (https://www.speedscope.app/) |
-| `chrometrace` | `.chrometrace.json` | Chrome Trace Event format for Perfetto / `chrome://tracing` |
+| `gecko` | `.gecko.json` | Firefox Profiler format (https://firefox-profiler.hudson-trading.com/) |
+| `speedscope` | `.speedscope.json` | Speedscope format (https://web.hudson-trading.com/~jserrino/speedscope/) |
+| `chrometrace` | `.chrometrace.json` | Chrome Trace Event format for Perflab (https://web.hudson-trading.com/~atl/perflab/) |
 | `stackcollapse` | `.folded` | Collapsed-stack text format for the FlameGraph toolchain |
 
 ```bash

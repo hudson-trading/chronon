@@ -747,7 +747,7 @@ job = chronon.profile_process(
 
 You have a profile and you want to feed it into
 [flamegraph.pl](https://github.com/brendangregg/FlameGraph),
-[Speedscope](https://www.speedscope.app/), or another visualization
+[Speedscope](https://web.hudson-trading.com/~jserrino/speedscope/), or another visualization
 tool that reads the standard collapsed stack format.
 
 ### Exporting collapsed stacks
@@ -784,7 +784,7 @@ flamegraph.pl profile.folded > profile.svg
 ```
 
 Or drag the `.folded` file into
-[speedscope.app](https://www.speedscope.app/) in your browser.
+[speedscope](https://web.hudson-trading.com/~jserrino/speedscope/) in your browser.
 
 ### Custom analysis on collapsed stacks
 

@@ -218,7 +218,7 @@ web browser. Best for first-pass hotspot discovery and sharing results.
 
 ### Gecko (Firefox Profiler)
 
-JSON output for the [Firefox Profiler](https://profiler.firefox.com).
+JSON output for the [Firefox Profiler](https://firefox-profiler.hudson-trading.com/).
 Provides timeline views showing how behavior changes over time, call
 trees with per-function statistics, flamegraphs with filtering tools,
 and marker charts for GIL/CPU/GC state transitions. Best for
@@ -227,7 +227,7 @@ code.
 
 ### Speedscope
 
-JSON output for [Speedscope](https://www.speedscope.app/). Offers
+JSON output for [Speedscope](https://web.hudson-trading.com/~jserrino/speedscope/). Offers
 Time Order (chronological), Left Heavy (grouped stacks), and Sandwich
 (callers + callees of a function) views. Best when you need the Sandwich
 view or prefer Speedscope's interface.
@@ -242,7 +242,7 @@ viewable formats.
 
 ### Chrome Trace Event
 
-JSON output for Perfetto and `chrome://tracing`. Renders samples as a
+JSON output for [Perflab](https://web.hudson-trading.com/~atl/perflab/) and `chrome://tracing`. Renders samples as a
 timeline of slices that you can scrub through. Useful when you already
 have other Chrome-trace data (browser, kernel, app traces) and want to
 view Chronon samples alongside them.

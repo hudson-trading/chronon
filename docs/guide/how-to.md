@@ -556,11 +556,11 @@ chronon run --format gecko -o profile.gecko.json -- python3 pipeline.py
 ● Collected 522,810 samples in 2.0s
 ● Writing to profile.gecko.json...
 Gecko profile written to profile.gecko.json
-Open in Firefox Profiler: https://profiler.firefox.com/
+Open in Firefox Profiler: https://firefox-profiler.hudson-trading.com/
 ```
 
 To view the output, open
-[profiler.firefox.com](https://profiler.firefox.com) in your browser and
+[firefox-profiler.hudson-trading.com](https://firefox-profiler.hudson-trading.com/) in your browser and
 load the JSON file. The profiler runs entirely client-side; your data
 never leaves your machine.
 
@@ -594,7 +594,7 @@ understanding execution patterns that flamegraphs collapse.
 chronon run --format speedscope -o profile.speedscope.json -- python3 pipeline.py
 ```
 
-Open the result at [speedscope.app](https://www.speedscope.app/) or
+Open the result at [Speedscope](https://web.hudson-trading.com/~jserrino/speedscope/) or
 install Speedscope locally. Like the Firefox Profiler, it runs
 client-side.
 

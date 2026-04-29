@@ -980,7 +980,7 @@ number of times it was observed.
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `stack` | `str` | Semicolon-separated frame string in the format `function (file:line)`. Compatible with [flamegraph.pl](https://github.com/brendangregg/FlameGraph) and [Speedscope](https://www.speedscope.app/). |
+| `stack` | `str` | Semicolon-separated frame string in the format `function (file:line)`. Compatible with [flamegraph.pl](https://github.com/brendangregg/FlameGraph) and [Speedscope](https://web.hudson-trading.com/~jserrino/speedscope/). |
 | `count` | `int` | Number of samples with this exact stack. |
 
 See [How-To: Export profile data](how-to.md#how-to-export-profile-data-for-external-tools)

@@ -695,7 +695,7 @@ impl Collector for ChrometraceCollector {
         self.trace.writer.flush()?;
 
         eprintln!("Chrome trace profile written to {output}");
-        eprintln!("Open at: https://ui.perfetto.dev/");
+        eprintln!("Open at: https://web.hudson-trading.com/~atl/perflab/");
 
         Ok(())
     }
