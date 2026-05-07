@@ -1,3 +1,24 @@
+chronon (0.4.0) hrt; urgency=medium
+
+  * Capture and replay merged subprocess profiles via per-run bundles
+  * Add --startup-method to choose how to wait for spawned Python targets
+  * Add --no-cache to disable the Python frame cache
+  * Add --merge-downsample N to keep every Nth logical sample per process
+  * Show libpython frames in --native-only mode
+  * Sort `chronon dump` threads by activity (GIL holder, on-CPU, idle)
+  * Fire the first sample on entry instead of after a full interval
+  * Quieter live progress line; rename "errors" to "failed samples"
+  * Trust system CAs for debuginfod HTTPS
+  * Handle SIGPIPE on stdout without panicking
+  * Reap grandchildren when killing spawned targets
+  * Fix native frames splitting across return addresses in speedscope/chrometrace
+  * Fix Speedscope endValue truncation and duplicate-frame cache fallback
+  * Fix double "wrote profile" line under --quiet and zero-sample misreporting
+  * Restore macOS build
+  * Faster live native unwinding: on-demand modules, reused ELF metadata, no copying
+
+ -- Pablo Galindo Salgado <pablo@hudson-trading.com>  Wed, 06 May 2026 00:00:00 +0000
+
 chronon (0.3.1) hrt; urgency=medium
 
   * Add syslog usage telemetry
