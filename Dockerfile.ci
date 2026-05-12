@@ -1,6 +1,9 @@
 # CI base image for chronon test jobs.
 # Pre-bakes deadsnakes Python versions and build dependencies to speed up CI.
 #
+# If the build fails with SSL certificate errors, populate docker-certs/ with
+# your CA certificates before building (see the comment inside for details).
+#
 # Build and push:
 #   podman build -t chronon-ci:latest -f Dockerfile.ci .
 #   podman login harbor.hudson-trading.com
@@ -28,6 +31,15 @@ RUN apt-get update -qq && \
         libffi-dev \
         liblzma-dev \
     && rm -rf /var/lib/apt/lists/*
+
+# If curl fails with "self-signed certificate in certificate chain", copy your
+# CA certificates into docker-certs/ before building:
+#
+#   cp /usr/local/share/ca-certificates/*.crt docker-certs/
+#
+# Then uncomment the two lines below:
+#COPY docker-certs/ /usr/local/share/ca-certificates/
+#RUN update-ca-certificates
 
 # Add deadsnakes PPA
 RUN curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776" | \
