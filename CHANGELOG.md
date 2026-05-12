@@ -9,6 +9,16 @@ page](https://web.hudson-trading.com/~atl/chronon/changelog/) reads from
 it directly, and `debian/changelog` carries an abbreviated copy for the
 HRT package builds.
 
+## [Unreleased]
+
+### Fixed
+
+- **Attach to processes with duplicate libpython mappings** (`ctypes`
+  dlopen, or application code mmap'ing the file directly). The runtime
+  search now validates each candidate against the `b"xdebugpy"` cookie
+  and skips uninitialised duplicates instead of latching onto the first
+  filename match. Mirrors CPython gh-144563.
+
 ## [0.4.0] - 2026-05-06
 
 ### Added
