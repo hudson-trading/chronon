@@ -22,7 +22,8 @@ variables:
   PYTHON_PREFIX: "$CI_PROJECT_DIR/.python"
   HRT_PYTHON_REPO: "https://shagitlab.hudson-trading.com/py3ps/cpython.git"
   HRT_PYTHON_BRANCH: "pylon/3.12"
-  DEBUGINFOD_URLS: "https://debuginfod.ubuntu.com"
+  # DEBUGINFOD_URLS intentionally unset: the ubuntu.com server isn't reachable
+  # from our build containers and each lookup stalls the sample loop on TCP retries.
 
 .cache: &cache
   cache:
