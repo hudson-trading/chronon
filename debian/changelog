@@ -1,3 +1,24 @@
+chronon (0.5.0) hrt; urgency=medium
+
+  * Follow Python forked from non-Python shell wrappers (python & wait)
+  * Accept time-unit suffixes on --duration, --poll-interval, --startup-timeout
+  * Accept decimal --rate values (e.g. -r 12.3k)
+  * Add --source-context N to chronon dump
+  * Rework chronon dump output: per-frame headers, token-colored locals,
+    collapsed argument lists, opt-in --opcodes
+  * Propagate the profiled child's real exit status from chronon run
+  * Check output writability before sampling, not after
+  * Fix integers above 2**60, floats, depth-limited containers, and
+    non-ASCII control codepoints in --locals rendering
+  * Surface RUST_LOG=debug logs on the dump path and fill in coverage
+  * Surface EACCES instead of misreporting "not running Python"
+  * Validate the b"xdebugpy" cookie when probing duplicate libpython mappings
+  * Update Python 3.15 debug-offset wire layout
+  * Faster live sampling: vectored remote reads, lazy ELF parse, partial
+    frame-cache tail reuse, skip redundant last_profiled_frame writes
+
+ -- Pablo Galindo Salgado <pablo@hudson-trading.com>  Thu, 21 May 2026 00:00:00 +0000
+
 chronon (0.4.0) hrt; urgency=medium
 
   * Capture and replay merged subprocess profiles via per-run bundles
