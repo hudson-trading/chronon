@@ -13,12 +13,10 @@ Start here if you have never used Chronon before.
 
 ## Installation
 
-Install a pre-built binary from the
-[releases page](https://github.com/pablogsal/chronon/releases), or via pip:
-
-```bash
-pip install chronon
-```
+Chronon is automatically installed at HRT, so there is nothing to do; just
+run `chronon`. Source lives at
+[shagitlab.hudson-trading.com/python/chronon](https://shagitlab.hudson-trading.com/python/chronon)
+if you want to read the code or file an issue.
 
 Verify the installation:
 
