@@ -1,3 +1,18 @@
+chronon (0.6.0) hrt; urgency=medium
+
+  * Collapse importlib bootstrap towers behind synthetic <import foo.bar>
+    frames by default; add --show-importlib / --hide-importlib toggles
+  * Clarify --rate as per captured thread; rename live progress labels
+    (records / passes / failed attempts) and widen rate readouts
+  * Propagate spawned child exit status across traced-startup, --native,
+    and --native-only flows
+  * Surface EACCES on chronon run startup with the permission-denied
+    diagnostic instead of a generic timeout
+  * Default Speedscope to the main-thread profile and sort the main
+    thread first in Chrometrace
+
+ -- Pablo Galindo Salgado <pablo@hudson-trading.com>  Wed, 27 May 2026 00:00:00 +0000
+
 chronon (0.5.0) hrt; urgency=medium
 
   * Follow Python forked from non-Python shell wrappers (python & wait)
