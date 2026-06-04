@@ -1,3 +1,26 @@
+chronon (0.7.0) hrt; urgency=medium
+
+  * Add `chronon dump --subprocesses` for one-shot whole-tree dumps,
+    Python-only by default; widens with --native / --native-only
+  * Add `chronon dump --locals=verbose` for unfiltered interpreter
+    bookkeeping; default --locals stays filtered
+  * Render user object attributes (instance dicts, split keys, slots,
+    pathlib repr) under `chronon dump --locals`
+  * Recover unwinding and symbols from mapped memory for deleted shared
+    libraries (mid-upgrade libpython, PyInstaller/pex, dropped-file
+    forensics); works for PIE and non-PIE binaries
+  * Self-diagnose "no interpreter state" with the chosen _PyRuntime
+    address, cookie variant, and initialization flags
+  * Surface read-permission denials in startup probes on macOS (full
+    mach_vm denial set) and Linux ptrace_scope, instead of "not Python"
+  * Reject unknown flags before `--` in `chronon run` so typo'd flags
+    fail with a clap suggestion instead of reaching exec
+  * Tolerate non-Python --subprocesses roots (shell wrappers,
+    supervisors, launchers) and continue with Python descendants
+  * Point install docs at HRT infra; drop pip / GitHub references
+
+ -- Pablo Galindo Salgado <pablo@hudson-trading.com>  Wed, 03 Jun 2026 00:00:00 +0000
+
 chronon (0.6.0) hrt; urgency=medium
 
   * Collapse importlib bootstrap towers behind synthetic <import foo.bar>
