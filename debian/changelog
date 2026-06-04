@@ -1,3 +1,11 @@
+chronon (0.7.1) hrt; urgency=medium
+
+  * Restore the specific "unsupported Python version" diagnostic on
+    `chronon dump`; previously hidden behind the generic "not a
+    Python process, retry with --native" message
+
+ -- Pablo Galindo Salgado <pablo@hudson-trading.com>  Thu, 04 Jun 2026 00:00:00 +0000
+
 chronon (0.7.0) hrt; urgency=medium
 
   * Add `chronon dump --subprocesses` for one-shot whole-tree dumps,
