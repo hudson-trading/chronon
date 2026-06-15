@@ -18,11 +18,14 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update -qq && \
     apt-get install -y -qq \
         curl \
+        ca-certificates \
         build-essential \
+        file \
         git \
         gdb \
         gpg \
         pkg-config \
+        zstd \
         libssl-dev \
         zlib1g-dev \
         libbz2-dev \
