@@ -1,3 +1,19 @@
+chronon (0.8.0) hrt; urgency=medium
+
+  * Overhaul native unwinding and the per-sample hot path: thin LTO +
+    single codegen unit, mimalloc on the binary, reused scratch buffers,
+    fast hash maps, sharded Framehop caches, and by-reference native
+    symbols (about -10% per sample on hybrid native+Python targets)
+  * Skip redundant per-sample work: unchanged tstate prediction writes,
+    seen-thread inserts, and frame counting when --locals is disabled
+  * Show module-level bindings under `chronon dump --locals`, labelling
+    the globals dict as `Globals:` and rendering dict-backed mappings
+  * Report dropped-character counts when --locals truncates a value
+  * Order the primary thread first when dumping a fully idle process
+  * Display Python frame columns 1-based to match editors
+
+ -- Pablo Galindo Salgado <pablo@hudson-trading.com>  Mon, 22 Jun 2026 00:00:00 +0000
+
 chronon (0.7.1) hrt; urgency=medium
 
   * Restore the specific "unsupported Python version" diagnostic on
