@@ -11,6 +11,16 @@ HRT package builds.
 
 ## [Unreleased]
 
+### Changed
+
+- Linux native thread discovery now polls `/proc/<pid>/task` at a bounded
+  cadence and explicitly seizes each new thread. `ThreadCreated` is now a unit
+  event. Discovery observes threads that are present during a scan.
+
+### Fixed
+
+- Fixed a Linux shutdown deadlock when thread creation races process exit.
+
 ## [0.8.0] - 2026-06-22
 
 ### Changed
