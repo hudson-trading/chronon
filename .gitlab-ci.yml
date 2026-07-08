@@ -134,7 +134,7 @@ clippy:
     - source "$CARGO_HOME/env"
     - rustup component add clippy
   script:
-    - cargo clippy --all-targets --all-features -- -D warnings
+    - cargo clippy --workspace --all-targets -- -D warnings
   <<: *rules
 
 
@@ -146,7 +146,7 @@ compile:
   before_script:
     - *install_rust
   script:
-    - cargo build --all-features
+    - cargo build
   artifacts:
     paths:
       - target/debug/chronon
@@ -169,7 +169,7 @@ test-hrt-3.12:
   script:
     - python3 --version
     - cargo build --verbose
-    - CHRONON_TEST_PYTHON="$PYTHON_PREFIX/bin/python3" cargo nextest run
+    - CHRONON_TEST_PYTHON="$PYTHON_PREFIX/bin/python3" cargo nextest run --workspace
   artifacts:
     when: always
     reports:
@@ -204,7 +204,7 @@ test-deadsnakes:
   script:
     - $PYTHON_EXE --version
     - cargo build --verbose
-    - CHRONON_TEST_PYTHON=$PYTHON_EXE cargo nextest run
+    - CHRONON_TEST_PYTHON=$PYTHON_EXE cargo nextest run --workspace
   artifacts:
     when: always
     reports:
@@ -221,25 +221,10 @@ doc:
   before_script:
     - *install_rust
   script:
-    - RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
+    - RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
+    - curl -LsSf https://astral.sh/uv/0.11.26/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
+    - uv run --isolated --no-project --with zensical python -m zensical build
   <<: *rules
-
-check-features:
-  stage: test
-  image: harbor.hudson-trading.com/python-at-hrt/chronon-ci:latest
-  <<: *cache
-  needs:
-    - job: compile
-      artifacts: false
-  before_script:
-    - *install_rust
-  script:
-    - cargo check --no-default-features
-    - cargo check --features native
-    - cargo check --features compression
-    - cargo check --all-features
-  <<: *rules
-
 
 smoke-test:
   stage: integration
@@ -450,7 +435,7 @@ coverage:
         if [ -x "$py" ]; then
           echo "Running tests with $py"
           $py --version
-          CHRONON_TEST_PYTHON="$py" cargo llvm-cov --workspace --all-features --no-report -- --nocapture
+          CHRONON_TEST_PYTHON="$py" cargo llvm-cov --workspace --no-report -- --nocapture
         fi
       done
     # CLI smoke tests also accumulate coverage data (--no-report).
@@ -592,8 +577,6 @@ ci-status:
     - job: core-dump-test
       artifacts: false
     - job: doc
-      artifacts: false
-    - job: check-features
       artifacts: false
   script:
     - echo "All pipeline stages completed successfully."
