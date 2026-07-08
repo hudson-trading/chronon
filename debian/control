@@ -19,4 +19,4 @@ Description: High-performance remote profiler for Python applications
  Features include zero-instrumentation profiling, interactive SVG
  flamegraphs, hybrid Python and native stack traces, multiple profiling
  modes (wall-clock, CPU-only, GIL-only), core dump analysis, and support
- for Python 3.12 through 3.15+ including free-threaded builds.
+ for Python 3.12 through 3.15 including free-threaded builds.
