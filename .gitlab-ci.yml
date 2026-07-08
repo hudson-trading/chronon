@@ -21,6 +21,7 @@ variables:
   RUST_BACKTRACE: "1"
   CARGO_NEXTEST_VERSION: "0.9.140"
   CARGO_NEXTEST_SHA256_X86_64: "4ee9aaa0d0171a985a5d0eb735b87355894c1c455972e9674fb9fdbd1387c9a3"
+  CARGO_LLVM_COV_VERSION: "0.8.6"
   # Debug logging in CI. nextest captures child stdout/stderr and only surfaces
   # it on failure, so this is free for passing tests and gives full traces when
   # something flakes.
@@ -286,7 +287,7 @@ coverage:
   before_script:
     - *install_rust
     - rustup component add llvm-tools-preview
-    - cargo install cargo-llvm-cov
+    - cargo install cargo-llvm-cov --locked --version "$CARGO_LLVM_COV_VERSION"
     - *install_hrt_python
   script:
     - export PATH="$PYTHON_PREFIX/bin:$PATH"
