@@ -331,7 +331,6 @@ coverage:
   # Extract line coverage from the final percentage in cargo-llvm-cov's TOTAL
   # row.
   coverage: '/TOTAL.*\s+(\d+\.\d+)%/'
-  allow_failure: true
   <<: *rules
 
 
