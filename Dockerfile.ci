@@ -23,6 +23,7 @@ RUN apt-get update -qq && \
         file \
         git \
         gdb \
+        libc6-dbg \
         gpg \
         pkg-config \
         zstd \
@@ -56,3 +57,10 @@ RUN apt-get update -qq && \
         python3.14 python3.14-dev python3.14-dbg python3.14-nogil libpython3.14-nogil \
         python3.15 python3.15-dev python3.15-dbg python3.15-nogil libpython3.15-nogil \
     && rm -rf /var/lib/apt/lists/*
+
+# PyO3 only probes generic python/python3 names by default. The image contains
+# versioned interpreters so jobs must select one explicitly; matrix jobs can
+# still override these variables for the Python version under test.
+ENV PYO3_PYTHON=/usr/bin/python3.13 \
+    PYTHON_SYS_EXECUTABLE=/usr/bin/python3.13 \
+    CHRONON_TEST_PYTHON=/usr/bin/python3.13

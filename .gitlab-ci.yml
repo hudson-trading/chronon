@@ -203,8 +203,8 @@ test-deadsnakes:
     - *install_rust
   script:
     - $PYTHON_EXE --version
-    - cargo build --verbose
-    - CHRONON_TEST_PYTHON=$PYTHON_EXE cargo nextest run --workspace
+    - PYO3_PYTHON=$PYTHON_EXE PYTHON_SYS_EXECUTABLE=$PYTHON_EXE cargo build --verbose
+    - CHRONON_TEST_PYTHON=$PYTHON_EXE PYO3_PYTHON=$PYTHON_EXE PYTHON_SYS_EXECUTABLE=$PYTHON_EXE cargo nextest run --workspace
   artifacts:
     when: always
     reports:
@@ -435,7 +435,7 @@ coverage:
         if [ -x "$py" ]; then
           echo "Running tests with $py"
           $py --version
-          CHRONON_TEST_PYTHON="$py" cargo llvm-cov --workspace --no-report -- --nocapture
+          CHRONON_TEST_PYTHON="$py" PYO3_PYTHON="$py" PYTHON_SYS_EXECUTABLE="$py" cargo llvm-cov --workspace --no-report -- --nocapture
         fi
       done
     # CLI smoke tests also accumulate coverage data (--no-report).
