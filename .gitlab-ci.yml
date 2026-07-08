@@ -19,6 +19,8 @@ variables:
   CARGO_HOME: "$CI_PROJECT_DIR/.cargo"
   RUSTUP_HOME: "$CI_PROJECT_DIR/.rustup"
   RUST_BACKTRACE: "1"
+  CARGO_NEXTEST_VERSION: "0.9.140"
+  CARGO_NEXTEST_SHA256_X86_64: "4ee9aaa0d0171a985a5d0eb735b87355894c1c455972e9674fb9fdbd1387c9a3"
   # Debug logging in CI. nextest captures child stdout/stderr and only surfaces
   # it on failure, so this is free for passing tests and gives full traces when
   # something flakes.
@@ -40,7 +42,26 @@ variables:
 .install_rust: &install_rust
   - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
   - source "$CARGO_HOME/env"
-  - cargo install cargo-nextest --locked
+
+.install_nextest: &install_nextest
+  - |
+    expected="cargo-nextest $CARGO_NEXTEST_VERSION"
+    if cargo nextest --version 2>/dev/null | grep -Fq "$expected"; then
+      echo "$expected is already available"
+    else
+      case "$(uname -m)" in
+        x86_64) target="x86_64-unknown-linux-gnu"; checksum="$CARGO_NEXTEST_SHA256_X86_64" ;;
+        *) echo "Unsupported nextest architecture: $(uname -m)" >&2; exit 1 ;;
+      esac
+      archive="cargo-nextest-${CARGO_NEXTEST_VERSION}-${target}.tar.gz"
+      url="https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${CARGO_NEXTEST_VERSION}/${archive}"
+      curl --proto '=https' --tlsv1.2 -fsSL "$url" -o "/tmp/$archive"
+      echo "$checksum  /tmp/$archive" | sha256sum --check --strict
+      mkdir -p "$CARGO_HOME/bin"
+      tar -xzf "/tmp/$archive" -C "$CARGO_HOME/bin" cargo-nextest
+      rm "/tmp/$archive"
+      cargo nextest --version
+    fi
 
 .install_hrt_python: &install_hrt_python
   - |
@@ -121,6 +142,7 @@ test-hrt-3.12:
     - apt-get update -qq
     - apt-get install -y -qq curl build-essential git gdb
     - *install_rust
+    - *install_nextest
     - *install_hrt_python
   script:
     - python3 --version
@@ -157,6 +179,7 @@ test-deadsnakes:
         PYTHON_EXE: "/usr/bin/python3.15t"
   before_script:
     - *install_rust
+    - *install_nextest
   script:
     - $PYTHON_EXE --version
     - PYO3_PYTHON=$PYTHON_EXE PYTHON_SYS_EXECUTABLE=$PYTHON_EXE cargo build --verbose

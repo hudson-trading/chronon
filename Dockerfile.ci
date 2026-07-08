@@ -58,6 +58,19 @@ RUN apt-get update -qq && \
         python3.15 python3.15-dev python3.15-dbg python3.15-nogil libpython3.15-nogil \
     && rm -rf /var/lib/apt/lists/*
 
+# Install nextest from its official pre-built release. Keep this after the
+# expensive Python layer so a nextest version bump does not reinstall Python.
+ARG CARGO_NEXTEST_VERSION=0.9.140
+ARG CARGO_NEXTEST_SHA256=4ee9aaa0d0171a985a5d0eb735b87355894c1c455972e9674fb9fdbd1387c9a3
+RUN archive="cargo-nextest-${CARGO_NEXTEST_VERSION}-x86_64-unknown-linux-gnu.tar.gz" && \
+    curl -fsSL \
+        "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${CARGO_NEXTEST_VERSION}/${archive}" \
+        -o "/tmp/${archive}" && \
+    echo "${CARGO_NEXTEST_SHA256}  /tmp/${archive}" | sha256sum --check --strict && \
+    tar -xzf "/tmp/${archive}" -C /usr/local/bin cargo-nextest && \
+    rm "/tmp/${archive}" && \
+    cargo-nextest --version
+
 # PyO3 only probes generic python/python3 names by default. The image contains
 # versioned interpreters so jobs must select one explicitly; matrix jobs can
 # still override these variables for the Python version under test.
