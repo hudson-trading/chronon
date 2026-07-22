@@ -89,13 +89,10 @@ variables:
 
 fmt:
   stage: lint
-  image: ubuntu:24.04
+  image: harbor.hudson-trading.com/python-at-hrt/chronon-ci:latest
   <<: *cache
   before_script:
-    - apt-get update -qq
-    - apt-get install -y -qq curl build-essential
-    - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-    - source "$CARGO_HOME/env"
+    - *install_rust
     - rustup component add rustfmt
   script:
     - cargo fmt --all -- --check
@@ -103,13 +100,12 @@ fmt:
 
 clippy:
   stage: lint
-  image: ubuntu:24.04
+  image: harbor.hudson-trading.com/python-at-hrt/chronon-ci:latest
   <<: *cache
   before_script:
     - apt-get update -qq
-    - apt-get install -y -qq curl build-essential
-    - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-    - source "$CARGO_HOME/env"
+    - apt-get install -y -qq python3-dev
+    - *install_rust
     - rustup component add clippy
   script:
     - cargo clippy --workspace --all-targets -- -D warnings
