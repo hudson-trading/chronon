@@ -1,3 +1,35 @@
+chronon (0.9.0) hrt; urgency=medium
+
+  * Stream profiles to Grafana Pyroscope with validated targets, labels,
+    authentication, bounded retries, and recursive subprocess forwarding
+  * Repeat --format to write one local profile and stream the same samples
+    to Pyroscope in a single run
+  * Replay and merge to binary output while preserving process IDs and
+    profile timing metadata; reject mixed Python versions and input overwrite
+  * Fan control-channel snapshots through merged subprocess runs and emit
+    one sequenced merged snapshot while profiling continues
+  * Add JSON output for --show-stats, positional PIDs for chronon dump, and
+    target command lines in dump headers
+  * Extend the Python API with open-ended recording, compression controls,
+    profile_self results, process IDs, and native-frame markers
+  * Support validated CPython 3.15 layouts and free-threaded Python bindings;
+    reject unvalidated later layouts
+  * Make --quiet suppress final summaries and warn before profiling to NFS
+  * Bound --locals=verbose object graphs with much larger finite limits and
+    preserve counted omission markers throughout locals rendering
+  * Prevent stale Python stacks and names when frame or code-object addresses
+    are reused, including Python 3.12 and 3.15 cache-generation handling
+  * Restore native stacks and symbols for page-rounded split ELF mappings
+    and avoid permanently caching transient unknown symbols
+  * Improve runtime and startup discovery for duplicate libpython mappings,
+    macOS launchers and framework Python, and unclassified wrappers
+  * Fix startup and shutdown hangs involving traced handoff, a direct parent's
+    stderr pipe, or Linux thread creation racing process exit
+  * Move the public Rust crates to structured capture and error types and
+    make native unwinding and binary compression unconditional capabilities
+
+ -- Pablo Galindo Salgado <pablo@hudson-trading.com>  Wed, 22 Jul 2026 00:00:00 +0000
+
 chronon (0.8.0) hrt; urgency=medium
 
   * Overhaul native unwinding and the per-sample hot path: thin LTO +
