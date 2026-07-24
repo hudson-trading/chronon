@@ -1,3 +1,12 @@
+chronon (0.9.1) hrt; urgency=medium
+
+  * Preserve underlying process-inspection errors and provide actionable
+    ptrace guidance for permission failures on Linux and Docker
+  * Report missing and malformed core-file errors consistently across
+    Python, hybrid, and native-only modes
+
+ -- Pablo Galindo Salgado <pablo@hudson-trading.com>  Fri, 24 Jul 2026 00:00:00 +0000
+
 chronon (0.9.0) hrt; urgency=medium
 
   * Stream profiles to Grafana Pyroscope with validated targets, labels,
