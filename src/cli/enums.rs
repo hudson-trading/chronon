@@ -152,11 +152,11 @@ pub(crate) enum OutputFormat {
     Flamegraph,
     /// Binary profile format (for post-processing)
     Binary,
-    /// Firefox Profiler JSON format (<https://firefox-profiler.hudson-trading.com/>)
+    /// Firefox Profiler JSON format (<https://profiler.firefox.com/>)
     Gecko,
-    /// Speedscope JSON format (<https://web.hudson-trading.com/~jserrino/speedscope/>)
+    /// Speedscope JSON format (<https://www.speedscope.app/>)
     Speedscope,
-    /// Chrome Trace Event JSON format (<https://web.hudson-trading.com/~atl/perflab/>)
+    /// Chrome Trace Event JSON format (<https://ui.perfetto.dev/>)
     Chrometrace,
     /// Collapsed/folded stack format (for FlameGraph tools)
     Stackcollapse,
@@ -194,21 +194,21 @@ impl OutputFormat {
                 default_filename: "profile.gecko.json",
                 cli_name: "gecko",
                 label: "Firefox Profiler JSON",
-                viewer_url: Some("https://firefox-profiler.hudson-trading.com/"),
+                viewer_url: Some("https://profiler.firefox.com/"),
                 supports_merge: true,
             },
             Self::Speedscope => FormatMeta {
                 default_filename: "profile.speedscope.json",
                 cli_name: "speedscope",
                 label: "speedscope JSON",
-                viewer_url: Some("https://web.hudson-trading.com/~jserrino/speedscope/"),
+                viewer_url: Some("https://www.speedscope.app/"),
                 supports_merge: true,
             },
             Self::Chrometrace => FormatMeta {
                 default_filename: "profile.chrometrace.json",
                 cli_name: "chrometrace",
                 label: "Chrome Trace Event JSON (Perfetto)",
-                viewer_url: Some("https://web.hudson-trading.com/~atl/perflab/"),
+                viewer_url: Some("https://ui.perfetto.dev/"),
                 supports_merge: true,
             },
             Self::Stackcollapse => FormatMeta {
@@ -280,11 +280,11 @@ pub(crate) enum ReplayOutputFormat {
     Flamegraph,
     /// Binary profile format (for post-processing)
     Binary,
-    /// Firefox Profiler JSON format (<https://firefox-profiler.hudson-trading.com/>)
+    /// Firefox Profiler JSON format (<https://profiler.firefox.com/>)
     Gecko,
-    /// Speedscope JSON format (<https://web.hudson-trading.com/~jserrino/speedscope/>)
+    /// Speedscope JSON format (<https://www.speedscope.app/>)
     Speedscope,
-    /// Chrome Trace Event JSON format (<https://web.hudson-trading.com/~atl/perflab/>)
+    /// Chrome Trace Event JSON format (<https://ui.perfetto.dev/>)
     Chrometrace,
     /// Collapsed/folded stack format (for FlameGraph tools)
     Stackcollapse,

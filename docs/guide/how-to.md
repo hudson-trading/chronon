@@ -668,11 +668,11 @@ chronon run --format gecko -o profile.gecko.json -- python3 pipeline.py
 ● Collected 522,810 samples in 2.0s
 ● Writing to profile.gecko.json...
 Gecko profile written to profile.gecko.json
-Open in Firefox Profiler: https://firefox-profiler.hudson-trading.com/
+Open in Firefox Profiler: https://profiler.firefox.com/
 ```
 
 To view the output, open
-[firefox-profiler.hudson-trading.com](https://firefox-profiler.hudson-trading.com/) in your browser and
+[profiler.firefox.com](https://profiler.firefox.com/) in your browser and
 load the JSON file. The profiler runs entirely client-side; your data
 never leaves your machine.
 
@@ -706,7 +706,7 @@ understanding execution patterns that flamegraphs collapse.
 chronon run --format speedscope -o profile.speedscope.json -- python3 pipeline.py
 ```
 
-Open the result at [Speedscope](https://web.hudson-trading.com/~jserrino/speedscope/) or
+Open the result at [Speedscope](https://www.speedscope.app/) or
 install Speedscope locally. Like the Firefox Profiler, it runs
 client-side.
 
@@ -913,8 +913,9 @@ RUST_LOG=debug chronon run --pid 12345
 [How to set up platform permissions](#how-to-set-up-platform-permissions)
 above for the one-time fix.
 
-**"Could not find Python runtime"** means the target process is not
-Python 3.12+, or the runtime has not initialized yet. If you are
+**"Could not find Python runtime"** means the target is not upstream CPython
+3.13+, is an unpatched CPython 3.12 process, or the runtime has not initialized
+yet. If you are
 profiling a script via `run --`, Chronon waits for initialization
 automatically. If you are attaching by PID, the target may be running
 an older Python version that Chronon does not support.

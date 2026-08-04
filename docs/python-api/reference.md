@@ -765,8 +765,8 @@ class chronon.types.SampleIter
 ```
 
 Iterator over [`Sample`](#chronon.types.Sample) objects. Returned by
-[`Profile.__iter__()`](#chronon.types.Profile.__iter__). Implements the
-standard iterator protocol (`__iter__`, `__next__`) and exposes
+`Profile.__iter__()`. Implements the standard iterator protocol
+(`__iter__`, `__next__`) and exposes
 `__length_hint__()` so containers like `list()` can pre-allocate.
 
 You normally don't construct one directly: use `for sample in profile`.
@@ -1009,7 +1009,7 @@ number of times it was observed.
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `stack` | `str` | Semicolon-separated frame string in the format `function (file:line)`. Compatible with [flamegraph.pl](https://github.com/brendangregg/FlameGraph) and [Speedscope](https://web.hudson-trading.com/~jserrino/speedscope/). |
+| `stack` | `str` | Semicolon-separated frame string in the format `function (file:line)`. Compatible with [flamegraph.pl](https://github.com/brendangregg/FlameGraph) and [Speedscope](https://www.speedscope.app/). |
 | `count` | `int` | Number of samples with this exact stack. |
 
 See [How-To: Export profile data](how-to.md#how-to-export-profile-data-for-external-tools)

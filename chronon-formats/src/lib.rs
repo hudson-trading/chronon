@@ -59,7 +59,7 @@
 //! [`FlamegraphCollector`](collectors::FlamegraphCollector) writes
 //! self-contained SVG flamegraphs viewable in any browser.
 //! [`SpeedscopeCollector`](collectors::SpeedscopeCollector) writes JSON
-//! for [speedscope](https://web.hudson-trading.com/~jserrino/speedscope/) -- good for
+//! for [speedscope](https://www.speedscope.app/) -- good for
 //! interactive timeline exploration.
 //! [`GeckoCollector`](collectors::GeckoCollector) writes JSON for Firefox
 //! Profiler -- good if you already use Firefox dev tools.
