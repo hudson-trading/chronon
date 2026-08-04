@@ -16,7 +16,7 @@ resolver = "2"
 version = "0.10.0"
 edition = "2021"
 license = "MIT"
-repository = "https://shagitlab.hudson-trading.com/python/chronon"
+repository = "https://github.com/hudson-trading/chronon"
 # Inherited readme paths resolve against the workspace root, not the member dir.
 readme = "README.md"
 categories = ["development-tools::profiling"]

@@ -12,9 +12,9 @@ integration effectively, from first setup to advanced workflows.
 
 ## Setup and installation
 
-Chronon is automatically installed at HRT and IPython comes along for the
-ride in every standard kernel, so there is nothing to install; the
-`%%profile` magic is ready as soon as you load the extension.
+Install Chronon with the `jupyter` optional dependency into the notebook
+kernel's Python environment. The `%%profile` magic is then ready as soon as
+you load the extension.
 
 !!! tip "Virtual environments"
 

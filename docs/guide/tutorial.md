@@ -13,10 +13,9 @@ Start here if you have never used Chronon before.
 
 ## Installation
 
-Chronon is automatically installed at HRT, so there is nothing to do; just
-run `chronon`. Source lives at
-[shagitlab.hudson-trading.com/python/chronon](https://shagitlab.hudson-trading.com/python/chronon)
-if you want to read the code or file an issue.
+Build Chronon from the [GitHub repository](https://github.com/hudson-trading/chronon)
+as described in the project README, then make sure the resulting `chronon`
+binary is on your `PATH`.
 
 Verify the installation:
 

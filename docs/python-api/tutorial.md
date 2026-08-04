@@ -6,8 +6,8 @@ spent. The whole thing fits in a single short script.
 
 !!! tip "Prerequisites"
 
-    Chronon is automatically installed at HRT, so you just need a
-    terminal where you can run Python. On Linux, ensure you have ptrace
+    Install Chronon into the Python environment used for this tutorial.
+    On Linux, ensure you have ptrace
     permissions; see
     [Platform permissions](../guide/how-to.md#how-to-set-up-platform-permissions).
 
