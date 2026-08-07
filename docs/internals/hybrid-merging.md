@@ -179,8 +179,14 @@ HybridFrame::Native(NativeFrame)  --native frame with optional symbol name
       could not be turned into a framehop input at all (typically a
       register-state or memory-read failure further down).
 
-    On merge failure, Chronon falls back to showing only the Python frames,
-    filtered to remove synthetic markers like `<native>` and `<GC>`.
+    If an incomplete native walk stops before reaching any eval frame, Chronon
+    preserves its native prefix and appends `<truncated tail>` followed by the
+    intact Python stack. Complete native walks and mismatches after at least one
+    eval frame remain errors.
+
+    On other merge failures, core-file profiling falls back to showing only the
+    Python frames, filtered to remove synthetic markers like `<native>` and
+    `<GC>`.
 
     Chronon tracks counts and percentages for each of these causes
     (along with non-merge native errors like register capture failures
