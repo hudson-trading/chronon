@@ -485,6 +485,7 @@ dependencies = [
  "anyhow",
  "chronon-formats",
  "chronon-unwind",
+ "clap",
  "rusqlite",
  "rustc-hash",
  "serde",
