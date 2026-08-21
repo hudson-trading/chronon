@@ -609,8 +609,9 @@ chronon replay profile.bin --format stackcollapse --opcodes -o profile.folded
 |----------|-------------|
 | `RUST_LOG` | Log level: `error`, `warn`, `info`, `debug`, `trace` |
 | `DEBUGINFOD_URLS` | Space-separated list of debuginfod server URLs for symbol resolution |
-| `CHRONON_DEBUG_DIRS` | Colon-separated list of directories to search for `.build-id` debug files |
+| `CHRONON_DEBUG_DIRS` | Colon-separated roots to search for GSYM sidecars and `.build-id` debug files |
 | `CHRONON_DEBUGINFOD_CACHE_DIR` | Directory for caching downloaded debuginfod files |
+| `CHRONON_GSYM_CACHE_DIR` | Override the generated GSYM cache root (default: `$XDG_CACHE_HOME/chronon/gsym`) |
 | `CHRONON_MEMORY_READER` | Linux process-memory reader: `process-vm-readv` (default) or `proc-mem`. See [below](#memory-reader) |
 | `CHRONON_PYROSCOPE_BASIC_AUTH` | Pyroscope credentials as `USER:PASSWORD` |
 | `CHRONON_PYROSCOPE_BEARER_TOKEN` | Pyroscope bearer token |

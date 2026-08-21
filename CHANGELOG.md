@@ -7,6 +7,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 This file is the single source of truth for the [docs site changelog
 page](https://hudson-trading.github.io/chronon/changelog/).
 
+## Unreleased
+
+### Added
+
+- Linux full native symbolization now prefers GSYM sidecars beside binaries,
+  in configured debug roots, or in Chronon's generated cache. Cache misses are
+  converted by a resource-limited child process after DWARF preparation; live
+  symbolizers adopt published files without restarting. GSYM mappings are
+  shared across subprocess symbolizers.
+
 ## 0.12.0 - 2026-08-19
 
 ### Added
