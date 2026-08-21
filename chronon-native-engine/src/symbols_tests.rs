@@ -1223,6 +1223,8 @@ fn install_build_id_debug(root: &Path, source: &Path) -> PathBuf {
 #[cfg(target_os = "linux")]
 #[test]
 fn full_symbolization_prefers_adjacent_gsym() {
+    use wholesym::SymbolManagerConfig;
+
     if !tool_available("cc") {
         return;
     }
@@ -1240,6 +1242,7 @@ fn full_symbolization_prefers_adjacent_gsym() {
     let mut symbolizer =
         SymbolizerWrapper::new_with_config(0, NativeSymbolizationMode::Full).expect("symbolizer");
     symbolizer.local_debug_dirs = Box::default();
+    symbolizer.symbol_manager = SymbolManager::with_config(SymbolManagerConfig::new());
     symbolizer.set_modules(vec![SymModule::new(
         module.clone(),
         0..u64::MAX,
