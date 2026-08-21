@@ -295,9 +295,9 @@ In `full` mode, Chronon searches for GSYM before loading DWARF. For an image at
 ```
 
 The `.build-id` candidate uses the same Build ID layout as a `.debug` file.
-When both the ELF and GSYM carry Build IDs, they must match. An address absent
-from GSYM can still use the ELF function table without loading DWARF. Once a
-sidecar is accepted, it is the full-symbolization source for that image.
+When both the ELF and GSYM carry Build IDs, they must match. If GSYM has no
+record for an address, Chronon falls back to DWARF and then to the ELF function
+table, preserving the existing symbolization behavior.
 
 Generated entries use `$XDG_CACHE_HOME/chronon/gsym` by default, or
 `CHRONON_GSYM_CACHE_DIR` when set. Installed sidecars always take priority over
