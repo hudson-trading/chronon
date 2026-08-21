@@ -135,6 +135,11 @@ pub(crate) use module_base::ModuleImageBase;
 pub use module_traits::{ModuleInfoRecord, ModuleSource};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use symbols::SharedSymbolMaps;
+#[cfg(target_os = "linux")]
+#[doc(hidden)]
+pub use symbols::{debug_directories_from_environment, debuginfod_cache_directory};
+#[cfg(target_os = "linux")]
+pub use symbols::{GsymBuildQueue, GsymBuildRequest, GsymCacheRequest, GsymCacheSession};
 pub use symbols::{SymModule, SymbolizerWrapper, SymbolsRc};
 pub use types::{
     unresolved_module_display_name, NativeConfig, NativeFrame, NativeFrameKind,

@@ -2,9 +2,9 @@
 
 use super::{
     build_native_symbol, ElfSymbolScope, PlatformBackend, ResolvedImage, SymbolizationBackend,
-    SymbolizerWrapper,
+    SymbolizerWrapper, SymbolsRc,
 };
-use crate::{ModuleImageBase, NativeSymbol, SourceLocation};
+use crate::{ModuleImageBase, SourceLocation};
 use object::Object;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -17,8 +17,9 @@ const DEFAULT_DEBUG_DIR: &str = "/usr/lib/debug";
 /// Parse debug directories from environment.
 /// Priority: `CHRONON_DEBUG_DIRS` (runtime) > `CHRONON_DEFAULT_DEBUG_DIRS` (build-time) > /usr/lib/debug
 #[cfg(target_os = "linux")]
-pub(super) fn parse_debug_dirs() -> Vec<PathBuf> {
+pub fn debug_directories_from_environment() -> Vec<PathBuf> {
     let dirs = std::env::var_os("CHRONON_DEBUG_DIRS")
+        .filter(|dirs| !dirs.is_empty())
         .or_else(|| option_env!("CHRONON_DEFAULT_DEBUG_DIRS").map(std::ffi::OsString::from));
 
     let dirs: Vec<PathBuf> = match dirs {
@@ -44,7 +45,7 @@ pub(super) fn find_linux_debug_file_for_build_id(
     search_dirs: &[PathBuf],
 ) -> Option<PathBuf> {
     let encoded = wholesym::ElfBuildId::from_bytes(build_id).to_string();
-    let expected_relative_path = standard_build_id_debug_path(&encoded)?;
+    let expected_relative_path = build_id_relative_path(&encoded, "debug")?;
 
     tracing::trace!(name: "Debug file search", target: "chronon_native_engine::symbols",
         "Looking up build-id {} in {} local directories",
@@ -53,11 +54,7 @@ pub(super) fn find_linux_debug_file_for_build_id(
     );
 
     for base_dir in search_dirs {
-        let path = base_dir.join(
-            expected_relative_path
-                .strip_prefix(DEFAULT_DEBUG_DIR)
-                .unwrap_or(&expected_relative_path),
-        );
+        let path = base_dir.join(&expected_relative_path);
         tracing::trace!(name: "Local debug path", target: "chronon_native_engine::symbols", "Trying local debug path: {}", path.display());
 
         if read_linux_build_id(&path).as_deref() == Some(build_id) {
@@ -70,34 +67,41 @@ pub(super) fn find_linux_debug_file_for_build_id(
 }
 
 #[cfg(target_os = "linux")]
-fn standard_build_id_debug_path(build_id: &str) -> Option<PathBuf> {
+pub(super) fn build_id_relative_path(build_id: &str, extension: &str) -> Option<PathBuf> {
     if build_id.len() <= 2 {
         return None;
     }
     let (dir_part, file_part) = build_id.split_at(2);
     Some(
-        PathBuf::from(DEFAULT_DEBUG_DIR)
-            .join(".build-id")
+        PathBuf::from(".build-id")
             .join(dir_part)
-            .join(format!("{file_part}.debug")),
+            .join(format!("{file_part}.{extension}")),
     )
 }
 
 #[cfg(target_os = "linux")]
-fn default_debuginfod_cache_dir() -> PathBuf {
-    if let Some(path) = std::env::var_os("CHRONON_DEBUGINFOD_CACHE_DIR") {
+pub fn debuginfod_cache_directory() -> PathBuf {
+    if let Some(path) =
+        std::env::var_os("CHRONON_DEBUGINFOD_CACHE_DIR").filter(|path| !path.is_empty())
+    {
         return PathBuf::from(path);
     }
-    if let Some(path) = std::env::var_os("XDG_CACHE_HOME") {
+    if let Some(path) =
+        std::env::var_os("XDG_CACHE_HOME").filter(|path| Path::new(path).is_absolute())
+    {
         return PathBuf::from(path).join("chronon").join("debuginfod");
     }
-    if let Some(path) = std::env::var_os("HOME") {
+    if let Some(path) = std::env::var_os("HOME").filter(|path| Path::new(path).is_absolute()) {
         return PathBuf::from(path)
             .join(".cache")
             .join("chronon")
             .join("debuginfod");
     }
-    std::env::temp_dir().join("chronon-debuginfod")
+    use std::os::unix::fs::MetadataExt;
+    let owner = std::fs::metadata("/proc/self")
+        .map(|metadata| metadata.uid())
+        .unwrap_or_else(|_| std::process::id());
+    std::env::temp_dir().join(format!("chronon-debuginfod-{owner}"))
 }
 
 pub(super) fn build_symbol_manager_config(debug_dirs: &[PathBuf]) -> SymbolManagerConfig {
@@ -107,7 +111,7 @@ pub(super) fn build_symbol_manager_config(debug_dirs: &[PathBuf]) -> SymbolManag
         config = config.extra_symbol_directory(dir.clone());
     }
     if std::env::var_os("DEBUGINFOD_URLS").is_some() {
-        let cache_dir = default_debuginfod_cache_dir();
+        let cache_dir = debuginfod_cache_directory();
         config = config
             .use_debuginfod(true)
             .debuginfod_cache_dir_if_not_installed(cache_dir);
@@ -197,21 +201,28 @@ impl SymbolizationBackend for PlatformBackend {
     const EXECUTABLE_ONLY: bool = true;
     const CACHE_MISSING_IMAGE_BASE: bool = false;
 
-    fn resolve(symbolizer: &mut SymbolizerWrapper, image: &ResolvedImage) -> Vec<NativeSymbol> {
+    fn resolve(symbolizer: &mut SymbolizerWrapper, image: &ResolvedImage) -> SymbolsRc {
         let mode = symbolizer.symbolization_mode;
         if let Some(scope) = ElfSymbolScope::for_direct_mode(mode) {
             return symbolizer
                 .lookup_function_symbol(image, scope)
                 .map(|name| {
-                    vec![build_native_symbol(
+                    build_native_symbol(
                         name,
                         SourceLocation::default(),
                         &image.module_name,
                         image.module_offset,
                         image.is_python_runtime,
-                    )]
+                    )
+                    .into()
                 })
                 .unwrap_or_default();
+        }
+
+        if let Some(symbols) = symbolizer.symbolize_with_gsym(image) {
+            if !symbols.is_empty() {
+                return symbols;
+            }
         }
 
         symbolizer.ensure_memory_symbol_map(&image.path, image.image_base, image.backing);
@@ -230,6 +241,6 @@ impl SymbolizationBackend for PlatformBackend {
                 ));
             }
         }
-        symbols
+        symbols.into()
     }
 }
