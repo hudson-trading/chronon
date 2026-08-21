@@ -220,13 +220,35 @@ return address before looking it up in the symbol table. The one exception
 is the topmost frame (the instruction pointer from the registers), which
 points to the currently executing instruction and doesn't need adjustment.
 
-### The symbolization backend: wholesym
+### Symbolization backends
 
-Chronon uses the **wholesym** crate for symbol resolution on both Linux
-and macOS. wholesym provides a unified symbol manager that handles
-binary parsing, DWARF debug info, debuginfod integration, and inline
-frame expansion through a single async API. Chronon wraps it in a
-dedicated single-threaded async runtime so that lookups can be called
+On Linux, full symbolization first looks for a prebuilt **GSYM** sidecar. The
+reader memory-maps the file, uses caller-owned scratch space while visiting
+inline frames, and interns each mapped name and source path once. Mapped readers
+and their interned strings are shared across subprocess symbolizers, while weak
+cache entries allow the mapping to disappear with its last image state.
+This avoids parsing and retaining DWARF when deployment already provides the
+more compact lookup format.
+
+After installed sidecars, Chronon checks a per-user, Build-ID-keyed GSYM cache.
+A miss never blocks symbolization: DWARF remains the result for the current
+batch, and the request enters a bounded queue only after fallback preparation
+has finished. A scheduler execs one nice-19 converter child at a time with CPU,
+address-space, output-size, and core-dump limits. The child streams conversion
+output into `gsym-cache`, which verifies the complete file and Build ID before
+atomic publication. Converter and maintenance code never run in the profiler
+process.
+
+Publication increments a process-wide generation. Each symbolizer compares one
+atomic integer at the start of a batch; only a change takes the lock and evicts
+address results for images whose Build IDs were published. The next lookup maps
+the cache entry's open file descriptor, so concurrent pruning cannot invalidate
+an active mapping.
+
+If no usable GSYM file exists, Chronon uses the **wholesym** crate. wholesym is
+also the symbolization backend on macOS. Its symbol manager handles binary
+parsing, DWARF debug info, debuginfod, and inline frames through one async API.
+Chronon wraps it in a dedicated single-threaded runtime so lookups can be called
 from synchronous profiler code without infecting the rest of the
 pipeline with async.
 
@@ -259,6 +281,28 @@ priority order.
 
 `--native-symbols dynsym` reads exported function names from the module's ELF
 `.dynsym` table without opening split debug files or contacting debuginfod.
+
+#### GSYM sidecars
+
+In `full` mode, Chronon searches for GSYM before loading DWARF. For an image at
+`/opt/app/bin/service`, candidates include:
+
+```
+/opt/app/bin/service.gsym
+/opt/app/bin/.debug/service.gsym
+<debug-root>/.build-id/ab/cdef1234...gsym
+<debug-root>/opt/app/bin/service.gsym
+```
+
+The `.build-id` candidate uses the same Build ID layout as a `.debug` file.
+When both the ELF and GSYM carry Build IDs, they must match. An address absent
+from GSYM can still use the ELF function table without loading DWARF. Once a
+sidecar is accepted, it is the full-symbolization source for that image.
+
+Generated entries use `$XDG_CACHE_HOME/chronon/gsym` by default, or
+`CHRONON_GSYM_CACHE_DIR` when set. Installed sidecars always take priority over
+the generated cache. Only linked images are submitted for conversion; deleted
+or ambiguous mappings never cause the worker to open a replacement path.
 
 #### Local `.build-id` directories
 
