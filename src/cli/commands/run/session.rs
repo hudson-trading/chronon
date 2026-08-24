@@ -18,8 +18,8 @@ use crate::cli::commands::replay::{run_merge_from_bundle, MergeBundleOutcome};
 use crate::cli::control_transport::{self as control, ControlCommand};
 use crate::cli::output::{
     fatal_with, internal_subprocess_profiler_active, output_write_error_diagnostic,
-    pyroscope_upload_error_diagnostic, symbols, warn_with, write_profile_summary,
-    write_status_line, write_summary_line, CliDiagnostic,
+    pyroscope_upload_error_diagnostic, symbols, target_error_diagnostic, warn_with,
+    write_profile_summary, write_status_line, write_summary_line, CliDiagnostic,
 };
 use crate::cli::stats_output::{
     failed_sample_stats_json, print_failed_sample_stats, print_sampling_stats_summary,
@@ -31,7 +31,7 @@ use crate::cli::unwinder::{InitUnwinder, InitializedAnyUnwinder};
 use crate::cli::ProfileMode;
 use crate::cli::{OutputFormat, StatsFormat};
 use crate::profiler::collector;
-use crate::profiler::run::native_pipeline::NativePipeline;
+use crate::profiler::run::native_pipeline::{NativePipeline, NativePipelineError};
 use crate::profiler::run::sampling::SamplingCollector;
 use crate::profiler::run::session as profiler_session;
 
@@ -158,7 +158,7 @@ fn run_profiling_loop(
         &session.config.formats
     };
     let collector_format = OutputFormat::primary(collector_formats);
-    let mut prepared = match profiler_session::prepare_run_collector(
+    let prepared = match profiler_session::prepare_run_collector(
         session.pid,
         &output_plan,
         session.config.rate.per_second(),
@@ -204,38 +204,49 @@ fn run_profiling_loop(
             .cause(source.to_string()));
         }
         Err(profiler_session::PrepareRunCollectorError::Collector(source)) => {
-            let fix = if collector_format.writes_local_file() {
-                "Check the requested format and output path, then retry."
-            } else {
-                "Check --pyroscope-base-url, the Pyroscope service name, authentication, tenant, labels and target environment label variables, then retry."
-            };
-            fatal_with(
-                CliDiagnostic::error("Chronon couldn't create the requested output collector.")
-                    .cause(source.to_string())
-                    .fix(fix),
-            )
+            fatal_with(collector_creation_diagnostic(source, collector_format))
         }
     };
 
     let capture_metadata = super::build_capture_metadata(session.pid, session.config)?;
-    profiler_session::install_capture_metadata(
-        &mut prepared,
-        &output_plan,
-        session.pid,
-        &capture_metadata,
-    )
-    .map_err(|error| match error {
-        profiler_session::BundleProcessMetadataError::EnsureBundle(source) => {
-            bundle_dir_create_error(source)
+    let profiler_session::PreparedRunCollector { clock, collector } = prepared;
+    #[cfg(target_os = "linux")]
+    let weighted_deferred = matches!(
+        session.config.opts.capture.mode(),
+        ProfileMode::Wall | ProfileMode::All
+    );
+    #[cfg(not(target_os = "linux"))]
+    let weighted_deferred = false;
+    let mut collector = match collector {
+        profiler_session::PreparedCollector::Inline(mut collector) => {
+            collector.set_capture_metadata(&capture_metadata);
+            SamplingCollector::Inline(collector)
         }
-        profiler_session::BundleProcessMetadataError::WriteMetadata(source) => {
-            CliDiagnostic::error("Chronon couldn't write subprocess metadata for merged replay.")
+        profiler_session::PreparedCollector::Deferred(prepared) => {
+            let (request, setup) = *prepared;
+            let (pipeline, warning) =
+                NativePipeline::start(request, setup, capture_metadata.clone(), weighted_deferred)
+                    .map_err(|error| native_pipeline_start_diagnostic(error, collector_format))?;
+            if let Some(warning) = warning {
+                warn_with(CliDiagnostic::warning(warning));
+            }
+            SamplingCollector::Deferred(pipeline)
+        }
+    };
+    profiler_session::install_capture_metadata(&output_plan, session.pid, &capture_metadata)
+        .map_err(|error| match error {
+            profiler_session::BundleProcessMetadataError::EnsureBundle(source) => {
+                bundle_dir_create_error(source)
+            }
+            profiler_session::BundleProcessMetadataError::WriteMetadata(source) => {
+                CliDiagnostic::error(
+                    "Chronon couldn't write subprocess metadata for merged replay.",
+                )
                 .cause(source.to_string())
                 .fix("Check the output directory permissions and retry.")
-        }
-    })?;
+            }
+        })?;
 
-    let profiler_session::PreparedRunCollector { clock, collector } = prepared;
     let start_time = clock.started_at;
     let start_timestamp_us = clock.start_timestamp_us;
 
@@ -292,32 +303,6 @@ fn run_profiling_loop(
         },
     };
 
-    #[cfg(target_os = "linux")]
-    let weighted_deferred = matches!(
-        session.config.opts.capture.mode(),
-        ProfileMode::Wall | ProfileMode::All
-    );
-    #[cfg(not(target_os = "linux"))]
-    let weighted_deferred = false;
-    let mut collector = match collector {
-        profiler_session::PreparedCollector::Inline(collector) => {
-            SamplingCollector::Inline(collector)
-        }
-        profiler_session::PreparedCollector::Deferred(prepared) => {
-            let (request, setup) = *prepared;
-            let (pipeline, warning) =
-                NativePipeline::start(request, setup, capture_metadata, weighted_deferred)
-                    .map_err(|error| {
-                        CliDiagnostic::error("Chronon couldn't start native sample processing.")
-                            .cause(error.to_string())
-                    })?;
-            if let Some(warning) = warning {
-                warn_with(CliDiagnostic::warning(warning));
-            }
-            SamplingCollector::Deferred(pipeline)
-        }
-    };
-
     let result = sample_loop(
         unwinder,
         &mut collector,
@@ -352,8 +337,12 @@ fn run_profiling_loop(
                 CliDiagnostic::error("Chronon couldn't finish native sample processing.")
                     .cause(error.to_string())
             })?;
+            let failed_iterations = stats.failed_iterations();
+            result.successful_attempts =
+                result.successful_attempts.saturating_sub(failed_iterations);
+            result.error_count = result.error_count.saturating_add(failed_iterations);
             result.total_work_time_secs += stats.processing_time_secs();
-            unwinder.record_deferred_symbolization(stats);
+            unwinder.record_deferred_symbolization(stats.into_processor_stats());
             pipeline.sample_count()
         }
     };
@@ -413,6 +402,33 @@ fn run_profiling_loop(
     }
 
     Ok(())
+}
+
+fn collector_creation_diagnostic(source: std::io::Error, format: OutputFormat) -> CliDiagnostic {
+    let fix = if format.writes_local_file() {
+        "Check the requested format and output path, then retry."
+    } else {
+        "Check --pyroscope-base-url, the Pyroscope service name, authentication, tenant, labels and target environment label variables, then retry."
+    };
+    CliDiagnostic::error("Chronon couldn't create the requested output collector.")
+        .cause(source.to_string())
+        .fix(fix)
+}
+
+fn native_pipeline_start_diagnostic(
+    error: NativePipelineError,
+    format: OutputFormat,
+) -> CliDiagnostic {
+    match error {
+        NativePipelineError::CollectorStartup(source) => {
+            collector_creation_diagnostic(source, format)
+        }
+        NativePipelineError::Startup(source) => {
+            target_error_diagnostic("Chronon couldn't initialize native profiling.", &source)
+        }
+        error => CliDiagnostic::error("Chronon couldn't start native sample processing.")
+            .cause(error.to_string()),
+    }
 }
 
 /// Print summary and write the collected profile to disk.

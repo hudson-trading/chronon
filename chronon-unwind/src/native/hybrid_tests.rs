@@ -197,14 +197,12 @@ fn test_merge_stacks_too_many_python_groups_errors() {
 
 #[test]
 fn test_merge_stacks_fewer_python_groups_than_eval_frames_errors() {
-    // 1 Python frame group but 3 eval frames - should error
+    // 1 Python frame group but 2 eval frames - should error
     let python_frames = vec![make_python_frame("only_func", "test.py", 10)];
 
     let native_frames = vec![
         make_native_frame("_PyEval_EvalFrameDefault", true),
         make_native_frame("c_callback", false),
-        make_native_frame("_PyEval_EvalFrameDefault", true),
-        make_native_frame("another_callback", false),
         make_native_frame("_PyEval_EvalFrameDefault", true),
         make_native_frame("main", false),
     ];
@@ -217,7 +215,7 @@ fn test_merge_stacks_fewer_python_groups_than_eval_frames_errors() {
         result.unwrap_err().0,
         MergeError::TooFewPythonFrames {
             python_groups: 1,
-            eval_frames: 3,
+            eval_frames: 2,
         }
     );
 }

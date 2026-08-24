@@ -50,6 +50,7 @@ pub(crate) struct SamplingProgress {
     pub(crate) attempts: u64,
     pub(crate) errors: u64,
     pub(crate) dropped_iterations: u64,
+    pub(crate) pending_processing: u64,
     pub(crate) thread_count: u32,
     pub(crate) merge_errors: u64,
     pub(crate) tick: usize,
@@ -186,6 +187,13 @@ impl SamplingCollector {
         match self {
             Self::Inline(collector) => collector.sample_count(),
             Self::Deferred(pipeline) => pipeline.sample_count(),
+        }
+    }
+
+    fn deferred_progress(&self) -> super::native_pipeline::NativePipelineProgress {
+        match self {
+            Self::Inline(_) => super::native_pipeline::NativePipelineProgress::default(),
+            Self::Deferred(pipeline) => pipeline.progress(),
         }
     }
 }
@@ -471,15 +479,20 @@ pub(crate) fn sample_loop<F: SamplingFrontend>(
 
         if wants_progress && last_progress_update.elapsed() >= Duration::from_millis(100) {
             last_progress_update = Instant::now();
-            let merge_errors = if show_stats && matches!(collector, SamplingCollector::Inline(_)) {
-                unwinder.get_stats().ok().map_or(0, |stats| {
-                    stats
-                        .error_stats
-                        .get(chronon_unwind::SampleErrorKind::MergeTooManyPythonFrames)
-                        + stats
+            let deferred_progress = collector.deferred_progress();
+            let merge_errors = if show_stats {
+                if matches!(collector, SamplingCollector::Inline(_)) {
+                    unwinder.get_stats().ok().map_or(0, |stats| {
+                        stats
                             .error_stats
-                            .get(chronon_unwind::SampleErrorKind::MergeTooFewPythonFrames)
-                })
+                            .get(chronon_unwind::SampleErrorKind::MergeTooManyPythonFrames)
+                            + stats
+                                .error_stats
+                                .get(chronon_unwind::SampleErrorKind::MergeTooFewPythonFrames)
+                    })
+                } else {
+                    deferred_progress.merge_errors
+                }
             } else {
                 0
             };
@@ -488,8 +501,11 @@ pub(crate) fn sample_loop<F: SamplingFrontend>(
                     elapsed_secs: timing.start_time.elapsed().as_secs_f64(),
                     sample_count: collector.sample_count(),
                     attempts: result.total_attempts,
-                    errors: result.error_count,
+                    errors: result
+                        .error_count
+                        .saturating_add(deferred_progress.failed_iterations),
                     dropped_iterations: result.dropped_iterations,
+                    pending_processing: deferred_progress.pending_iterations,
                     thread_count: last_thread_count,
                     merge_errors,
                     tick: progress_tick,

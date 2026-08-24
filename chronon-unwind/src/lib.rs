@@ -308,10 +308,11 @@ pub use unwinder::{HybridUnwinder, InitializedHybridUnwinder, MACOS_EAGER_MODULE
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use native::{
     unresolved_module_display_name, CapturedSampleBatch, DeferredCaptureState, DeferredNativeSetup,
-    HybridFrame, NativeFrame, NativeFrameKind, NativeFrameResolution, NativeFramehopErrorKind,
-    NativeModule, NativeModuleRef, NativeOnlyUnwinder, NativeProcessorSetup, NativeProcessorStats,
-    NativeSampleProcessor, NativeStack, NativeSymbol, NativeSymbolFlags, NativeSymbolizationMode,
-    NativeUnwinder, NativeUnwinderStats, RawNativeStack, SourceLocation, UnresolvedFrameIdentity,
+    HybridFrame, NativeBatchResult, NativeFrame, NativeFrameKind, NativeFrameResolution,
+    NativeFramehopErrorKind, NativeModule, NativeModuleRef, NativeOnlyUnwinder,
+    NativeProcessorSetup, NativeProcessorStats, NativeSampleProcessor, NativeStack, NativeSymbol,
+    NativeSymbolFlags, NativeSymbolizationMode, NativeUnwinder, NativeUnwinderStats,
+    RawNativeStack, SourceLocation, UnresolvedFrameIdentity,
 };
 
 #[cfg(target_os = "macos")]
@@ -374,10 +375,18 @@ pub(crate) struct CapturedThreadSample<'a> {
     pub(crate) status: ThreadStatus,
     pub(crate) frames: &'a FrameList,
     pub(crate) raw_native: Option<chronon_native_engine::RawNativeStack>,
+    pub(crate) fatal_native_truncation: FatalNativeTruncation,
     pub(crate) incomplete_reason: Option<&'a IncompleteFrameWalkReason>,
     pub(crate) stop_state: ThreadStopState,
     #[cfg(target_os = "linux")]
     pub(crate) syscall_description: Option<&'a str>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum FatalNativeTruncation {
+    FailSample,
+    DiscardStack,
+    KeepPartial,
 }
 
 #[doc(hidden)]

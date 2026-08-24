@@ -47,8 +47,7 @@ impl<C: ThreadCapture> RemoteUnwinder<Process, C, Initialized> {
             Some(Ok(raw_stack)) => match self.process_native_stack(raw_stack) {
                 crate::native::ProcessedNativeStack::Deferred(raw_stack) => {
                     self.record_native_unwind_outcome(Ok(raw_stack.stop_reason()));
-                    let raw_stack = (!raw_stack.is_empty()).then_some(raw_stack);
-                    (FrameList::default(), raw_stack)
+                    (FrameList::default(), Some(raw_stack))
                 }
                 crate::native::ProcessedNativeStack::Inline(native_stack) => {
                     let frames = match self.process_native_unwind_result(Ok(native_stack)) {

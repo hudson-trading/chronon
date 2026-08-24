@@ -226,6 +226,11 @@ impl<C: ThreadCapture> RemoteUnwinder<Process, C, Initialized> {
                     status: thread_info.status,
                     frames: &thread_info.stack,
                     raw_native,
+                    fatal_native_truncation: if interpreter_id.is_some() {
+                        crate::FatalNativeTruncation::FailSample
+                    } else {
+                        crate::FatalNativeTruncation::DiscardStack
+                    },
                     incomplete_reason: thread_info.incomplete_reason.as_ref(),
                     stop_state,
                     #[cfg(target_os = "linux")]

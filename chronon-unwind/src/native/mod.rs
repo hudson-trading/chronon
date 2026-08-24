@@ -35,8 +35,8 @@ pub(crate) use native_only::native_frames_to_frame_list;
 pub use native_only::CoreNativeOnlyUnwinder;
 pub use native_only::NativeOnlyUnwinder;
 pub use processor::{
-    CapturedSampleBatch, DeferredCaptureState, DeferredNativeSetup, NativeProcessorStats,
-    NativeSampleProcessor,
+    CapturedSampleBatch, DeferredCaptureState, DeferredNativeSetup, NativeBatchResult,
+    NativeProcessorStats, NativeSampleProcessor,
 };
 pub use unwinder::{NativeProcessorSetup, NativeUnwinder};
 

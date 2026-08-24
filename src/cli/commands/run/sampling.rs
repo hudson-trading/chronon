@@ -681,6 +681,16 @@ fn maybe_print_progress(timing: &SampleTiming, progress: SamplingProgress, show_
             );
         }
 
+        if progress.pending_processing > 0 {
+            let _ = write_labeled_segment(
+                &mut stderr,
+                colorize,
+                "pending processing",
+                ProgressStyle::Yellow,
+                progress.pending_processing,
+            );
+        }
+
         if progress.merge_errors > 0 {
             let _ = write_labeled_segment(
                 &mut stderr,

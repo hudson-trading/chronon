@@ -65,6 +65,7 @@ fn captured_native_thread_sample<'a>(
         status,
         frames,
         raw_native,
+        fatal_native_truncation: crate::FatalNativeTruncation::KeepPartial,
         incomplete_reason: None,
         stop_state,
         #[cfg(target_os = "linux")]

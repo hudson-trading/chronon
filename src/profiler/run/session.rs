@@ -197,14 +197,10 @@ where
 }
 
 pub(crate) fn install_capture_metadata(
-    prepared: &mut PreparedRunCollector,
     output: &SessionOutputPlan<'_>,
     pid: i32,
     capture_metadata: &CaptureMetadata,
 ) -> Result<(), BundleProcessMetadataError> {
-    if let PreparedCollector::Inline(collector) = &mut prepared.collector {
-        collector.set_capture_metadata(capture_metadata);
-    }
     let Some(bundle) = output.bundle else {
         return Ok(());
     };
