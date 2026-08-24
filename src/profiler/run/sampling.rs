@@ -142,9 +142,11 @@ impl SamplingCollector {
             Self::Inline(collector) => collector.finish(output)?,
             Self::Deferred(pipeline) => pipeline.finish(output)?,
         }
-        Ok(super::session::OutputFinalization::from_has_samples(
-            has_samples,
-        ))
+        Ok(if has_samples {
+            super::session::OutputFinalization::Written
+        } else {
+            super::session::OutputFinalization::Empty
+        })
     }
 
     fn collect_iteration(
@@ -183,7 +185,7 @@ impl SamplingCollector {
         }
     }
 
-    fn sample_count(&self) -> u64 {
+    pub(crate) fn sample_count(&self) -> u64 {
         match self {
             Self::Inline(collector) => collector.sample_count(),
             Self::Deferred(pipeline) => pipeline.sample_count(),

@@ -238,16 +238,6 @@ pub(crate) enum OutputFinalization {
     Empty,
 }
 
-impl OutputFinalization {
-    pub(crate) fn from_has_samples(has_samples: bool) -> Self {
-        if has_samples {
-            Self::Written
-        } else {
-            Self::Empty
-        }
-    }
-}
-
 pub(crate) fn prepare_merge_bundle(bundle_dir: &Path) -> std::io::Result<()> {
     clear_live_snapshots(bundle_dir);
     reset_bundle_dir(bundle_dir)

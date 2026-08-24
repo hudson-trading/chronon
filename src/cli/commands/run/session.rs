@@ -320,32 +320,52 @@ fn run_profiling_loop(
     );
     let elapsed_secs = start_time.elapsed().as_secs_f64();
     #[cfg(target_os = "linux")]
+    let mut release_error = None;
+    let mut release_stops = || {
+        #[cfg(target_os = "linux")]
+        if let Err(error) = unwinder.release_outstanding_stops() {
+            release_error.get_or_insert(error);
+        }
+    };
+    release_stops();
+    if let Some(tracker) = tracker {
+        tracker.shutdown_while_waiting(&mut release_stops);
+    }
+    let completion = result.as_ref().ok().map(|_| match &mut collector {
+        SamplingCollector::Inline(_) => Ok(None),
+        SamplingCollector::Deferred(pipeline) => {
+            let stats = pipeline.drain(&mut release_stops);
+            stats.map(Some).map_err(|error| {
+                CliDiagnostic::error("Chronon couldn't finish native sample processing.")
+                    .cause(error.to_string())
+            })
+        }
+    });
+    #[cfg(target_os = "linux")]
     let detach_result = unwinder.detach().map_err(|error| {
         CliDiagnostic::error("Chronon couldn't detach from the profiled process.")
             .cause(error.to_string())
     });
-    if let Some(tracker) = tracker {
-        tracker.shutdown();
-    }
     let mut result = result?;
     #[cfg(target_os = "linux")]
     detach_result?;
-    let sample_count = match &mut collector {
-        SamplingCollector::Inline(collector) => collector.sample_count(),
-        SamplingCollector::Deferred(pipeline) => {
-            let stats = pipeline.drain().map_err(|error| {
-                CliDiagnostic::error("Chronon couldn't finish native sample processing.")
-                    .cause(error.to_string())
-            })?;
-            let failed_iterations = stats.failed_iterations();
-            result.successful_attempts =
-                result.successful_attempts.saturating_sub(failed_iterations);
-            result.error_count = result.error_count.saturating_add(failed_iterations);
-            result.total_work_time_secs += stats.processing_time_secs();
-            unwinder.record_deferred_symbolization(stats.into_processor_stats());
-            pipeline.sample_count()
-        }
-    };
+    let native_stats =
+        completion.expect("completion is present after a successful sampling loop")?;
+    let sample_count = collector.sample_count();
+    #[cfg(target_os = "linux")]
+    if let Some(error) = release_error {
+        return Err(
+            CliDiagnostic::error("Chronon couldn't release a delayed thread stop.")
+                .cause(error.to_string()),
+        );
+    }
+    if let Some(stats) = native_stats {
+        let failed_iterations = stats.failed_iterations();
+        result.successful_attempts = result.successful_attempts.saturating_sub(failed_iterations);
+        result.error_count = result.error_count.saturating_add(failed_iterations);
+        result.total_work_time_secs += stats.processing_time_secs();
+        unwinder.record_deferred_symbolization(stats.into_processor_stats());
+    }
     crate::cli::telemetry::record_run_efficiency(crate::cli::telemetry::RunEfficiency {
         samples: sample_count,
         iterations: result.total_attempts,

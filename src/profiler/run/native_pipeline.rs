@@ -11,7 +11,9 @@ use chronon_unwind::{
     CapturedSampleBatch, DeferredCaptureState, DeferredNativeSetup, NativeProcessorSetup,
     NativeSampleProcessor,
 };
-use crossbeam_channel::{Receiver, Sender, TryRecvError, TrySendError};
+use crossbeam_channel::{
+    Receiver, RecvTimeoutError, SendTimeoutError, Sender, TryRecvError, TrySendError,
+};
 
 use crate::profiler::collector::OwnedRunCollectorRequest;
 use crate::profiler::run::sampling::SampleCollection;
@@ -20,6 +22,7 @@ use crate::profiler::run::DeferredSamples;
 use crate::profiler::unwinder::InitializedAnyUnwinder;
 
 const QUEUE_CAPACITY: usize = 4_096;
+const DRAIN_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 enum WorkerMessage {
     Iteration {
@@ -229,8 +232,14 @@ impl NativePipeline {
         self.clear_deferred_on_next_iteration = true;
     }
 
-    pub(crate) fn drain(&mut self) -> Result<NativePipelineStats, NativePipelineError> {
-        self.request(WorkerMessage::Barrier)
+    pub(crate) fn drain(
+        &mut self,
+        mut on_wait: impl FnMut(),
+    ) -> Result<NativePipelineStats, NativePipelineError> {
+        let (reply, response) = crossbeam_channel::bounded(1);
+        send_while_waiting(&self.filled, WorkerMessage::Barrier(reply), &mut on_wait)
+            .map_err(|_| self.worker_stopped_error())?;
+        recv_while_waiting(&response, on_wait).ok_or_else(|| self.worker_stopped_error())
     }
 
     pub(crate) fn finish(mut self, output: &str) -> Result<(), NativePipelineError> {
@@ -266,6 +275,33 @@ impl NativePipeline {
             .send(message(reply))
             .map_err(|_| self.worker_stopped_error())?;
         response.recv().map_err(|_| self.worker_stopped_error())
+    }
+}
+
+fn send_while_waiting<T>(
+    sender: &Sender<T>,
+    mut value: T,
+    mut on_wait: impl FnMut(),
+) -> Result<(), T> {
+    loop {
+        match sender.send_timeout(value, DRAIN_POLL_INTERVAL) {
+            Ok(()) => return Ok(()),
+            Err(SendTimeoutError::Timeout(returned)) => {
+                value = returned;
+                on_wait();
+            }
+            Err(SendTimeoutError::Disconnected(returned)) => return Err(returned),
+        }
+    }
+}
+
+fn recv_while_waiting<T>(response: &Receiver<T>, mut on_wait: impl FnMut()) -> Option<T> {
+    loop {
+        match response.recv_timeout(DRAIN_POLL_INTERVAL) {
+            Ok(value) => return Some(value),
+            Err(RecvTimeoutError::Timeout) => on_wait(),
+            Err(RecvTimeoutError::Disconnected) => return None,
+        }
     }
 }
 
@@ -416,5 +452,30 @@ fn run_worker(
                     .map_err(NativePipelineError::Output);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drain_wait_callback_runs_while_sending_and_receiving() {
+        let (filled, queued) = crossbeam_channel::bounded(1);
+        filled.send(1).unwrap();
+        let (sender, receiver) = crossbeam_channel::bounded(1);
+        let mut waits = 0;
+        send_while_waiting(&filled, 2, || {
+            waits += 1;
+            queued.try_recv().unwrap();
+        })
+        .unwrap();
+        let value = recv_while_waiting(&receiver, || {
+            waits += 1;
+            sender.try_send(7).unwrap();
+        });
+
+        assert_eq!(value, Some(7));
+        assert_eq!(waits, 2);
     }
 }
