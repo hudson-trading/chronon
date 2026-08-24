@@ -15,6 +15,7 @@ fn owned_sample(
     OwnedThreadSample {
         interpreter_id,
         stop_state: crate::ThreadStopState::None,
+        raw_native: None,
         thread_info: ThreadInfo {
             thread_id: thread_id(),
             status: threads::ThreadStatus::HAS_GIL,
