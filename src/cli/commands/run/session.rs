@@ -31,6 +31,8 @@ use crate::cli::unwinder::{InitUnwinder, InitializedAnyUnwinder};
 use crate::cli::ProfileMode;
 use crate::cli::{OutputFormat, StatsFormat};
 use crate::profiler::collector;
+use crate::profiler::run::native_pipeline::NativePipeline;
+use crate::profiler::run::sampling::SamplingCollector;
 use crate::profiler::run::session as profiler_session;
 
 use super::config::{calculate_sample_interval, SampleRate};
@@ -171,7 +173,7 @@ fn run_profiling_loop(
             binary_compression: session.config.opts.binary_compression_enabled(),
             gecko_skip_idle: session.config.opts.gecko_skip_idle,
             full_filenames: session.config.opts.full_filenames,
-            pyroscope: &session.config.opts.pyroscope,
+            pyroscope: session.config.opts.pyroscope.clone(),
             profiling_mode: session.config.opts.capture.mode().to_profiling_mode(),
             native_only: session.config.opts.capture.native_only(),
         },
@@ -233,10 +235,7 @@ fn run_profiling_loop(
         }
     })?;
 
-    let profiler_session::PreparedRunCollector {
-        clock,
-        mut collector,
-    } = prepared;
+    let profiler_session::PreparedRunCollector { clock, collector } = prepared;
     let start_time = clock.started_at;
     let start_timestamp_us = clock.start_timestamp_us;
 
@@ -293,29 +292,71 @@ fn run_profiling_loop(
         },
     };
 
+    #[cfg(target_os = "linux")]
+    let weighted_deferred = matches!(
+        session.config.opts.capture.mode(),
+        ProfileMode::Wall | ProfileMode::All
+    );
+    #[cfg(not(target_os = "linux"))]
+    let weighted_deferred = false;
+    let mut collector = match collector {
+        profiler_session::PreparedCollector::Inline(collector) => {
+            SamplingCollector::Inline(collector)
+        }
+        profiler_session::PreparedCollector::Deferred(prepared) => {
+            let (request, setup) = *prepared;
+            let (pipeline, warning) =
+                NativePipeline::start(request, setup, capture_metadata, weighted_deferred)
+                    .map_err(|error| {
+                        CliDiagnostic::error("Chronon couldn't start native sample processing.")
+                            .cause(error.to_string())
+                    })?;
+            if let Some(warning) = warning {
+                warn_with(CliDiagnostic::warning(warning));
+            }
+            SamplingCollector::Deferred(pipeline)
+        }
+    };
+
     let result = sample_loop(
         unwinder,
-        collector.as_mut(),
+        &mut collector,
         SampleLoopContext {
             timing: &timing,
             running: &session.running,
             show_stats: session.config.stats_format.is_some(),
             #[cfg(target_os = "linux")]
-            defer_weighted_samples: matches!(
-                session.config.opts.capture.mode(),
-                ProfileMode::Wall | ProfileMode::All
-            ),
+            defer_weighted_samples: weighted_deferred,
             control: control_channel.as_mut(),
             snapshot: snapshot_sink,
             child_control_dir: child_control_dir.as_deref(),
             attach: session.config.opts.capture.attach_options(),
         },
-    )?;
-    let sample_count = collector.sample_count();
+    );
     let elapsed_secs = start_time.elapsed().as_secs_f64();
+    #[cfg(target_os = "linux")]
+    let detach_result = unwinder.detach().map_err(|error| {
+        CliDiagnostic::error("Chronon couldn't detach from the profiled process.")
+            .cause(error.to_string())
+    });
     if let Some(tracker) = tracker {
         tracker.shutdown();
     }
+    let mut result = result?;
+    #[cfg(target_os = "linux")]
+    detach_result?;
+    let sample_count = match &mut collector {
+        SamplingCollector::Inline(collector) => collector.sample_count(),
+        SamplingCollector::Deferred(pipeline) => {
+            let stats = pipeline.drain().map_err(|error| {
+                CliDiagnostic::error("Chronon couldn't finish native sample processing.")
+                    .cause(error.to_string())
+            })?;
+            result.total_work_time_secs += stats.processing_time_secs();
+            unwinder.record_deferred_symbolization(stats);
+            pipeline.sample_count()
+        }
+    };
     crate::cli::telemetry::record_run_efficiency(crate::cli::telemetry::RunEfficiency {
         samples: sample_count,
         iterations: result.total_attempts,
@@ -326,6 +367,7 @@ fn run_profiling_loop(
 
     let finalize_result = finalize_output(
         collector,
+        sample_count,
         &result,
         elapsed_secs,
         output_plan.collector_output(),
@@ -378,14 +420,45 @@ fn run_profiling_loop(
 /// Reports whether a profile file was written or `sample_count` was zero and
 /// the collector skipped the write.
 fn finalize_output(
-    collector: Box<dyn chronon_formats::collectors::Collector>,
+    collector: SamplingCollector,
+    sample_count: u64,
     loop_result: &SampleLoopResult,
     elapsed_secs: f64,
     output: &str,
     formats: &[OutputFormat],
     show_stats: bool,
 ) -> Result<profiler_session::OutputFinalization, CliDiagnostic> {
-    let sample_count = collector.sample_count();
+    let has_samples = announce_output_finalization(
+        sample_count,
+        loop_result,
+        elapsed_secs,
+        output,
+        formats,
+        show_stats,
+    );
+    let writes_local = formats.iter().any(|format| format.writes_local_file());
+    let streams_pyroscope = formats.contains(&OutputFormat::Pyroscope);
+
+    collector
+        .finish(output, has_samples)
+        .map_err(|error| match error {
+            crate::profiler::run::sampling::SamplingFinishError::Inline(error)
+            | crate::profiler::run::sampling::SamplingFinishError::Deferred(
+                crate::profiler::run::native_pipeline::NativePipelineError::Output(error),
+            ) => collector_finish_error_diagnostic(writes_local, streams_pyroscope, output, &error),
+            error => CliDiagnostic::error("Chronon couldn't finish native sample processing.")
+                .cause(error.to_string()),
+        })
+}
+
+fn announce_output_finalization(
+    sample_count: u64,
+    loop_result: &SampleLoopResult,
+    elapsed_secs: f64,
+    output: &str,
+    formats: &[OutputFormat],
+    show_stats: bool,
+) -> bool {
     let internal_subprocess = internal_subprocess_profiler_active();
     if !internal_subprocess {
         write_status_line(format_args!(""));
@@ -438,9 +511,7 @@ fn finalize_output(
         }
     }
 
-    profiler_session::finish_output(collector, output, has_samples).map_err(|err| {
-        collector_finish_error_diagnostic(writes_local, streams_pyroscope, output, &err)
-    })
+    has_samples
 }
 
 fn collector_finish_error_diagnostic(
@@ -537,6 +608,7 @@ fn print_stats(
             total_attempts: loop_result.total_attempts,
             successful_count: loop_result.successful_attempts,
             failed_count: loop_result.error_count,
+            dropped_iterations: loop_result.dropped_iterations,
         },
         sample_count,
         loop_result.total_work_time_secs,
