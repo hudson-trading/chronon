@@ -1,4 +1,5 @@
 use super::*;
+use crate::native::is_fatal_native_truncation;
 use crate::IncompleteFrameWalkReason;
 
 fn thread_id() -> NativeThreadId {

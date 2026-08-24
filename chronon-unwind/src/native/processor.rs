@@ -3,7 +3,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use chronon_native_engine::{
-    NativeFramehopErrorKind, NativeStackSymbolizer, NativeUnwinderStats, RawNativeStack, SymModule,
+    NativeStackSymbolizer, NativeUnwinderStats, RawNativeStack, SymModule,
 };
 use rustc_hash::FxHashMap;
 
@@ -326,7 +326,7 @@ impl NativeSampleProcessor {
         let stop_reason = raw_native.stop_reason();
         let native_truncated = stop_reason.is_truncated();
         let fatal_truncation =
-            stop_reason.framehop_error_kind() == Some(NativeFramehopErrorKind::CouldNotReadStack);
+            crate::native::is_fatal_native_truncation(stop_reason.framehop_error_kind());
         let native_stack = crate::time_phase!(
             self.collect_stats,
             self.symbolization_time,

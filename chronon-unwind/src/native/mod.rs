@@ -21,6 +21,11 @@ pub(crate) enum ProcessedNativeStack {
     Inline(NativeStack),
     Deferred(RawNativeStack),
 }
+
+pub(crate) fn is_fatal_native_truncation(kind: Option<NativeFramehopErrorKind>) -> bool {
+    matches!(kind, Some(NativeFramehopErrorKind::CouldNotReadStack))
+}
+
 pub(crate) use chronon_native_engine::NativeStackSymbolizer;
 pub use chronon_native_engine::{
     unresolved_module_display_name, NativeFrame, NativeFrameKind, NativeFrameResolution,

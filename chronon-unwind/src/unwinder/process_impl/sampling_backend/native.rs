@@ -3,16 +3,16 @@
 use chronon_process::capture::{CapturedState, ThreadCapture};
 use chronon_process::Process;
 
-use crate::native::NativeFramehopErrorKind;
+use crate::native::{is_fatal_native_truncation, NativeFramehopErrorKind};
 use crate::stats::SampleErrorKind;
 use crate::time_phase;
 use crate::types::frame::FrameList;
 use crate::{Error, MergeAlignmentCause, Result};
 
 use super::super::{
-    is_fatal_native_truncation, merge_alignment_failure_cause, sample_error_for_stop_reason,
-    CapturedNativeState, Initialized, NativeMergeResult, NativeUnwindResult, ProcessedNativeUnwind,
-    RawNativeUnwindResult, RemoteUnwinder, SamplingThreadStop, StoppedThreadState,
+    merge_alignment_failure_cause, sample_error_for_stop_reason, CapturedNativeState, Initialized,
+    NativeMergeResult, NativeUnwindResult, ProcessedNativeUnwind, RawNativeUnwindResult,
+    RemoteUnwinder, SamplingThreadStop, StoppedThreadState,
 };
 
 impl<C: ThreadCapture> RemoteUnwinder<Process, C, Initialized> {

@@ -132,11 +132,6 @@ fn sample_error_for_stop_reason(reason: &NativeUnwindStopReason) -> Option<Sampl
 }
 
 #[inline]
-fn is_fatal_native_truncation(kind: Option<NativeFramehopErrorKind>) -> bool {
-    matches!(kind, Some(NativeFramehopErrorKind::CouldNotReadStack))
-}
-
-#[inline]
 fn merge_alignment_failure_cause(kind: Option<NativeFramehopErrorKind>) -> MergeAlignmentCause {
     kind.map_or(
         MergeAlignmentCause::NativeStackPreparationFailed,
