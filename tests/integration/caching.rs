@@ -1,8 +1,11 @@
 use std::collections::HashMap;
+use std::io::{Read as _, Write as _};
+use std::net::TcpStream;
 use std::num::NonZeroUsize;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
-use chronon::{InitializedPythonUnwinder, PythonUnwinder, UnwinderConfig};
+use chronon::{InitializedPythonUnwinder, InterpreterResult, PythonUnwinder, UnwinderConfig};
 use chronon_formats::collectors::binary_format::{LendingIterator, ProfileReader};
 use chronon_formats::collectors::{BinaryCollector, Collector};
 use chronon_unwind::FrameCacheConfig;
@@ -885,4 +888,175 @@ fn lacks_frame_cache(unwinder: &PythonUnwinder) -> bool {
         unwinder.debug_offsets().version_string()
     );
     true
+}
+
+/// Pull any waiting bytes into `buffer` (1 ms poll) and report whether
+/// `marker` has been seen so far. Callers keep one buffer per stream so no
+/// bytes are lost between markers.
+fn poll_for_marker(stream: &mut TcpStream, buffer: &mut Vec<u8>, marker: &[u8]) -> bool {
+    if buffer.windows(marker.len()).any(|w| w == marker) {
+        return true;
+    }
+    stream
+        .set_read_timeout(Some(Duration::from_millis(1)))
+        .expect("Failed to set poll timeout");
+    let mut chunk = [0u8; 4096];
+    match stream.read(&mut chunk) {
+        Ok(0) => panic!(
+            "connection closed while waiting for {:?}",
+            String::from_utf8_lossy(marker)
+        ),
+        Ok(n) => buffer.extend_from_slice(&chunk[..n]),
+        Err(ref e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+            ) => {}
+        Err(e) => panic!("poll read error: {e}"),
+    }
+    buffer.windows(marker.len()).any(|w| w == marker)
+}
+
+/// Sample as fast as possible until `marker` arrives, feeding every
+/// successful sweep to `check`. Concurrent target activity can legitimately
+/// fail individual sweeps (threads and frames die mid-walk), so correctness
+/// is asserted on the successful ones. Returns the successful sweep count.
+fn sample_until_marker(
+    stream: &mut TcpStream,
+    unwinder: &mut InitializedPythonUnwinder,
+    buffer: &mut Vec<u8>,
+    marker: &[u8],
+    mut check: impl FnMut(&[InterpreterResult]),
+) -> usize {
+    let deadline = Instant::now() + ACCEPT_TIMEOUT;
+    let mut ok_sweeps = 0;
+    while !poll_for_marker(stream, buffer, marker) {
+        assert!(
+            Instant::now() < deadline,
+            "timed out sampling while waiting for {:?}",
+            String::from_utf8_lossy(marker)
+        );
+        if let Ok(trace) = unwinder.get_stack_trace() {
+            ok_sweeps += 1;
+            check(&trace);
+        }
+    }
+    ok_sweeps
+}
+
+/// Churn two disjoint thread stacks through the cache and check that frames
+/// from the first phase never appear in the second. CPython will often reuse
+/// thread-state addresses here, but the test does not depend on the allocator
+/// doing so in a particular run.
+#[test]
+fn test_thread_churn_no_cross_thread_cache_bleed() {
+    // GIVEN
+    let script = r#"
+import socket, threading, time
+
+sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+sock.connect(('localhost', {port}))
+
+def churn_a_leaf(deadline):
+    while time.monotonic() < deadline:
+        pass
+
+def churn_a_entry(deadline):
+    churn_a_leaf(deadline)
+
+def churn_b_leaf(deadline):
+    while time.monotonic() < deadline:
+        pass
+
+def churn_b_entry(deadline):
+    churn_b_leaf(deadline)
+
+def run_phase(entry, count):
+    for _ in range(count):
+        t = threading.Thread(target=entry, args=(time.monotonic() + 0.003,))
+        t.start()
+        t.join()
+
+sock.sendall(b"phase_a\n")
+sock.recv(16)
+run_phase(churn_a_entry, 150)
+sock.sendall(b"a_done\n")
+sock.recv(16)
+time.sleep(0.05)  # let the last A thread finish tearing down its tstate
+run_phase(churn_b_entry, 150)
+sock.sendall(b"b_done\n")
+sock.recv(16)
+"#;
+    let (fixture, mut stream) = spawn_ready_python_fixture(script, b"phase_a\n")
+        .expect("thread churn worker never became ready");
+    let Some(mut unwinder) = attach_cached(fixture.pid()) else {
+        return;
+    };
+    let mut buffer = Vec::new();
+
+    // WHEN
+    // Phase A populates slots for short-lived threads.
+    stream.write_all(b"go").expect("Write failed");
+    let mut a_sightings = 0usize;
+    let ok_sweeps_a = sample_until_marker(
+        &mut stream,
+        &mut unwinder,
+        &mut buffer,
+        b"a_done\n",
+        |trace| {
+            for interp in trace {
+                for thread in &interp.threads {
+                    let funcs = func_names(&thread.stack);
+                    assert_no_funcs!(funcs, "churn_b_leaf", "churn_b_entry");
+                    if funcs.contains(&"churn_a_leaf") {
+                        a_sightings += 1;
+                    }
+                }
+            }
+        },
+    );
+    assert!(
+        ok_sweeps_a >= 10,
+        "sampler unhealthy during thread churn: only {ok_sweeps_a} successful phase-A sweeps"
+    );
+    assert!(
+        a_sightings >= 3,
+        "phase A assertions vacuous: saw churn_a_leaf only {a_sightings} times"
+    );
+    stream.write_all(b"k1").expect("Write failed");
+
+    // WHEN
+    // Phase B repeats the churn with a different call tree.
+    let mut b_sightings = 0usize;
+    let ok_sweeps_b = sample_until_marker(
+        &mut stream,
+        &mut unwinder,
+        &mut buffer,
+        b"b_done\n",
+        |trace| {
+            for interp in trace {
+                for thread in &interp.threads {
+                    let funcs = func_names(&thread.stack);
+                    assert_no_funcs!(funcs, "churn_a_leaf", "churn_a_entry");
+                    if funcs.contains(&"churn_b_leaf") {
+                        b_sightings += 1;
+                    }
+                }
+            }
+        },
+    );
+
+    // THEN
+    assert!(
+        ok_sweeps_b >= 10,
+        "sampler unhealthy during thread churn: only {ok_sweeps_b} successful sweeps"
+    );
+    assert!(
+        b_sightings >= 3,
+        "phase B assertions vacuous: saw churn_b_leaf only {b_sightings} times"
+    );
+    unwinder
+        .get_stack_trace()
+        .expect("sampler must stay healthy after thread churn");
+    stream.write_all(b"k2").expect("Write failed");
 }
