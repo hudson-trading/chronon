@@ -113,6 +113,7 @@
 mod buffer;
 pub mod constants;
 mod error;
+pub mod intern;
 pub mod objects;
 pub mod offsets;
 pub mod runtime;

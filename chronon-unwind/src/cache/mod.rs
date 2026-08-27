@@ -2,17 +2,16 @@
 //!
 //! Repeated sampling revisits the same code objects and often the same Python
 //! frame chains. This module keeps the caches that make that fast:
-//! `frame.rs` reuses previously seen stacks, `code_object.rs` memoizes parsed
-//! code-object metadata, and `tlbc.rs` caches thread-local bytecode copies for
-//! free-threaded Python runtimes.
+//! `frame.rs` reuses previously seen stacks, the session `CodeTable` in
+//! `chronon_python_engine::intern` memoizes parsed code-object metadata, and
+//! `tlbc.rs` caches thread-local bytecode copies for free-threaded Python
+//! runtimes.
 
-mod code_object;
 mod frame;
 mod python;
 mod tlbc;
 
-pub use code_object::CodeObjectCacheStats;
-pub(crate) use code_object::{CachedCodeMetadata, CodeObjectCache};
+pub use chronon_python_engine::intern::{CodeTableStats, InternerStats};
 pub(crate) use frame::{FrameCache, FrameCacheExtension};
 pub use frame::{FrameCacheConfig, FrameCacheStats};
 pub(crate) use python::PythonCaches;
