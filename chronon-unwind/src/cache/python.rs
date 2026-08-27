@@ -1,13 +1,15 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::{CodeObjectCache, FrameCache, FrameCacheConfig, TLBCCache};
+use super::{FrameCache, FrameCacheConfig, TLBCCache};
 use crate::types::NativeThreadId;
+use chronon_python_engine::intern::{CodeTable, Interner};
 use chronon_python_engine::{InterpreterStateAddr, PythonRuntime, ThreadStateAddr};
 
 pub(crate) struct PythonCaches {
     frame: FrameCache,
     predicted_tstates: FxHashMap<InterpreterStateAddr, ThreadStateAddr>,
-    code_objects: CodeObjectCache,
+    interner: Interner,
+    code: CodeTable,
     tlbc: Option<TLBCCache>,
 }
 
@@ -16,7 +18,8 @@ impl PythonCaches {
         Self {
             frame: FrameCache::disabled(),
             predicted_tstates: FxHashMap::default(),
-            code_objects: CodeObjectCache::default(),
+            interner: Interner::new(),
+            code: CodeTable::new(),
             tlbc: runtime.is_free_threaded().then(TLBCCache::default),
         }
     }
@@ -98,12 +101,22 @@ impl PythonCaches {
             .retain(|addr, _| seen_interpreters.contains(addr));
     }
 
-    pub(crate) fn code_objects(&self) -> &CodeObjectCache {
-        &self.code_objects
+    pub(crate) fn interner(&self) -> &Interner {
+        &self.interner
     }
 
-    pub(crate) fn code_objects_mut(&mut self) -> &mut CodeObjectCache {
-        &mut self.code_objects
+    pub(crate) fn code_table_mut(&mut self) -> &mut CodeTable {
+        &mut self.code
+    }
+
+    pub(crate) fn code_table(&self) -> &CodeTable {
+        &self.code
+    }
+
+    /// Split borrow for the code-metadata miss path: interning needs the
+    /// interner and the code table at the same time.
+    pub(crate) fn intern_state_mut(&mut self) -> (&mut Interner, &mut CodeTable) {
+        (&mut self.interner, &mut self.code)
     }
 
     pub(crate) fn tlbc(&self) -> Option<&TLBCCache> {
@@ -125,7 +138,7 @@ impl PythonCaches {
     }
 
     pub(crate) fn check_code_object_generation(&mut self, generation: u64) {
-        self.code_objects.check_generation(generation);
+        self.code.check_generation(generation);
     }
 }
 
