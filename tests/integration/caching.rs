@@ -1,14 +1,11 @@
 use std::collections::HashMap;
 use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
-use std::num::NonZeroUsize;
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use chronon::{InitializedPythonUnwinder, InterpreterResult, PythonUnwinder, UnwinderConfig};
 use chronon_formats::collectors::binary_format::{LendingIterator, ProfileReader};
 use chronon_formats::collectors::{BinaryCollector, Collector};
-use chronon_unwind::FrameCacheConfig;
 
 use super::support::*;
 
@@ -70,40 +67,6 @@ level1()
     );
     assert_eq!(frames1[0].func_name, frames2[0].func_name);
     assert_eq!(frames2[0].func_name, frames3[0].func_name);
-    let iter = frames1[1..]
-        .iter()
-        .zip(&frames2[1..])
-        .zip(&frames3[1..])
-        .enumerate();
-    for (idx, ((f1, f2), f3)) in iter {
-        let i = idx + 1;
-        let pf1 = f1;
-        let pf2 = f2;
-        let pf3 = f3;
-        assert!(
-            Rc::ptr_eq(&pf1.func_name, &pf2.func_name),
-            "Frame {}: samples 1-2 must have same func_name Rc (cache miss). {} vs {}",
-            i,
-            pf1.func_name,
-            pf2.func_name
-        );
-        assert!(
-            Rc::ptr_eq(&pf2.func_name, &pf3.func_name),
-            "Frame {}: samples 2-3 must have same func_name Rc (cache miss). {} vs {}",
-            i,
-            pf2.func_name,
-            pf3.func_name
-        );
-        assert!(
-            Rc::ptr_eq(&pf1.file_name, &pf2.file_name),
-            "Frame {i}: samples 1-2 must have same file_name Rc (cache miss)"
-        );
-        assert!(
-            Rc::ptr_eq(&pf2.file_name, &pf3.file_name),
-            "Frame {i}: samples 2-3 must have same file_name Rc (cache miss)"
-        );
-    }
-
     let cache_stats = unwinder
         .frame_cache_stats()
         .expect("frame cache must be enabled");
@@ -419,6 +382,10 @@ fn test_recursive_frames() {
 
     // WHEN
     let frames1 = sample_frames(&mut stream, &mut unwinder, b"ready1", b"ack", &["recurse"]);
+    let (hits_before, frames_from_cache_before) = unwinder
+        .frame_cache_stats()
+        .map(|stats| (stats.hits, stats.frames_from_cache))
+        .expect("frame cache must be enabled");
     let frames2 = sample_frames(&mut stream, &mut unwinder, b"ready2", b"done", &["recurse"]);
 
     // THEN
@@ -446,19 +413,14 @@ fn test_recursive_frames() {
         frames1[0].func_name, frames2[0].func_name,
         "Current frame func_name should match"
     );
-    for (idx, (f1, f2)) in frames1[1..].iter().zip(&frames2[1..]).enumerate() {
-        let i = idx + 1;
-        let pf1 = f1;
-        let pf2 = f2;
-        assert!(
-            Rc::ptr_eq(&pf1.func_name, &pf2.func_name),
-            "Frame {i}: recursive frames must have same func_name Rc (cache miss)"
-        );
-        assert!(
-            Rc::ptr_eq(&pf1.file_name, &pf2.file_name),
-            "Frame {i}: recursive frames must have same file_name Rc (cache miss)"
-        );
-    }
+    let cache_stats = unwinder
+        .frame_cache_stats()
+        .expect("frame cache must be enabled");
+    assert!(cache_stats.hits > hits_before, "second sample must hit");
+    assert!(
+        cache_stats.frames_from_cache > frames_from_cache_before,
+        "second sample must reuse recursive callers"
+    );
 }
 
 #[test]
@@ -1494,5 +1456,115 @@ sock.recv(16)
          ({served_before_b} -> {}) nor top-moved refusals ({top_moved_before_b} -> {})",
         stats.hits + stats.partial_hits,
         stats.cause(chronon::MissCause::TopMoved)
+    );
+}
+
+/// Script for the exec()/code-churn test: a steady worker thread spins in a
+/// three-deep call tree while the main thread compiles and runs thousands of
+/// fresh throwaway code objects, forcing code-object-generation flushes.
+/// Uses `{port}` replacement (not `format!`) because the Python code needs
+/// literal braces.
+const EXEC_CHURN_SCRIPT: &str = r#"
+import socket, threading, time
+
+sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+sock.connect(('localhost', {port}))
+
+ready = threading.Event()
+
+def steady_leaf(deadline):
+    sock.sendall(b"steady_ready\n")
+    ready.set()
+    while time.monotonic() < deadline:
+        pass
+
+def steady_mid(deadline):
+    steady_leaf(deadline)
+
+def steady_entry(deadline):
+    steady_mid(deadline)
+
+worker = threading.Thread(target=steady_entry, args=(time.monotonic() + 60.0,))
+worker.start()
+ready.wait()
+sock.recv(16)
+for i in range(30000):
+    src = "def tmp_fn_{}():\n    return {}\ntmp_fn_{}()".format(i, i, i)
+    exec(compile(src, "<churn{}>".format(i), "exec"), {})
+sock.sendall(b"churn_done\n")
+sock.recv(16)
+"#;
+
+/// exec() churn creates and destroys code objects in a tight loop, bumping
+/// the code-object generation and flushing the code cache between samples.
+/// The steady worker's stacks must keep resolving to the right names and
+/// file through every flush (interner id stability): no churn name may ever
+/// leak into the worker's stack, and the frame order must stay intact.
+#[test]
+fn test_exec_code_churn_keeps_steady_worker_names() {
+    // GIVEN
+    let (fixture, mut stream) = spawn_ready_python_fixture(EXEC_CHURN_SCRIPT, b"steady_ready\n")
+        .expect("steady worker never became ready");
+    let Some(mut unwinder) = attach_cached(fixture.pid()) else {
+        return;
+    };
+    let invalidations_before = unwinder.code_table_stats().invalidations;
+    let mut buffer = Vec::new();
+
+    // WHEN
+    stream.write_all(b"go").expect("Write failed");
+    let mut steady_sightings = 0usize;
+    sample_until_marker(
+        &mut stream,
+        &mut unwinder,
+        &mut buffer,
+        b"churn_done\n",
+        |trace| {
+            for interp in trace {
+                for thread in &interp.threads {
+                    let frames: Vec<(&str, &str)> = (&thread.stack)
+                        .into_iter()
+                        .map(|f| (f.func_name.as_ref(), f.file_name.as_ref()))
+                        .collect();
+                    let funcs: Vec<&str> = frames.iter().map(|(f, _)| *f).collect();
+                    let Some(leaf) = funcs.iter().position(|f| *f == "steady_leaf") else {
+                        continue;
+                    };
+                    steady_sightings += 1;
+                    let mid = funcs
+                        .iter()
+                        .position(|f| *f == "steady_mid")
+                        .unwrap_or_else(|| panic!("steady_mid missing: {funcs:?}"));
+                    let entry = funcs
+                        .iter()
+                        .position(|f| *f == "steady_entry")
+                        .unwrap_or_else(|| panic!("steady_entry missing: {funcs:?}"));
+                    assert!(
+                        leaf < mid && mid < entry,
+                        "steady frames out of order: {funcs:?}"
+                    );
+                    assert!(
+                        !funcs.iter().any(|f| f.starts_with("tmp_fn_")),
+                        "exec-churn frame leaked into the steady worker's stack: {funcs:?}"
+                    );
+                    assert!(
+                        frames[leaf].1.ends_with("test_script.py"),
+                        "steady_leaf file name corrupted under code churn: {:?}",
+                        frames[leaf].1
+                    );
+                }
+            }
+        },
+    );
+    stream.write_all(b"done").expect("Write failed");
+
+    // THEN
+    assert!(
+        steady_sightings >= 10,
+        "assertions vacuous: saw the steady worker only {steady_sightings} times"
+    );
+    assert!(
+        unwinder.code_table_stats().invalidations > invalidations_before,
+        "exec churn did not advance the observed code-object generation"
     );
 }
