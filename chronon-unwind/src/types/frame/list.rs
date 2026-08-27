@@ -136,19 +136,6 @@ impl FrameList {
         }
     }
 
-    /// Wrap shared frames without copying them.
-    #[inline]
-    #[must_use]
-    pub(crate) fn from_cache(cached: Rc<Vec<FrameInfo>>) -> Self {
-        FrameList {
-            inner: FrameListInner::Cached {
-                fresh: Vec::new(),
-                tail: cached,
-                start_idx: 0,
-            },
-        }
-    }
-
     /// Create a frame list with fresh frames and a shared tail.
     ///
     /// # Panics
