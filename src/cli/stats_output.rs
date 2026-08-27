@@ -577,6 +577,20 @@ struct UnwinderStatSection {
     rows: Vec<UnwinderStatRow>,
 }
 
+const fn miss_cause_label(cause: chronon::MissCause) -> &'static str {
+    match cause {
+        chronon::MissCause::NoAnchor => "Misses: no anchor:",
+        chronon::MissCause::NoSlot => "Misses: no slot:",
+        chronon::MissCause::SeqMoved => "Misses: stack changed:",
+        chronon::MissCause::AnchorRaced => "Misses: anchor raced:",
+        chronon::MissCause::StopParentMismatch => "Misses: parent mismatch:",
+        chronon::MissCause::StopNotReached => "Misses: anchor not in chain:",
+        chronon::MissCause::TopMoved => "Misses: top frame moved:",
+        chronon::MissCause::Unproven => "Misses: unproven (write/read failed):",
+        chronon::MissCause::WalkIncomplete => "Misses: incomplete walk:",
+    }
+}
+
 pub(super) struct UnwinderStatsSummary {
     total_samples: u64,
     memory_reads: u64,
@@ -589,40 +603,68 @@ impl UnwinderStatsSummary {
     pub(super) fn new(unwinder: &InitializedAnyUnwinder, stats: &chronon::UnwinderStats) -> Self {
         let frame_cache = unwinder.frame_cache_stats().map(|stats| {
             let attempts = stats.hits + stats.partial_hits + stats.misses;
+            let mut rows = stat_rows![
+                count("hits", "Cache hits:", stats.hits, Green),
+                count("partial_hits", "Partial hits:", stats.partial_hits, Yellow),
+                count("misses", "Cache misses:", stats.misses, Red),
+                ratio(
+                    "hit_rate",
+                    "Hit rate:",
+                    fraction(stats.hits, attempts),
+                    Green
+                ),
+                count(
+                    "frames_from_cache",
+                    "Frames served from cache:",
+                    stats.frames_from_cache,
+                    Magenta
+                ),
+            ];
+            rows.extend(chronon::MissCause::ALL.iter().map(|&cause| {
+                UnwinderStatRow::count(
+                    cause.key(),
+                    miss_cause_label(cause),
+                    stats.cause(cause),
+                    Color::Red,
+                )
+            }));
+            rows.extend(stat_rows![
+                count("evictions", "Slot evictions:", stats.evictions, Yellow),
+                count(
+                    "evict_refused",
+                    "Stores refused (recent slots):",
+                    stats.evict_refused,
+                    Yellow
+                ),
+                count(
+                    "overflows",
+                    "Stores refused (overflow):",
+                    stats.overflows,
+                    Yellow
+                ),
+            ]);
             UnwinderStatSection {
                 key: "frame_cache",
                 title: "Frame Cache:",
-                rows: stat_rows![
-                    count("hits", "Cache hits:", stats.hits, Green),
-                    count("partial_hits", "Partial hits:", stats.partial_hits, Yellow),
-                    count("misses", "Cache misses:", stats.misses, Red),
-                    ratio(
-                        "hit_rate",
-                        "Hit rate:",
-                        fraction(stats.hits, attempts),
-                        Green
-                    ),
-                    count(
-                        "frames_from_cache",
-                        "Frames served from cache:",
-                        stats.frames_from_cache,
-                        Magenta
-                    ),
-                    count(
-                        "stale_invalidations",
-                        "Stale invalidations:",
-                        stats.stale_invalidations,
-                        Yellow
-                    ),
-                ],
+                rows,
             }
         });
 
-        let mut sections = Vec::with_capacity(3);
-        if let Some(cache) = unwinder.code_object_cache_stats() {
+        let mut sections = Vec::with_capacity(4);
+        if let Some(interner) = unwinder.interner_stats() {
             sections.push(UnwinderStatSection {
-                key: "code_object_cache",
-                title: "Code Object Cache:",
+                key: "interner",
+                title: "String Interner:",
+                rows: stat_rows![
+                    count("interned", "Strings interned:", interner.interned, Green),
+                    count("hits", "Lookups served:", interner.hits, Green),
+                ],
+            });
+        }
+        if let Some(cache) = unwinder.code_table_stats() {
+            sections.push(UnwinderStatSection {
+                key: "code_table",
+                title: "Code Table:",
                 rows: stat_rows![
                     count("hits", "Cache hits:", cache.hits, Green),
                     count("misses", "Cache misses:", cache.misses, Red),
