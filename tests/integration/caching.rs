@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
@@ -973,6 +973,37 @@ recurse({depth})
     )
 }
 
+fn growing_recursion_script(port: u16, cached_depth: usize, extra_depth: usize) -> String {
+    format!(
+        r#"
+import socket
+import sys
+
+sys.setrecursionlimit(4000)
+
+sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+sock.connect(('localhost', {port}))
+
+def grow(n):
+    if n <= 0:
+        sock.sendall(b"ready2")
+        sock.recv(16)
+    else:
+        grow(n - 1)
+
+def recurse(n):
+    if n <= 0:
+        sock.sendall(b"ready1")
+        sock.recv(16)
+        grow({extra_depth})
+    else:
+        recurse(n - 1)
+
+recurse({cached_depth})
+"#
+    )
+}
+
 fn lacks_frame_cache(unwinder: &PythonUnwinder) -> bool {
     if unwinder.supports_frame_cache() {
         return false;
@@ -1567,4 +1598,280 @@ fn test_exec_code_churn_keeps_steady_worker_names() {
         unwinder.code_table_stats().invalidations > invalidations_before,
         "exec churn did not advance the observed code-object generation"
     );
+}
+
+const EVICTION_WORKER_COUNT: usize = 40;
+
+/// Generate the Python script for the eviction-pressure test: 40 worker
+/// threads, each parked in its own two-deep call tree so cross-thread
+/// frame bleed is detectable by name.
+fn eviction_pressure_script(port: u16) -> String {
+    let mut script = format!(
+        r#"
+import socket, threading, time
+
+sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+sock.connect(('localhost', {port}))
+
+lock = threading.Lock()
+deadline = time.monotonic() + 60.0
+"#
+    );
+    for i in 0..EVICTION_WORKER_COUNT {
+        script.push_str(&format!(
+            r#"
+def worker_leaf_{i}():
+    with lock:
+        sock.sendall(b'ready:{i}\n')
+    while time.monotonic() < deadline:
+        time.sleep(0.01)
+
+def worker_entry_{i}():
+    worker_leaf_{i}()
+"#
+        ));
+    }
+    script.push_str(&format!(
+        r#"
+threads = [threading.Thread(target=globals()['worker_entry_%d' % i])
+           for i in range({EVICTION_WORKER_COUNT})]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()
+"#
+    ));
+    script
+}
+
+/// 40 busy threads against the default 32 cache slots: more live threads
+/// than slots must surface as eviction-pressure stats (evictions or refused
+/// stores), never as sampling errors, and every thread's stack must stay
+/// correct and unmixed on every sweep.
+#[test]
+fn test_eviction_pressure_forty_threads() {
+    // GIVEN
+    let (listener, port) = create_server_socket_ephemeral();
+    let script = eviction_pressure_script(port);
+    let fixture = PythonFixture::spawn_script(&script);
+    let mut stream = accept_with_timeout(&listener).expect("Failed to accept");
+    let ready_signals: Vec<String> = (0..EVICTION_WORKER_COUNT)
+        .map(|i| format!("ready:{i}\n"))
+        .collect();
+    let signal_refs: Vec<&[u8]> = ready_signals.iter().map(|s| s.as_bytes()).collect();
+    wait_for_signals(&mut stream, &signal_refs).expect("all workers must report ready");
+
+    let Some(mut unwinder) = attach_cached(fixture.pid()) else {
+        return;
+    };
+    let (hits_before, refused_before, evictions_before) = {
+        let stats = unwinder
+            .frame_cache_stats()
+            .expect("frame cache must be enabled");
+        (stats.hits, stats.evict_refused, stats.evictions)
+    };
+
+    // WHEN
+    let mut seen_leaves = HashSet::new();
+    for sweep in 0..6 {
+        let trace = unwinder.get_stack_trace().unwrap_or_else(|e| {
+            panic!("sweep {sweep} must stay healthy under eviction pressure: {e:?}")
+        });
+        for interp in &trace {
+            for thread in &interp.threads {
+                let funcs = func_names(&thread.stack);
+                let mut workers_present: Vec<usize> = Vec::new();
+                for i in 0..EVICTION_WORKER_COUNT {
+                    let leaf = format!("worker_leaf_{i}");
+                    let entry = format!("worker_entry_{i}");
+                    let leaf_pos = funcs.iter().position(|&f| f == leaf);
+                    let entry_pos = funcs.iter().position(|&f| f == entry);
+                    if leaf_pos.is_some() || entry_pos.is_some() {
+                        workers_present.push(i);
+                    }
+                    if let Some(lp) = leaf_pos {
+                        let ep = entry_pos.unwrap_or_else(|| {
+                            panic!("worker_leaf_{i} without worker_entry_{i}: {funcs:?}")
+                        });
+                        assert!(lp < ep, "worker {i} frames out of order: {funcs:?}");
+                        seen_leaves.insert(i);
+                    }
+                }
+                assert!(
+                    workers_present.len() <= 1,
+                    "frames from workers {workers_present:?} mixed in one stack: {funcs:?}"
+                );
+            }
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    // THEN
+    assert_eq!(
+        seen_leaves.len(),
+        EVICTION_WORKER_COUNT,
+        "every worker must be sampled correctly; missing: {:?}",
+        (0..EVICTION_WORKER_COUNT)
+            .filter(|i| !seen_leaves.contains(i))
+            .collect::<Vec<_>>()
+    );
+    let stats = unwinder
+        .frame_cache_stats()
+        .expect("frame cache must be enabled");
+    assert!(
+        stats.evict_refused > refused_before || stats.evictions > evictions_before,
+        "slot pressure must surface as evictions/evict_refused \
+         (refused {refused_before} -> {}, evictions {evictions_before} -> {})",
+        stats.evict_refused,
+        stats.evictions
+    );
+    assert!(
+        stats.hits > hits_before,
+        "slotted threads must keep hitting under pressure (hits {hits_before} -> {})",
+        stats.hits
+    );
+}
+
+/// Below `MAX_WALK_FRAMES` (1536): cache-on and cache-off must both serve a
+/// ~1400-deep stack with equivalent depth counts. Companion of
+/// `test_cache_exhaustion`, closer to the walker's hard limit.
+#[test]
+fn test_deep_recursion_below_walk_limit_equivalence() {
+    // GIVEN
+    let (listener, port) = create_server_socket_ephemeral();
+    let script = recursion_script(port, 1400);
+    let fixture = PythonFixture::spawn_script(&script);
+    let mut stream = accept_with_timeout(&listener).expect("Failed to accept");
+    let Some(mut unwinder_cached) = attach_cached(fixture.pid()) else {
+        return;
+    };
+
+    // WHEN
+    let frames_cached = sample_frames(
+        &mut stream,
+        &mut unwinder_cached,
+        b"ready1",
+        b"ack",
+        &["recurse"],
+    );
+    drop(unwinder_cached);
+
+    // WHEN
+    let config_no_cache = UnwinderConfig::default();
+    let unwinder_no_cache = create_unwinder_with_config_and_retry(fixture.pid(), config_no_cache)
+        .expect("Failed to create non-cached unwinder");
+    let mut unwinder_no_cache = unwinder_no_cache
+        .init(chronon::ThreadSelection::AllThreads)
+        .expect("Failed to init");
+    let frames_no_cache = sample_frames(
+        &mut stream,
+        &mut unwinder_no_cache,
+        b"ready2",
+        b"done",
+        &["recurse"],
+    );
+
+    // THEN
+    let frames_cached = frames_cached.expect("frames_cached");
+    let frames_no_cache = frames_no_cache.expect("frames_no_cache");
+    let cached_count = frames_cached
+        .iter()
+        .filter(|frame| frame.is_func("recurse"))
+        .count();
+    let no_cache_count = frames_no_cache
+        .iter()
+        .filter(|frame| frame.is_func("recurse"))
+        .count();
+    assert_eq!(cached_count, 1401);
+    assert_eq!(no_cache_count, cached_count);
+}
+
+fn assert_frame_limit_error(result: std::result::Result<Vec<InterpreterResult>, chronon::Error>) {
+    let error = result.expect_err("over-limit frame walk must fail");
+    let mut messages = vec![error.to_string()];
+    let mut source = std::error::Error::source(&error);
+    while let Some(error) = source {
+        messages.push(error.to_string());
+        source = error.source();
+    }
+    assert!(
+        messages.windows(2).any(|pair| {
+            pair[0] == "invalid Python frame stack"
+                && pair[1] == "frame chain contains more than 1536 frames"
+        }),
+        "unexpected error chain: {messages:?}"
+    );
+}
+
+/// Above `MAX_WALK_FRAMES` (1536): a ~1600-deep stack must be rejected the
+/// same way with the cache on and off. Both walks hit the hard frame limit
+/// and error out; neither mode may serve a stack the other rejects.
+#[test]
+fn test_deep_recursion_above_walk_limit_rejects_both() {
+    // GIVEN
+    let (listener, port) = create_server_socket_ephemeral();
+    let script = recursion_script(port, 1600);
+    let fixture = PythonFixture::spawn_script(&script);
+    let mut stream = accept_with_timeout(&listener).expect("Failed to accept");
+    let Some(mut unwinder_cached) = attach_cached(fixture.pid()) else {
+        return;
+    };
+
+    // WHEN
+    // Phase 1 has the cache on with the thread parked 1600 frames deep.
+    wait_for_signal(&mut stream, b"ready1").expect("ready1");
+    let cached_first = unwinder_cached.get_stack_trace();
+    let cached_second = unwinder_cached.get_stack_trace();
+    stream.write_all(b"ack").expect("Write failed");
+    drop(unwinder_cached);
+
+    // WHEN
+    // Phase 2 disables the cache with the same parked stack.
+    let config_no_cache = UnwinderConfig::default();
+    let unwinder_no_cache = create_unwinder_with_config_and_retry(fixture.pid(), config_no_cache)
+        .expect("Failed to create non-cached unwinder");
+    let mut unwinder_no_cache = unwinder_no_cache
+        .init(chronon::ThreadSelection::AllThreads)
+        .expect("Failed to init");
+    wait_for_signal(&mut stream, b"ready2").expect("ready2");
+    let uncached_first = unwinder_no_cache.get_stack_trace();
+    let uncached_second = unwinder_no_cache.get_stack_trace();
+    stream.write_all(b"done").expect("Write failed");
+
+    // THEN
+    assert_frame_limit_error(cached_first);
+    assert_frame_limit_error(cached_second);
+    assert_frame_limit_error(uncached_first);
+    assert_frame_limit_error(uncached_second);
+}
+
+/// A cached tail cannot bypass the hard walk limit: cache a legal ~1400-frame
+/// stack, then add ~200 fresh frames above its still-live leaf.
+#[test]
+fn test_cached_tail_cannot_exceed_walk_limit() {
+    // GIVEN
+    let (listener, port) = create_server_socket_ephemeral();
+    let script = growing_recursion_script(port, 1400, 200);
+    let fixture = PythonFixture::spawn_script(&script);
+    let mut stream = accept_with_timeout(&listener).expect("Failed to accept");
+    let Some(mut unwinder) = attach_cached(fixture.pid()) else {
+        return;
+    };
+
+    // WHEN
+    let cached = sample_frames(&mut stream, &mut unwinder, b"ready1", b"ack", &["recurse"])
+        .expect("initial stack should fit within the frame limit");
+    wait_for_signal(&mut stream, b"ready2").expect("ready2");
+    let over_limit = unwinder.get_stack_trace();
+    stream.write_all(b"done").expect("Write failed");
+
+    // THEN
+    assert_eq!(
+        cached
+            .iter()
+            .filter(|frame| frame.is_func("recurse"))
+            .count(),
+        1401
+    );
+    assert_frame_limit_error(over_limit);
 }
