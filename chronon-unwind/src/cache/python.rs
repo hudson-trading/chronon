@@ -6,7 +6,9 @@ use chronon_python_engine::intern::{CodeTable, Interner};
 use chronon_python_engine::{InterpreterStateAddr, PythonRuntime, ThreadStateAddr};
 
 pub(crate) struct PythonCaches {
-    frame: FrameCache,
+    frame: Option<FrameCache>,
+    observing_threads: bool,
+    observed_threads: FxHashSet<NativeThreadId>,
     predicted_tstates: FxHashMap<InterpreterStateAddr, ThreadStateAddr>,
     interner: Interner,
     code: CodeTable,
@@ -14,9 +16,11 @@ pub(crate) struct PythonCaches {
 }
 
 impl PythonCaches {
-    pub(crate) fn new(runtime: PythonRuntime) -> Self {
+    pub(crate) fn new(runtime: PythonRuntime, frame_cache: Option<FrameCacheConfig>) -> Self {
         Self {
-            frame: FrameCache::disabled(),
+            frame: frame_cache.map(FrameCache::new),
+            observing_threads: false,
+            observed_threads: FxHashSet::default(),
             predicted_tstates: FxHashMap::default(),
             interner: Interner::new(),
             code: CodeTable::new(),
@@ -24,52 +28,54 @@ impl PythonCaches {
         }
     }
 
-    pub(crate) fn configure_frame_cache(&mut self, config: Option<FrameCacheConfig>) {
-        match config {
-            Some(config) => self.frame = FrameCache::enabled(config),
-            None => self.disable_frame_cache(),
-        }
-    }
-
-    pub(crate) fn frame_cache_enabled(&self) -> bool {
-        self.frame.is_enabled()
-    }
-
     pub(crate) fn disable_frame_cache(&mut self) {
-        self.frame = FrameCache::disabled();
+        self.frame = None;
         self.predicted_tstates.clear();
     }
 
     pub(crate) fn frame_cache(&self) -> Option<&FrameCache> {
-        self.frame.is_enabled().then_some(&self.frame)
+        self.frame.as_ref()
     }
 
     pub(crate) fn frame_cache_mut(&mut self) -> Option<&mut FrameCache> {
-        self.frame.is_enabled().then_some(&mut self.frame)
+        self.frame.as_mut()
     }
 
     pub(crate) fn begin_sample(&mut self, track_native_threads: bool) {
-        self.frame.begin_sample(track_native_threads);
+        if let Some(frame) = &mut self.frame {
+            frame.begin_sweep();
+        }
+        self.observing_threads = track_native_threads;
+        if track_native_threads {
+            self.observed_threads.clear();
+        }
     }
 
     pub(crate) fn finish_sample(&mut self) {
-        self.frame.finish_sample();
+        self.observing_threads = false;
     }
 
     pub(crate) fn cancel_sample(&mut self) {
-        self.frame.cancel_sample();
+        self.observing_threads = false;
+        self.observed_threads.clear();
     }
 
     pub(crate) fn observe_thread(&mut self, thread_id: NativeThreadId) {
-        self.frame.observe_thread(thread_id);
+        if self.observing_threads {
+            self.observed_threads.insert(thread_id);
+        }
     }
 
     pub(crate) fn observed_thread(&self, thread_id: NativeThreadId) -> bool {
-        self.frame.observed_thread(thread_id)
+        self.observing_threads && self.observed_threads.contains(&thread_id)
     }
 
     pub(crate) fn observed_thread_count(&self) -> usize {
-        self.frame.observed_thread_count()
+        if self.observing_threads {
+            self.observed_threads.len()
+        } else {
+            0
+        }
     }
 
     pub(crate) fn predicted_tstate(
@@ -148,19 +154,20 @@ mod tests {
 
     #[test]
     fn configuration_disable_clears_predictions() {
-        let mut caches = PythonCaches::new(PythonRuntime::Gil314Plus);
+        let mut caches =
+            PythonCaches::new(PythonRuntime::Gil314Plus, Some(FrameCacheConfig::default()));
         let interp = InterpreterStateAddr::new(0x1000);
         let tstate = ThreadStateAddr::new(0x2000);
 
         caches.remember_tstate(interp, tstate);
-        caches.configure_frame_cache(None);
+        caches.disable_frame_cache();
 
         assert_eq!(caches.predicted_tstate(interp), None);
     }
 
     #[test]
     fn tlbc_cache_owns_its_generation() {
-        let mut caches = PythonCaches::new(PythonRuntime::FreeThreaded314Plus);
+        let mut caches = PythonCaches::new(PythonRuntime::FreeThreaded314Plus, None);
 
         assert_eq!(caches.tlbc_generation(), 0);
         assert!(caches.check_tlbc_generation(7));
@@ -170,7 +177,7 @@ mod tests {
 
     #[test]
     fn pruning_predictions_uses_traversal_owned_seen_set() {
-        let mut caches = PythonCaches::new(PythonRuntime::Gil314Plus);
+        let mut caches = PythonCaches::new(PythonRuntime::Gil314Plus, None);
         let kept_interp = InterpreterStateAddr::new(0x1000);
         let stale_interp = InterpreterStateAddr::new(0x2000);
 
