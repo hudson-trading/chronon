@@ -378,7 +378,6 @@ func_a()
     };
 
     // WHEN
-    // Phase 1.
     let frames_c = sample_frames(
         &mut stream,
         &mut unwinder,
@@ -388,7 +387,6 @@ func_a()
     );
 
     // WHEN
-    // Phase 2.
     let frames_d = sample_frames(
         &mut stream,
         &mut unwinder,
@@ -475,7 +473,6 @@ fn test_cache_vs_no_cache_equivalence() {
     };
 
     // WHEN
-    // Phase 1.
     let frames_cached = sample_frames(
         &mut stream,
         &mut unwinder_cached,
@@ -486,7 +483,6 @@ fn test_cache_vs_no_cache_equivalence() {
     drop(unwinder_cached);
 
     // WHEN
-    // Phase 2.
     let config_no_cache = UnwinderConfig::default();
     let unwinder_no_cache = create_unwinder_with_config_and_retry(fixture.pid(), config_no_cache)
         .expect("Failed to create non-cached unwinder");
@@ -660,9 +656,8 @@ fn test_cache_per_thread_isolation() {
     assert_cache_isolation(&results);
 }
 
-/// Cached mode starts with no stack chunks so full hits stay cheap. When
-/// `max_frames: 1` forces a miss on the second call chain, the fallback walk
-/// must snapshot chunks before parsing the current stack.
+/// Cached mode starts with no stack chunks so full hits stay cheap. A partial
+/// hit must snapshot chunks before parsing the changed part of the stack.
 #[test]
 fn cache_miss_snapshots_stack_chunks_before_walking_chain() {
     let (listener, port) = create_server_socket_ephemeral();
@@ -699,11 +694,7 @@ phase_two_root()
     );
     let fixture = PythonFixture::spawn_script(&script);
     let mut stream = accept_with_timeout(&listener).expect("Failed to accept");
-    let config = cached_unwinder_config_with(FrameCacheConfig {
-        max_threads: NonZeroUsize::new(32).unwrap(),
-        max_frames: NonZeroUsize::new(1).unwrap(),
-    });
-    let unwinder = create_unwinder_with_config_and_retry(fixture.pid(), config)
+    let unwinder = create_unwinder_with_config_and_retry(fixture.pid(), cached_unwinder_config())
         .expect("Failed to create unwinder");
 
     if lacks_frame_cache(&unwinder) {
@@ -740,13 +731,92 @@ phase_two_root()
         "phase_one_mid",
         "phase_one_root"
     );
+    let stats = unwinder.frame_cache_stats().expect("frame cache stats");
+    assert!(
+        stats.partial_hits >= 1,
+        "phase two should have reused the module tail: {stats:?}"
+    );
 }
 
-/// `max_frames: 1` clamps cached `addrs` to the top frame, so after
-/// `deep_call()` returns and CPython advances `last_profiled_frame` to
-/// `<module>`, the partial-hit lookup misses and the fallback walk fires.
-/// The fallback must resume past the matched frame, not at it, or
-/// `<module>` ends up duplicated in the result.
+#[test]
+fn top_moved_fallback_avoids_systematic_caller_loss() {
+    let script = r#"
+import socket, time
+
+sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+sock.connect(('localhost', {port}))
+
+def leaf(x):
+    return (x * x + 3) % 1000003
+
+def middle(x):
+    return leaf(x) + leaf(x + 1)
+
+def top():
+    sock.sendall(b"ready\n")
+    x = 0
+    deadline = time.monotonic() + 0.4
+    while time.monotonic() < deadline:
+        x = middle(x)
+    sock.sendall(b"done\n")
+
+top()
+"#;
+    let (fixture, mut stream) =
+        spawn_ready_python_fixture(script, b"ready\n").expect("churn worker never became ready");
+    let Some(mut unwinder) = attach_cached(fixture.pid()) else {
+        return;
+    };
+    let mut buffer = Vec::new();
+    let mut leaf_sightings = 0;
+    let mut broken = Vec::new();
+
+    sample_until_marker(
+        &mut stream,
+        &mut unwinder,
+        &mut buffer,
+        b"done\n",
+        |trace| {
+            for interp in trace {
+                for thread in &interp.threads {
+                    let funcs = func_names(&thread.stack);
+                    let Some(leaf) = funcs.iter().position(|name| *name == "leaf") else {
+                        continue;
+                    };
+                    leaf_sightings += 1;
+                    let middle = funcs.iter().position(|name| *name == "middle");
+                    let top = funcs.iter().position(|name| *name == "top");
+                    if !matches!((middle, top), (Some(middle), Some(top)) if leaf < middle && middle < top)
+                    {
+                        broken.push(funcs.into_iter().map(str::to_owned).collect::<Vec<_>>());
+                    }
+                }
+            }
+        },
+    );
+
+    assert!(
+        leaf_sightings > 10,
+        "saw only {leaf_sightings} leaf samples"
+    );
+    assert!(
+        broken.len() * 20 <= leaf_sightings,
+        "moving-top fallback lost callers in {}/{} leaf samples: {:?}",
+        broken.len(),
+        leaf_sightings,
+        &broken[..broken.len().min(5)]
+    );
+    assert!(
+        unwinder
+            .frame_cache_stats()
+            .is_some_and(|stats| stats.cause(chronon::MissCause::TopMoved) > 0),
+        "the test never exercised the moving-top fallback"
+    );
+}
+
+/// After `deep_call()` returns, the next sample matches `<module>` in the
+/// cached stack. The changed prefix includes the matched frame, so the cached
+/// tail must start below it rather than duplicating `<module>`.
 #[test]
 fn partial_hit_fallback_skips_matched_frame() {
     let (listener, port) = create_server_socket_ephemeral();
@@ -774,11 +844,7 @@ shallow_call()
     );
     let fixture = PythonFixture::spawn_script(&script);
     let mut stream = accept_with_timeout(&listener).expect("Failed to accept");
-    let config = cached_unwinder_config_with(FrameCacheConfig {
-        max_threads: NonZeroUsize::new(32).unwrap(),
-        max_frames: NonZeroUsize::new(1).unwrap(),
-    });
-    let unwinder = create_unwinder_with_config_and_retry(fixture.pid(), config)
+    let unwinder = create_unwinder_with_config_and_retry(fixture.pid(), cached_unwinder_config())
         .expect("Failed to create unwinder");
 
     if lacks_frame_cache(&unwinder) {
@@ -807,6 +873,11 @@ shallow_call()
     )
     .expect("phase2 sample missing");
 
+    let stats = unwinder.frame_cache_stats().expect("frame cache stats");
+    assert!(
+        stats.partial_hits >= 1,
+        "phase two should have reused the module tail: {stats:?}"
+    );
     let dup = phase2
         .windows(2)
         .find(|w| w[0].func_name == w[1].func_name && w[0].location.lineno == w[1].location.lineno);
@@ -820,6 +891,71 @@ shallow_call()
     );
 }
 
+/// CPython can park the cache bookmark on an interpreter-owned entry shim
+/// after Python returns into C. Nothing below that shim advances the sequence,
+/// so the shim cannot prove which Python caller is live.
+#[test]
+fn entry_shim_bookmark_never_reuses_a_stale_caller() {
+    const ITERS: usize = 8;
+    let (listener, port) = create_server_socket_ephemeral();
+    let script = format!(
+        r#"
+import socket
+
+sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+sock.connect(('localhost', {port}))
+
+def sync(msg):
+    sock.sendall(msg)
+    sock.recv(16)
+
+def leaf(_):
+    sync(b'in_leaf')
+
+def caller():
+    list(map(leaf, [0]))
+
+def base_a():
+    caller()
+
+def base_b():
+    caller()
+
+for _ in range({ITERS}):
+    base_a()
+    base_b()
+"#
+    );
+    let fixture = PythonFixture::spawn_script(&script);
+    let mut stream = accept_with_timeout(&listener).expect("Failed to accept");
+    let Some(mut unwinder) = attach_cached(fixture.pid()) else {
+        return;
+    };
+
+    let mut wrong = Vec::new();
+    for iteration in 0..ITERS * 2 {
+        let (expected, forbidden) = if iteration % 2 == 0 {
+            ("base_a", "base_b")
+        } else {
+            ("base_b", "base_a")
+        };
+        let frames = sample_frames(&mut stream, &mut unwinder, b"in_leaf", b"go", &["leaf"])
+            .expect("sample at leaf");
+        let names = func_names(&frames);
+        if !names.contains(&expected) || names.contains(&forbidden) {
+            wrong.push((
+                iteration,
+                names.into_iter().map(str::to_owned).collect::<Vec<_>>(),
+            ));
+        }
+    }
+
+    assert!(
+        wrong.is_empty(),
+        "stale caller served from cache: {wrong:?}"
+    );
+}
+
 fn func_names<'a>(frames: impl IntoIterator<Item = &'a chronon::FrameInfo>) -> Vec<&'a str> {
     frames
         .into_iter()
@@ -828,13 +964,9 @@ fn func_names<'a>(frames: impl IntoIterator<Item = &'a chronon::FrameInfo>) -> V
 }
 
 fn cached_unwinder_config() -> UnwinderConfig {
-    cached_unwinder_config_with(FrameCacheConfig::default())
-}
-
-fn cached_unwinder_config_with(frame_cache: FrameCacheConfig) -> UnwinderConfig {
     UnwinderConfig {
         python: chronon::PythonUnwindConfig {
-            frame_cache: Some(frame_cache),
+            frame_cache: Some(chronon::FrameCacheConfig::default()),
             ..Default::default()
         },
         ..Default::default()
