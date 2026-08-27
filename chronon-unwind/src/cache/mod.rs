@@ -12,8 +12,8 @@ mod python;
 mod tlbc;
 
 pub use chronon_python_engine::intern::{CodeTableStats, InternerStats};
-pub(crate) use frame::{FrameCache, FrameCacheExtension};
-pub use frame::{FrameCacheConfig, FrameCacheStats};
+pub(crate) use frame::{FrameCache, FrameCacheAnchor, Plan, ReusePlan, WalkOutput};
+pub use frame::{FrameCacheConfig, FrameCacheStats, MissCause};
 pub(crate) use python::PythonCaches;
 pub use tlbc::TLBCCacheStats;
 pub(crate) use tlbc::{TLBCCache, TLBCCacheEntry, MAX_TLBC_SIZE};

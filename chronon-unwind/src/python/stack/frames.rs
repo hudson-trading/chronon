@@ -12,6 +12,7 @@ mod parsing;
 
 pub(crate) use chain::CompleteChain;
 pub(super) use chain::FrameWalker;
+pub(crate) use chain::MAX_WALK_FRAMES;
 pub(super) use chunks::copy_stack_chunks;
 pub(crate) use parsing::{validate_frame, FrameSkipReason};
 

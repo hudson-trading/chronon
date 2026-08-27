@@ -177,7 +177,7 @@ pub(super) enum WalkStart {
 
 // Typical stacks are under 100 frames. This catches circular chains or corrupt
 // memory before the walker consumes excessive resources.
-const MAX_WALK_FRAMES: usize = 1024 + 512;
+pub(crate) const MAX_WALK_FRAMES: usize = 1024 + 512;
 
 impl<'a, P: ProcessMemory, C: ThreadCapture, S> FrameWalker<'a, P, C, S> {
     fn reset_walk_state(&mut self, start: WalkStart) {
