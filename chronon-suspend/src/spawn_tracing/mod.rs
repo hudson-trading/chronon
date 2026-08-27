@@ -211,7 +211,8 @@ fn signal_process(
     Err(SpawnTraceError::operation(step, err))
 }
 
-fn stop_tracee_for_cleanup(
+#[cfg(target_os = "linux")]
+fn stop_tracee_for_detach(
     pid: Pid,
     deadline: Instant,
     wait_flags: WaitPidFlag,
@@ -222,7 +223,7 @@ fn stop_tracee_for_cleanup(
             tracing::trace!(
                 target: "chronon::ptrace::startup",
                 pid = pid.as_raw(),
-                "startup cleanup found tracee already stopped"
+                "startup tracee already stopped for detach"
             );
             return Ok(None);
         }
@@ -242,7 +243,7 @@ fn stop_tracee_for_cleanup(
     tracing::trace!(
         target: "chronon::ptrace::startup",
         pid = pid.as_raw(),
-        "startup forcing tracee stop for cleanup"
+        "startup forcing tracee stop before detach"
     );
     if let Some(exit) = signal_process(pid, libc::SIGSTOP, "kill(SIGSTOP) before trace detach")? {
         return Ok(Some(exit));
@@ -360,22 +361,22 @@ mod tests {
             .expect("release initial trace stop");
 
         let deadline = Instant::now() + Duration::from_secs(2);
-        let mut saw_exec = false;
         while Instant::now() < deadline {
             match session.poll_event().expect("poll traced exec chain") {
                 SpawnTraceEvent::Exec => {
-                    saw_exec = true;
-                    break;
+                    session
+                        .detach_and_take_exit()
+                        .expect("detach traced exec chain");
+                    return;
                 }
-                SpawnTraceEvent::ProcessGone(_) => break,
+                SpawnTraceEvent::ProcessGone(exit) => {
+                    panic!("root exited before the second exec was reported: {exit:?}")
+                }
                 SpawnTraceEvent::Idle => thread::sleep(Duration::from_millis(1)),
             }
         }
 
-        session
-            .detach_and_take_exit()
-            .expect("detach traced exec chain");
-        assert!(saw_exec, "root exec was not reported after startup release");
+        panic!("root exec was not reported within 2 seconds");
     }
 
     #[cfg(target_os = "macos")]

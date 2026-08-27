@@ -1,16 +1,16 @@
 //! macOS spawn-tracing via ptrace + kqueue `EVFILT_PROC`.
 //!
-//! Uses `PT_TRACE_ME` for a race-free initial exec handshake, converts that
-//! trap to a clean signal stop, then detaches. A kqueue watcher with
-//! `NOTE_EXEC` observes later exec transitions without leaving tracing state
-//! that forked wrapper children could inherit.
+//! Uses `PT_TRACE_ME` for the initial exec handshake, replaces its trap with
+//! `SIGSTOP`, then detaches. A kqueue watcher reports later execs without
+//! leaving tracing state that wrapper children could inherit.
 
 use super::{
-    is_benign_detach_error, signal_process, stop_tracee_for_cleanup, terminal_process_exit,
-    wait_for_startup_stop, ProcessExit, Result, SpawnTraceConfig, SpawnTraceError, SpawnTraceEvent,
+    is_benign_detach_error, signal_process, terminal_process_exit, wait_for_startup_stop,
+    ProcessExit, Result, SpawnTraceConfig, SpawnTraceError, SpawnTraceEvent,
 };
 use nix::sys::event::{EvFlags, EventFilter, FilterFlag, KEvent, Kqueue};
 use nix::sys::ptrace;
+use nix::sys::signal::Signal;
 use nix::sys::wait::{waitpid, WaitPidFlag, WaitStatus};
 use nix::unistd::Pid;
 use std::os::unix::process::CommandExt;
@@ -26,7 +26,14 @@ pub(super) struct SpawnTraceSessionImpl {
     pub(super) pid: Pid,
     events: ProcessEventWaiter,
     detach_stop_timeout: Duration,
-    tracing_active: bool,
+    trace_state: TraceState,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum TraceState {
+    InitialExecStop,
+    Attached,
+    Detached,
 }
 
 impl SpawnTraceSessionImpl {
@@ -61,7 +68,8 @@ impl SpawnTraceSessionImpl {
         let events = match ProcessEventWaiter::for_pid(pid) {
             Ok(events) => events,
             Err(err) => {
-                return match detach_tracee(pid, config.detach_stop_timeout) {
+                let mut trace_state = TraceState::InitialExecStop;
+                return match detach_tracee(pid, config.detach_stop_timeout, &mut trace_state) {
                     Ok(_) => Err(err),
                     Err(cleanup) => Err(err.with_cleanup(cleanup)),
                 };
@@ -71,18 +79,13 @@ impl SpawnTraceSessionImpl {
             pid,
             events,
             detach_stop_timeout: config.detach_stop_timeout,
-            tracing_active: true,
+            trace_state: TraceState::InitialExecStop,
         })
     }
 
     /// Detach and return any terminal wait status consumed during cleanup.
     pub(super) fn detach_and_take_exit(&mut self) -> Result<Option<ProcessExit>> {
-        if !self.tracing_active {
-            return Ok(None);
-        }
-        let exit = detach_tracee(self.pid, self.detach_stop_timeout)?;
-        self.tracing_active = false;
-        Ok(exit)
+        detach_tracee(self.pid, self.detach_stop_timeout, &mut self.trace_state)
     }
 
     /// Non-blocking poll combining kqueue exec detection with `waitpid`.
@@ -144,67 +147,36 @@ impl SpawnTraceSessionImpl {
         }
     }
 
-    /// Consume the initial exec trap, then detach from a clean signal stop.
+    /// Detach without redelivering the initial exec trap.
     ///
-    /// Recent Darwin kernels redeliver the pending `SIGTRAP` when detaching
-    /// directly from the initial exec stop. Once the trace relationship has
-    /// been removed, that trap terminates the child. Continue once to consume
-    /// the exec trap, force a clean `SIGSTOP`, and detach from that stop
-    /// instead. The final `SIGCONT` also covers kernels that preserve the
-    /// group stop across detach.
+    /// macOS 26.6.2 redelivers `SIGTRAP` when `PT_DETACH` consumes the exec
+    /// stop. Continue past the trap, stop with `SIGSTOP`, then detach and
+    /// resume.
     ///
     /// # Errors
     ///
-    /// Returns an error if continuing, stopping, or detaching fails.
+    /// Returns an error if the stop transition or detach fails.
     pub(super) fn release_initial_stop(&mut self) -> Result<()> {
         tracing::debug!(
             target: "chronon::ptrace::startup",
             pid = self.pid.as_raw(),
-            "macos startup consuming initial exec trap before detach"
+            "macos startup replacing initial exec trap before detach"
         );
-
-        ptrace::cont(self.pid, None).map_err(|err| {
-            SpawnTraceError::operation("ptrace continue after initial exec stop", err)
-        })?;
-
-        if let Some(exit) = stop_tracee_for_cleanup(
-            self.pid,
-            Instant::now() + self.detach_stop_timeout,
-            startup_wait_flags(),
-            is_startup_stop,
-        )? {
-            self.tracing_active = false;
+        if let Some(exit) =
+            detach_tracee(self.pid, self.detach_stop_timeout, &mut self.trace_state)?
+        {
             return Err(SpawnTraceError::process_gone(exit));
         }
-
-        match ptrace::detach(self.pid, None) {
-            Ok(()) => {
-                self.tracing_active = false;
-                match signal_process(
-                    self.pid,
-                    libc::SIGCONT,
-                    "kill(SIGCONT) after startup trace detach",
-                )? {
-                    Some(exit) => Err(SpawnTraceError::process_gone(exit)),
-                    None => Ok(()),
-                }
-            }
-            Err(err) if is_benign_detach_error(err) => {
-                self.tracing_active = false;
-                Err(SpawnTraceError::process_gone(ProcessExit::Disappeared))
-            }
-            Err(err) => Err(SpawnTraceError::operation(
-                "ptrace detach after initial exec stop",
-                err,
-            )),
-        }
+        Ok(())
     }
 }
 
 impl Drop for SpawnTraceSessionImpl {
     fn drop(&mut self) {
-        if self.tracing_active {
-            if let Err(error) = detach_tracee(self.pid, self.detach_stop_timeout) {
+        if self.trace_state != TraceState::Detached {
+            if let Err(error) =
+                detach_tracee(self.pid, self.detach_stop_timeout, &mut self.trace_state)
+            {
                 tracing::warn!(
                     target: "chronon::ptrace::startup",
                     pid = self.pid.as_raw(),
@@ -313,62 +285,93 @@ impl ProcessEventWaiter {
     }
 }
 
-fn detach_tracee(pid: Pid, detach_stop_timeout: Duration) -> Result<Option<ProcessExit>> {
+fn detach_tracee(
+    pid: Pid,
+    detach_stop_timeout: Duration,
+    state: &mut TraceState,
+) -> Result<Option<ProcessExit>> {
+    if *state == TraceState::Detached {
+        return Ok(None);
+    }
+
     tracing::trace!(
         target: "chronon::ptrace::startup",
         pid = pid.as_raw(),
         "macos startup detaching ptrace guard"
     );
+
+    if *state == TraceState::InitialExecStop {
+        ptrace::cont(pid, None).map_err(|err| {
+            SpawnTraceError::operation("ptrace continue after initial exec stop", err)
+        })?;
+        *state = TraceState::Attached;
+    }
+
+    if let Some(exit) = signal_process(pid, libc::SIGSTOP, "kill(SIGSTOP) before trace detach")? {
+        *state = TraceState::Detached;
+        return Ok(Some(exit));
+    }
+
+    if let Some(exit) = wait_for_detach_stop(pid, Instant::now() + detach_stop_timeout)? {
+        *state = TraceState::Detached;
+        return Ok(Some(exit));
+    }
+
     match ptrace::detach(pid, None) {
         Ok(()) => {
+            *state = TraceState::Detached;
             tracing::trace!(
                 target: "chronon::ptrace::startup",
                 pid = pid.as_raw(),
                 "macos startup detach succeeded"
             );
-            return Ok(None);
+            // Darwin applies the group stop after PT_DETACH returns.
+            std::thread::sleep(Duration::from_millis(1));
+            signal_process(pid, libc::SIGCONT, "kill(SIGCONT) after trace detach")
         }
         Err(err) if is_benign_detach_error(err) => {
-            tracing::trace!(
-                target: "chronon::ptrace::startup",
-                pid = pid.as_raw(),
-                error = %err,
-                "macos startup detach skipped due to benign error"
-            );
-            return Ok(None);
+            *state = TraceState::Detached;
+            Ok(Some(ProcessExit::Disappeared))
         }
-        Err(err) => {
-            tracing::trace!(
-                target: "chronon::ptrace::startup",
-                pid = pid.as_raw(),
-                error = %err,
-                "macos startup initial detach failed; retrying after stop"
-            );
-        }
+        Err(err) => Err(SpawnTraceError::operation("ptrace detach", err)),
     }
-    let recovered_exit = match stop_tracee_for_cleanup(
-        pid,
-        Instant::now() + detach_stop_timeout,
-        startup_wait_flags(),
-        is_startup_stop,
-    ) {
-        Ok(exit) => exit,
-        Err(err) => {
-            tracing::warn!(
-                target: "chronon::ptrace::startup",
-                "startup detach cleanup stop failed for pid {}: {}",
-                pid,
-                err
-            );
-            None
+}
+
+fn wait_for_detach_stop(pid: Pid, deadline: Instant) -> Result<Option<ProcessExit>> {
+    loop {
+        match waitpid(pid, Some(startup_wait_flags())) {
+            Ok(WaitStatus::Stopped(_, Signal::SIGTRAP)) => {
+                ptrace::cont(pid, None).map_err(|err| {
+                    SpawnTraceError::operation("ptrace continue past exec stop", err)
+                })?;
+                if let Some(exit) =
+                    signal_process(pid, libc::SIGSTOP, "kill(SIGSTOP) before trace detach")?
+                {
+                    return Ok(Some(exit));
+                }
+            }
+            Ok(WaitStatus::Stopped(_, _)) => return Ok(None),
+            Ok(status @ (WaitStatus::Exited(_, _) | WaitStatus::Signaled(_, _, _))) => {
+                return terminal_process_exit(status).map(Some);
+            }
+            Err(nix::errno::Errno::ECHILD) => return Ok(Some(ProcessExit::Disappeared)),
+            Ok(WaitStatus::StillAlive | WaitStatus::Continued(_))
+            | Err(nix::errno::Errno::EINTR) => {}
+            Err(err) => {
+                return Err(SpawnTraceError::operation(
+                    "waitpid before macOS trace detach",
+                    err,
+                ));
+            }
         }
-    };
-    if let Err(err) = ptrace::detach(pid, None) {
-        if !is_benign_detach_error(err) {
-            return Err(SpawnTraceError::operation("ptrace detach", err));
+
+        if Instant::now() >= deadline {
+            return Err(SpawnTraceError::timed_out(
+                super::SpawnTraceWait::DetachStop,
+            ));
         }
+        std::thread::sleep(Duration::from_millis(1));
     }
-    Ok(recovered_exit)
 }
 
 fn startup_wait_flags() -> WaitPidFlag {
