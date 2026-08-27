@@ -10,26 +10,37 @@ mod chunks;
 mod import_tracker;
 mod parsing;
 
-pub(crate) use chain::CompleteChain;
 pub(super) use chain::FrameWalker;
 pub(crate) use chain::MAX_WALK_FRAMES;
-pub(super) use chunks::copy_stack_chunks;
 pub(crate) use parsing::{validate_frame, FrameSkipReason};
 
-#[cfg(test)]
-use crate::types::frame::FrameCacheAnchor;
+use crate::cache::FrameCacheAnchor;
+use crate::python::stack::anchor::AnchorOffsets;
 use crate::Error;
-#[cfg(test)]
-use cache::{read_frame_cache_anchor, refresh_cached_top};
-#[cfg(test)]
-use chain::FrameChainTermination;
+use chronon_process::NativeThreadId;
+use chronon_python_engine::FrameAddr;
+
+#[derive(Clone, Copy)]
+pub(super) struct CachedWalk {
+    pub(super) offsets: AnchorOffsets,
+    pub(super) anchor: FrameCacheAnchor,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct FrameWalkContext {
+    pub(super) initial_frame: FrameAddr,
+    pub(super) base_frame: FrameAddr,
+    pub(super) gc_frame: FrameAddr,
+    pub(super) cache: Option<CachedWalk>,
+    pub(super) thread_id: NativeThreadId,
+}
 #[cfg(test)]
 use chronon_python_engine::offsets::{
     FRAME_OWNED_BY_FRAME_OBJECT, FRAME_OWNED_BY_GENERATOR, FRAME_OWNED_BY_INTERPRETER,
     FRAME_OWNED_BY_THREAD,
 };
 #[cfg(test)]
-use chronon_python_engine::{CodeObjectAddr, FrameAddr, FrameInfo, ThreadStateAddr};
+use chronon_python_engine::{CodeObjectAddr, FrameInfo};
 #[cfg(test)]
 use chunks::find_frame_in_chunks;
 #[cfg(test)]

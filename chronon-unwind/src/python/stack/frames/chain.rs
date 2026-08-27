@@ -1,13 +1,15 @@
 //! Python frame-chain walking and termination handling.
 
+use super::chunks::copy_stack_chunks;
 use super::import_tracker::ImportTracker;
 use super::parsing::{
     parse_frame_from_chunks, parse_frame_object_or_snapshot, FrameSkipReason, ParsedFrame,
 };
-use super::{invalid_frame_structure, FrameStructureError};
+use super::{invalid_frame_structure, FrameStructureError, FrameWalkContext};
+use crate::cache::WalkOutput;
 use crate::python::stack::prefetch::FrameSnapshot;
 use crate::stats::SampleErrorKind;
-use crate::types::frame::{EntryFrameState, FrameList, FrameWalkContext, StackChunkList};
+use crate::types::frame::{EntryFrameState, FrameList, StackChunkList};
 use crate::unwinder::RemoteUnwinder;
 use crate::{ErrorContext, IncompleteFrameWalkReason, ProcessMemory, Result};
 use chronon_process::capture::ThreadCapture;
@@ -23,8 +25,7 @@ pub(in crate::python::stack) struct FrameWalker<'a, P: ProcessMemory, C: ThreadC
     pub(super) ctx: FrameWalkContext,
     pub(super) owner_tstate: ThreadStateAddr,
     pub(super) top_frame_snapshot: Option<FrameSnapshot>,
-    pub(super) frame_info: Vec<FrameInfo>,
-    pub(super) frame_addrs: Vec<FrameAddr>,
+    pub(super) out: WalkOutput,
     frame_addr: FrameAddr,
     prev_frame_addr: FrameAddr,
     next_frame_addr: FrameAddr,
@@ -39,20 +40,21 @@ impl<'a, P: ProcessMemory, C: ThreadCapture, S> FrameWalker<'a, P, C, S> {
     pub(in crate::python::stack) fn new(
         unwinder: &'a mut RemoteUnwinder<P, C, S>,
         ctx: FrameWalkContext,
-        chunks: StackChunkList,
         owner_tstate: ThreadStateAddr,
         top_frame_snapshot: Option<FrameSnapshot>,
     ) -> Self {
         let imports = ImportTracker::new(unwinder.core.python_config.track_imports);
         let track_entry_frames = unwinder.native_enabled();
+        let cache_backed = ctx.cache.is_some();
+        let mut out = std::mem::take(&mut unwinder.core.walk_scratch);
+        out.set_cache_backed(cache_backed);
         Self {
             unwinder,
-            chunks,
+            chunks: Vec::new(),
             ctx,
             owner_tstate,
             top_frame_snapshot,
-            frame_info: Vec::new(),
-            frame_addrs: Vec::new(),
+            out,
             frame_addr: ctx.initial_frame,
             prev_frame_addr: FrameAddr::NULL,
             next_frame_addr: FrameAddr::NULL,
@@ -64,25 +66,23 @@ impl<'a, P: ProcessMemory, C: ThreadCapture, S> FrameWalker<'a, P, C, S> {
         }
     }
 
-    /// Collect all frames, using cache if available. Returns zero-copy `FrameList` when possible.
-    ///
-    /// # Errors
-    /// Returns an error if reading frame data from remote memory fails.
-    pub(in crate::python::stack) fn collect(self) -> Result<FrameList> {
-        if self.unwinder.is_frame_cache_enabled() {
-            return self.collect_with_cache();
+    pub(in crate::python::stack) fn collect(
+        self,
+    ) -> Result<(FrameList, Option<IncompleteFrameWalkReason>)> {
+        match self.ctx.cache {
+            Some(cached) => self.collect_cached(cached),
+            None => self.collect_uncached(),
         }
-        let (frames, _) = self.collect_uncached_with_status()?;
-        Ok(frames)
     }
 
-    /// Collect frames without cache, returning both frames and incomplete reason (if any).
-    ///
-    /// # Errors
-    /// Returns an error if reading frame data from remote memory fails.
-    pub(in crate::python::stack) fn collect_uncached_with_status(
-        mut self,
-    ) -> Result<(FrameList, Option<IncompleteFrameWalkReason>)> {
+    fn collect_uncached(mut self) -> Result<(FrameList, Option<IncompleteFrameWalkReason>)> {
+        self.chunks = copy_stack_chunks(self.unwinder, self.owner_tstate).with_context(|| {
+            format!(
+                "failed to copy stack chunks for thread {} at 0x{:x}",
+                self.ctx.thread_id,
+                self.owner_tstate.as_usize()
+            )
+        })?;
         let result = self.walk_chain(WalkStart::Fresh)?;
         let incomplete_reason =
             if let FrameChainTermination::IncompleteWalk {
@@ -96,14 +96,21 @@ impl<'a, P: ProcessMemory, C: ThreadCapture, S> FrameWalker<'a, P, C, S> {
             } else {
                 None
             };
-        Ok((FrameList::owned(self.frame_info), incomplete_reason))
+        Ok((
+            FrameList::owned(std::mem::take(&mut self.out.frames)),
+            incomplete_reason,
+        ))
     }
 }
 
-/// Explicit termination reason for frame chain walking.
-///
-/// Makes the termination reason explicit at the type level, preventing bugs where
-/// a boolean flag might be forgotten or misinterpreted.
+impl<P: ProcessMemory, C: ThreadCapture, S> Drop for FrameWalker<'_, P, C, S> {
+    fn drop(&mut self) {
+        self.out.clear();
+        self.unwinder.core.walk_scratch = std::mem::take(&mut self.out);
+    }
+}
+
+/// How the frame-chain walk ended.
 #[derive(Clone, Copy)]
 pub(super) enum FrameChainTermination {
     FullyWalked,
@@ -120,42 +127,11 @@ pub(super) enum FrameChainTermination {
     },
 }
 
-/// Frame data whose walk completed before it was offered to the frame cache.
-pub(crate) struct CompleteChain {
-    frames: Vec<FrameInfo>,
-    addrs: Vec<FrameAddr>,
-}
-
-impl CompleteChain {
-    pub(crate) fn into_parts(self) -> (Vec<FrameInfo>, Vec<FrameAddr>) {
-        (self.frames, self.addrs)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn from_parts_for_test(frames: Vec<FrameInfo>, addrs: Vec<FrameAddr>) -> Self {
-        Self { frames, addrs }
-    }
-}
-
 impl FrameChainTermination {
     #[inline]
     #[must_use]
     pub(super) fn is_incomplete(&self) -> bool {
         matches!(self, Self::IncompleteWalk { .. })
-    }
-
-    /// Bind collected frames to a termination that permits caching.
-    #[must_use]
-    pub(super) fn seal(
-        self,
-        frames: Vec<FrameInfo>,
-        addrs: Vec<FrameAddr>,
-    ) -> Option<CompleteChain> {
-        if self.is_incomplete() {
-            None
-        } else {
-            Some(CompleteChain { frames, addrs })
-        }
     }
 }
 
@@ -180,32 +156,47 @@ pub(super) enum WalkStart {
 pub(crate) const MAX_WALK_FRAMES: usize = 1024 + 512;
 
 impl<'a, P: ProcessMemory, C: ThreadCapture, S> FrameWalker<'a, P, C, S> {
+    pub(super) fn flush_imports(&mut self) {
+        self.imports.flush(&mut self.out);
+    }
+
     fn reset_walk_state(&mut self, start: WalkStart) {
         self.frame_addr = self.ctx.initial_frame;
         self.prev_frame_addr = FrameAddr::NULL;
         self.next_frame_addr = FrameAddr::NULL;
         self.last_frame_addr = FrameAddr::NULL;
-        self.frame_count = 0;
         if matches!(start, WalkStart::Fresh) {
+            self.frame_count = 0;
+            self.out.walked_frames = 0;
             self.current_group_start = None;
+            self.imports.reset();
         }
-        self.imports.reset();
+    }
+
+    pub(super) fn ensure_frame_limit(&mut self, additional: usize) -> Result<()> {
+        let exceeds_limit = self
+            .frame_count
+            .checked_add(additional)
+            .is_none_or(|total| total > MAX_WALK_FRAMES);
+        if !exceeds_limit {
+            return Ok(());
+        }
+        self.unwinder
+            .core
+            .record_sample_error(SampleErrorKind::FrameChainTooMany);
+        Err(invalid_frame_structure(
+            FrameStructureError::TooManyFrames {
+                maximum: MAX_WALK_FRAMES,
+            },
+        ))
     }
 
     /// Parse, validate, and record one frame, updating the next transition address.
     fn step(&mut self, frame_addr: FrameAddr) -> Result<FrameStep> {
         self.last_frame_addr = frame_addr;
+        self.ensure_frame_limit(1)?;
         self.frame_count += 1;
-        if self.frame_count > MAX_WALK_FRAMES {
-            self.unwinder
-                .core
-                .record_sample_error(SampleErrorKind::FrameChainTooMany);
-            return Err(invalid_frame_structure(
-                FrameStructureError::TooManyFrames {
-                    maximum: MAX_WALK_FRAMES,
-                },
-            ));
-        }
+        self.out.walked_frames = self.frame_count;
 
         let parsed = if self.chunks.is_empty() {
             parse_frame_object_or_snapshot(
@@ -235,7 +226,7 @@ impl<'a, P: ProcessMemory, C: ThreadCapture, S> FrameWalker<'a, P, C, S> {
         } = parsed;
         self.next_frame_addr = next_frame_addr;
 
-        if self.frame_info.is_empty() {
+        if self.out.frames.is_empty() {
             if let Err(skip_reason) = &frame_result {
                 // CPython's RETURN_VALUE clears f_executable on a dying frame AFTER
                 // updating tstate->current_frame. The chunk snapshot can therefore
@@ -261,10 +252,8 @@ impl<'a, P: ProcessMemory, C: ThreadCapture, S> FrameWalker<'a, P, C, S> {
                 "GC synthetic frame",
                 "process_frame_chain: adding GC synthetic frame to frame_info"
             );
-            self.frame_info.push(FrameInfo::synthetic("<GC>"));
-            if self.frame_addrs.len() < self.ctx.max_addrs {
-                self.frame_addrs.push(FrameAddr::NULL);
-            }
+            let frame = self.unwinder.core.gc_synthetic_frame.clone();
+            self.out.push_synthetic(frame);
         }
 
         let mut frame = match frame_result {
@@ -275,24 +264,18 @@ impl<'a, P: ProcessMemory, C: ThreadCapture, S> FrameWalker<'a, P, C, S> {
         // Inject `<import foo.bar>` frames at importlib region boundaries
         // before the real frame is recorded. The synthetic ends up on the
         // base side of the importlib stack, i.e. the parent in flamegraphs.
-        self.imports.observe(
-            self.unwinder,
-            &frame,
-            localsplus0,
-            self.ctx.max_addrs,
-            &mut self.frame_info,
-            &mut self.frame_addrs,
-        );
+        self.imports
+            .observe(self.unwinder, &frame, localsplus0, &mut self.out);
         if self.track_entry_frames && self.current_group_start.is_none() {
             frame.entry_frame = EntryFrameState::PENDING;
-            self.current_group_start = Some(self.frame_info.len());
+            self.current_group_start = Some(self.out.frames.len());
         }
         self.record_frame(frame, frame_addr)?;
 
         if self
             .ctx
-            .frame_cache_anchor
-            .is_some_and(|anchor| frame_addr == anchor.frame)
+            .cache
+            .is_some_and(|cached| frame_addr == cached.anchor.frame)
         {
             Ok(FrameStep::StoppedAtCache {
                 resume: next_frame_addr,
@@ -320,10 +303,7 @@ impl<'a, P: ProcessMemory, C: ThreadCapture, S> FrameWalker<'a, P, C, S> {
             "process_frame_chain: adding frame to frame_info (frame_addr=0x{:x})",
             frame_addr.as_usize()
         );
-        self.frame_info.push(frame);
-        if self.frame_addrs.len() < self.ctx.max_addrs {
-            self.frame_addrs.push(frame_addr);
-        }
+        self.out.push(frame, frame_addr, self.next_frame_addr);
         Ok(())
     }
 
@@ -336,8 +316,8 @@ impl<'a, P: ProcessMemory, C: ThreadCapture, S> FrameWalker<'a, P, C, S> {
             self.ctx.base_frame.as_usize(),
             self.ctx.gc_frame.as_usize(),
             self.ctx
-                .frame_cache_anchor
-                .map_or(0, |anchor| anchor.frame.as_usize())
+                .cache
+                .map_or(0, |cached| cached.anchor.frame.as_usize())
         );
 
         let mut cached_walk_resume = None;
@@ -355,7 +335,7 @@ impl<'a, P: ProcessMemory, C: ThreadCapture, S> FrameWalker<'a, P, C, S> {
                 FrameStep::Skipped(reason) => {
                     if reason == FrameSkipReason::InterpreterOwned {
                         if let Some(group_start) = self.current_group_start.take() {
-                            self.frame_info[group_start].entry_frame =
+                            self.out.frames[group_start].entry_frame =
                                 EntryFrameState::complete(frame_addr);
                         }
                     }
@@ -376,13 +356,11 @@ impl<'a, P: ProcessMemory, C: ThreadCapture, S> FrameWalker<'a, P, C, S> {
             self.frame_addr = self.next_frame_addr;
         }
 
-        // The walk reached the base inside an importlib region. Flush so the
-        // synthetic still appears even when there is no user code above it.
-        self.imports.flush(
-            self.ctx.max_addrs,
-            &mut self.frame_info,
-            &mut self.frame_addrs,
-        );
+        if cached_walk_resume.is_none() {
+            // The walk reached the base inside an importlib region. Flush so the
+            // synthetic still appears even when there is no user code above it.
+            self.flush_imports();
+        }
 
         debug_log!(
             "Frame chain complete",
