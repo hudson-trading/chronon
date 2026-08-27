@@ -1,13 +1,13 @@
 //! macOS spawn-tracing via ptrace + kqueue `EVFILT_PROC`.
 //!
-//! Uses `PT_TRACE_ME` for a race-free initial exec handshake, then detaches
-//! before the new image executes. A kqueue watcher with `NOTE_EXEC` observes
-//! later exec transitions without leaving tracing state that forked wrapper
-//! children could inherit.
+//! Uses `PT_TRACE_ME` for a race-free initial exec handshake, converts that
+//! trap to a clean signal stop, then detaches. A kqueue watcher with
+//! `NOTE_EXEC` observes later exec transitions without leaving tracing state
+//! that forked wrapper children could inherit.
 
 use super::{
-    is_benign_detach_error, stop_tracee_for_cleanup, terminal_process_exit, wait_for_startup_stop,
-    ProcessExit, Result, SpawnTraceConfig, SpawnTraceError, SpawnTraceEvent,
+    is_benign_detach_error, signal_process, stop_tracee_for_cleanup, terminal_process_exit,
+    wait_for_startup_stop, ProcessExit, Result, SpawnTraceConfig, SpawnTraceError, SpawnTraceEvent,
 };
 use nix::sys::event::{EvFlags, EventFilter, FilterFlag, KEvent, Kqueue};
 use nix::sys::ptrace;
@@ -26,7 +26,7 @@ pub(super) struct SpawnTraceSessionImpl {
     pub(super) pid: Pid,
     events: ProcessEventWaiter,
     detach_stop_timeout: Duration,
-    initial_stop_held: bool,
+    tracing_active: bool,
 }
 
 impl SpawnTraceSessionImpl {
@@ -71,17 +71,17 @@ impl SpawnTraceSessionImpl {
             pid,
             events,
             detach_stop_timeout: config.detach_stop_timeout,
-            initial_stop_held: true,
+            tracing_active: true,
         })
     }
 
     /// Detach and return any terminal wait status consumed during cleanup.
     pub(super) fn detach_and_take_exit(&mut self) -> Result<Option<ProcessExit>> {
-        if !self.initial_stop_held {
+        if !self.tracing_active {
             return Ok(None);
         }
         let exit = detach_tracee(self.pid, self.detach_stop_timeout)?;
-        self.initial_stop_held = false;
+        self.tracing_active = false;
         Ok(exit)
     }
 
@@ -144,29 +144,53 @@ impl SpawnTraceSessionImpl {
         }
     }
 
-    /// Detach and resume the child after the initial exec handshake.
+    /// Consume the initial exec trap, then detach from a clean signal stop.
     ///
-    /// Darwin's `PT_TRACE_ME` state can be inherited by children forked by a
-    /// wrapper. Detaching while the root is still at its initial exec stop
-    /// clears that state before the wrapper executes any user code. The
-    /// already-registered kqueue continues to report later root execs.
+    /// Recent Darwin kernels redeliver the pending `SIGTRAP` when detaching
+    /// directly from the initial exec stop. Once the trace relationship has
+    /// been removed, that trap terminates the child. Continue once to consume
+    /// the exec trap, force a clean `SIGSTOP`, and detach from that stop
+    /// instead. The final `SIGCONT` also covers kernels that preserve the
+    /// group stop across detach.
     ///
     /// # Errors
     ///
-    /// Returns an error if the ptrace detach call fails.
+    /// Returns an error if continuing, stopping, or detaching fails.
     pub(super) fn release_initial_stop(&mut self) -> Result<()> {
         tracing::debug!(
             target: "chronon::ptrace::startup",
             pid = self.pid.as_raw(),
-            "macos startup detaching after initial exec handshake"
+            "macos startup consuming initial exec trap before detach"
         );
+
+        ptrace::cont(self.pid, None).map_err(|err| {
+            SpawnTraceError::operation("ptrace continue after initial exec stop", err)
+        })?;
+
+        if let Some(exit) = stop_tracee_for_cleanup(
+            self.pid,
+            Instant::now() + self.detach_stop_timeout,
+            startup_wait_flags(),
+            is_startup_stop,
+        )? {
+            self.tracing_active = false;
+            return Err(SpawnTraceError::process_gone(exit));
+        }
+
         match ptrace::detach(self.pid, None) {
             Ok(()) => {
-                self.initial_stop_held = false;
-                Ok(())
+                self.tracing_active = false;
+                match signal_process(
+                    self.pid,
+                    libc::SIGCONT,
+                    "kill(SIGCONT) after startup trace detach",
+                )? {
+                    Some(exit) => Err(SpawnTraceError::process_gone(exit)),
+                    None => Ok(()),
+                }
             }
             Err(err) if is_benign_detach_error(err) => {
-                self.initial_stop_held = false;
+                self.tracing_active = false;
                 Err(SpawnTraceError::process_gone(ProcessExit::Disappeared))
             }
             Err(err) => Err(SpawnTraceError::operation(
@@ -179,7 +203,7 @@ impl SpawnTraceSessionImpl {
 
 impl Drop for SpawnTraceSessionImpl {
     fn drop(&mut self) {
-        if self.initial_stop_held {
+        if self.tracing_active {
             if let Err(error) = detach_tracee(self.pid, self.detach_stop_timeout) {
                 tracing::warn!(
                     target: "chronon::ptrace::startup",

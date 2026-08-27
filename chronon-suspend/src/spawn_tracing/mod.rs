@@ -192,6 +192,25 @@ fn wait_for_startup_stop(
     }
 }
 
+fn signal_process(
+    pid: Pid,
+    signal: libc::c_int,
+    step: &'static str,
+) -> Result<Option<ProcessExit>> {
+    // SAFETY: `pid` identifies the child managed by this trace session, and
+    // `signal` is one of the platform signal constants.
+    let ret = unsafe { libc::kill(pid.as_raw(), signal) };
+    if ret == 0 {
+        return Ok(None);
+    }
+
+    let err = std::io::Error::last_os_error();
+    if err.raw_os_error() == Some(libc::ESRCH) {
+        return Ok(Some(ProcessExit::Disappeared));
+    }
+    Err(SpawnTraceError::operation(step, err))
+}
+
 fn stop_tracee_for_cleanup(
     pid: Pid,
     deadline: Instant,
@@ -220,23 +239,13 @@ fn stop_tracee_for_cleanup(
         }
     }
 
-    // SAFETY: `pid` is the traced child managed by this session. We only send
-    // SIGSTOP to force a trace-stop before detach cleanup.
     tracing::trace!(
         target: "chronon::ptrace::startup",
         pid = pid.as_raw(),
         "startup forcing tracee stop for cleanup"
     );
-    let ret = unsafe { libc::kill(pid.as_raw(), libc::SIGSTOP) };
-    if ret != 0 {
-        let err = std::io::Error::last_os_error();
-        if err.raw_os_error() == Some(libc::ESRCH) {
-            return Ok(Some(ProcessExit::Disappeared));
-        }
-        return Err(SpawnTraceError::operation(
-            "kill(SIGSTOP) before trace detach",
-            err,
-        ));
+    if let Some(exit) = signal_process(pid, libc::SIGSTOP, "kill(SIGSTOP) before trace detach")? {
+        return Ok(Some(exit));
     }
 
     wait_for_startup_stop(
