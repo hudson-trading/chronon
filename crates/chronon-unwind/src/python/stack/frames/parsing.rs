@@ -32,6 +32,8 @@ pub(crate) enum FrameSkipReason {
 /// Provides named fields instead of an error-prone 3-tuple.
 #[derive(Debug, PartialEq)]
 pub(super) struct ParsedFrame {
+    /// Code object used to resolve this frame, retained to validate argument reads.
+    pub(super) code_object: CodeObjectAddr,
     /// The parsed frame info, or the reason it was skipped
     pub(super) frame_result: std::result::Result<FrameInfo, FrameSkipReason>,
     /// Address of the next (caller) frame in the chain
@@ -177,6 +179,7 @@ fn process_interpreter_frame<P: ProcessMemory>(
         }
 
         return Ok(ParsedFrame {
+            code_object,
             frame_result: Err(reason),
             next_frame_addr: previous_frame,
             localsplus0,
@@ -198,6 +201,7 @@ fn process_interpreter_frame<P: ProcessMemory>(
 
     let frame_info = parse_code_object(state, code_object, instruction_pointer, tlbc_index)?;
     Ok(ParsedFrame {
+        code_object,
         frame_result: Ok(frame_info),
         next_frame_addr: previous_frame,
         localsplus0,

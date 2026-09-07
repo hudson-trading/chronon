@@ -288,13 +288,14 @@ pub use api::{Error as SamplerError, Sampler, SamplingOptions};
 pub use chronon_python_engine::{is_python_process, is_python_process_with_options};
 
 pub use chronon_unwind::{
-    CodeTableStats, Error, FrameCacheConfig, FrameCacheStats, FrameInfo, FrameList, FrameRef,
-    IncompleteFrameWalkReason, InitializedPythonUnwinder, InternerStats, InterpreterResult,
-    LocalRenderMode, LocationInfo, MergeAlignmentCause, MissCause, NativeConfig,
-    NativeFramehopErrorKind, NativeStackSize, NativeStackSizeError, NativeSymbolizationMode,
-    NativeThreadId, NativeUnwindConfig, PhaseTimingStats, ProfilingConfig, ProfilingMode,
-    PythonUnwindConfig, PythonUnwinder, RemoteUnwinder, Result, SampleErrorKind, TLBCCacheStats,
-    ThreadInfo, ThreadSample, ThreadSelection, ThreadStatus, UnwinderConfig, UnwinderStats,
+    CallablePattern, CodeTableStats, Error, FrameArgumentCapture, FrameCacheConfig,
+    FrameCacheStats, FrameInfo, FrameList, FrameLocals, FrameRef, IncompleteFrameWalkReason,
+    InitializedPythonUnwinder, InternerStats, InterpreterResult, LocalRenderMode, LocationInfo,
+    MergeAlignmentCause, MissCause, NativeConfig, NativeFramehopErrorKind, NativeStackSize,
+    NativeStackSizeError, NativeSymbolizationMode, NativeThreadId, NativeUnwindConfig,
+    PhaseTimingStats, ProfilingConfig, ProfilingMode, PythonUnwindConfig, PythonUnwinder,
+    RemoteUnwinder, Result, SampleErrorKind, TLBCCacheStats, ThreadInfo, ThreadSample,
+    ThreadSelection, ThreadStatus, UnwinderConfig, UnwinderStats,
 };
 
 #[cfg(target_os = "linux")]

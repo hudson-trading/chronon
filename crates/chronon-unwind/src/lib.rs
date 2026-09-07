@@ -295,7 +295,7 @@ pub use error::{is_not_python, Error, ErrorContext, MergeAlignmentCause, Result}
 pub use chronon_process::{FrameList, FrameListIter, FrameRef};
 pub use chronon_python_engine::SYNTHETIC_FILENAME;
 pub use python::stack::{ActivityRank, ThreadInfo, ThreadStatus};
-pub use python::FrameLocals;
+pub use python::{CallablePattern, FrameArgumentCapture, FrameLocals};
 pub use stats::{SampleErrorKind, SampleErrorStats};
 pub use unwinder::{
     Initialized, InitializedPythonUnwinder, NativeStackSize, NativeStackSizeError,

@@ -440,11 +440,9 @@ fn read_thread_state_for_sample<P: ProcessMemory>(
     let read_len = thread_state_read.byte_len();
     // Saved `[A, B, C]` predicts top A. Read A before the thread-state snapshot;
     // if `current_frame` still says A, the cache hit needs no later frame read.
-    let predicted_frame = unwinder_state
-        .caches
-        .frame_cache()
-        .filter(|_| predict_frame)
-        .and_then(|cache| cache.predicted_top_frame(current_tstate));
+    let predicted_frame = predict_frame
+        .then(|| unwinder_state.frame_cache_prediction(current_tstate))
+        .flatten();
 
     if let Some(frame_addr) = predicted_frame {
         let mut thread_buffer = [0u8; SIZEOF_THREAD_STATE];
@@ -502,7 +500,7 @@ fn frame_reuse_input_for_thread_state<P: ProcessMemory>(
     if state.interp()? != expected_interpreter {
         return Ok(None);
     }
-    let Some(offsets) = unwinder_state.frame_cache_offsets() else {
+    let Some(offsets) = unwinder_state.frame_cache_reuse_offsets() else {
         return Ok(None);
     };
     let sequence = state
