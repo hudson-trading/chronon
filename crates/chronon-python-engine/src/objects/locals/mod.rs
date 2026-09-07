@@ -1,5 +1,6 @@
 //! Bounded capture of local variables, independent of display layout.
 
+mod arguments;
 mod cell_setup;
 mod layout;
 mod values;
@@ -146,6 +147,9 @@ impl LocalsReader {
         }
         let layout = &self.layouts[&key];
         if !layout.optimized {
+            if policy.arguments_only {
+                return Ok(FrameVariables::default());
+            }
             return read_frame_mapping_bindings(
                 handle,
                 offsets,
@@ -276,7 +280,8 @@ fn read_locals_layout<P: ProcessMemory>(
             "argument slots exceed local names".into(),
         ));
     }
-    let count = total.min(MAX_LOCALS);
+    let requested = if policy.arguments_only { arguments } else { total };
+    let count = requested.min(MAX_LOCALS);
     let mut names = Vec::new();
     reserve_storage(
         budget,
@@ -326,7 +331,7 @@ fn read_locals_layout<P: ProcessMemory>(
         kinds,
         cell_setup,
         optimized: true,
-        coverage: if total > count {
+        coverage: if requested > count {
             MissingData::Unverified(StopReason::ScanLimit)
         } else {
             MissingData::None

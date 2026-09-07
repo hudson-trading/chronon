@@ -166,6 +166,8 @@ pub(super) struct ValuePolicy {
     max_scanned_frame_bindings: usize,
     /// The render mode this policy was created for.
     pub(super) render_mode: LocalRenderMode,
+    /// Restrict sampled captures to argument slots.
+    pub(super) arguments_only: bool,
 }
 
 impl ValuePolicy {
@@ -181,6 +183,7 @@ impl ValuePolicy {
         max_frame_bindings: 16 * 1024,
         max_scanned_frame_bindings: 64 * 1024,
         render_mode: LocalRenderMode::Normal,
+        arguments_only: false,
     };
 
     /// Limits for `--locals=verbose`. The limits stay finite so corrupt lengths,
@@ -198,7 +201,22 @@ impl ValuePolicy {
         max_frame_bindings: 64 * 1024,
         max_scanned_frame_bindings: 256 * 1024,
         render_mode: LocalRenderMode::Verbose,
+        arguments_only: false,
     };
+
+    pub(super) const fn for_arguments() -> Self {
+        Self {
+            max_value_chars: 128,
+            max_name_chars: 64,
+            max_container_items: 8,
+            max_object_attrs: 0,
+            max_scanned_attrs: 0,
+            max_occurrences: 512,
+            max_depth: 2,
+            arguments_only: true,
+            ..Self::NORMAL
+        }
+    }
 
     /// The compact preview used to render each entry of a mapping-backed
     /// namespace (module globals, class bodies). Derived from the active policy
