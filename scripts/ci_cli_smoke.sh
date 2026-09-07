@@ -64,6 +64,7 @@ assert_surface dump "
 assert_surface run "
 --binary-compression
 --blocking
+--capture-args
 --control
 --duration
 --format

@@ -150,6 +150,7 @@ pub(crate) fn build_profiler_command(
     }
 
     child_capture.append_run_flags(&mut cmd);
+    config.opts.argument_capture.append_run_flags(&mut cmd);
 
     if let Some(control_dir) = config.control_dir.as_ref() {
         let socket = control_dir.join(format!("{child_pid}.sock"));
