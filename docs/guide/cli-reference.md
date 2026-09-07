@@ -89,10 +89,25 @@ For hybrid Python + native stack behavior and trade-offs, see
 | `--native-max-frames <FRAMES>` | engine default | Maximum native frames to unwind before truncating (requires `--native` or `--native-only`) |
 | `--show-python-runtime` | off | Show Python runtime frames (libpython internals) in native and perf modes |
 | `--no-gc` | off | Exclude garbage collection frames |
+| `--capture-args <[FILE:]QUALNAME>` | off | Append sampled argument values to matching Python frame names. Repeatable; supports `*` and `?`. Conflicts with `--native-only` and `--perf`. |
 | `--opcodes` | off | Insert synthetic per-frame opcode markers into the captured stacks (works best with `--format stackcollapse`) |
 | `--show-importlib` | off | Show the raw `_find_and_load_unlocked` bootstrap tower instead of the default `<import foo.bar>` synthetic frames. Useful when debugging the import machinery itself. See [How-To: Find slow imports](how-to.md#how-to-find-slow-imports). |
 | `--perf` | off | Linux only. Sample with Linux perf instead of Chronon's own sampler: Python, native, and kernel stacks, CPU time only |
 | `--kernel <BOOL>` | `true` | Linux only. Capture kernel stacks in perf mode (requires `--perf`) |
+
+Match a function's Python `__qualname__` to split its profile by argument values:
+
+```bash
+chronon run --capture-args 'Worker.process' -- python3 app.py
+chronon run --capture-args '*/tasks.py:Worker.*' --capture-args 'handle_*' -p 12345
+```
+
+A frame such as `Worker.process` becomes `Worker.process(job="alpha", retries=2)`.
+Argument capture adds memory reads, bypasses caller-frame reuse, and stores the
+bounded previews in the profile. Supported scalar types and built-in containers
+are decoded; custom objects remain opaque typed addresses. For matching details,
+supported parameter kinds, output behavior, and practical guidance, see
+[How to split a profile by argument values](how-to.md#how-to-split-a-profile-by-argument-values).
 
 !!! note "Option interactions"
 

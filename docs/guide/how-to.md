@@ -52,6 +52,69 @@ For implementation details on how values are extracted and rendered, see
 
 ---
 
+## How to split a profile by argument values
+
+A shared function can handle several kinds of work while producing similar
+stacks. Use `--capture-args` to see which argument values account for its sampled
+time, without changing the application. This is useful for:
+
+- Separating job categories handled by the same worker function.
+- Comparing operations or format choices routed through one library wrapper.
+- Investigating whether particular batch sizes dominate a processing function.
+
+For example, a worker calls `process_job(kind, region)` for several job categories:
+
+```bash
+chronon run --capture-args 'process_job' --duration 30 -o jobs.svg -- python3 worker.py
+```
+
+Instead of every call appearing as `process_job`, the flamegraph contains labels
+such as:
+
+```text
+process_job(kind="thumbnail", region="eu")
+process_job(kind="export", region="eu")
+```
+
+The stacks beneath each label show where that category spends time. A wider
+`export` frame means exports account for more sampled time; this can reflect
+more calls, more expensive calls, or both. Sampling does not provide exact call
+counts or per-call latency. Use `--mode cpu` to focus on CPU work; the default
+wall mode also includes time spent waiting.
+
+Select a Python qualified name, use `*` or `?` wildcards, and optionally restrict
+the match by filename. Repeat the option to capture several callables:
+
+```bash
+chronon run --pid 12345 --duration 30 \
+  --capture-args 'jobs.py:Worker.*' --capture-args 'process_batch'
+```
+
+Quote patterns to prevent shell expansion. The filename matches either the
+basename or full path. Patterns select functions; all their parameters are
+captured, including `self`, keyword-only parameters, `*args`, and `**kwargs`.
+
+Chronon decodes `None`, booleans, integers, floats, strings, bytes, and bounded
+CPython built-in lists, tuples, dictionaries, sets, and frozensets. Custom
+objects and Python-defined subclasses stay opaque and render as a typed address,
+such as `<Worker at 0x7f...>`. Argument capture never calls `repr()` or walks object
+attributes. An address identifies one object only within that process run.
+
+Start with one function whose arguments have a small set of repeated values.
+Unique request IDs, large payloads, or short-lived object addresses can split the
+profile into many labels. Values are bounded previews taken at sample time, so
+reassigned parameters can change a frame's label and different values can share
+the same truncated preview. Captured values are stored in the output; choose
+callables whose arguments you intend to include in a shared profile.
+
+Matching frames require extra memory reads, and enabling argument capture
+bypasses caller-frame reuse. Keep patterns narrow when investigating a busy
+process. The option works with `--native`, subprocess profiling, and binary
+recording and replay. See the [stack options reference](cli-reference.md#stack-options)
+for supported combinations and how unreadable values are displayed.
+
+---
+
 ## How to profile in CPU mode
 
 You have a program that mixes computation and I/O, and you want to focus
