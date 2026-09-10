@@ -30,6 +30,7 @@ use crate::profiler::run::lifecycle::{
 };
 
 #[must_use]
+/// Stops the subprocess tracker and waits for tracked children when dropped.
 pub(super) struct TrackerGuard {
     root_pid: i32,
     handle: Option<std::thread::JoinHandle<subprocess_tracker::TrackerRun>>,
@@ -54,6 +55,8 @@ impl TrackerGuard {
     }
 
     pub(super) fn shutdown_while_waiting(&mut self, mut on_wait: impl FnMut()) {
+        // Stop discovery before waiting. This fixes the set of children that
+        // `wait_for_children` must drain.
         if let Some(tx) = self.shutdown_tx.take() {
             let _ = tx.send(());
         }
@@ -88,6 +91,7 @@ impl Drop for TrackerGuard {
 ///
 /// Returns a [`TrackerGuard`] that shuts down the tracker and waits for
 /// child processes on drop. Returns `None` if the tracker thread fails to start.
+
 #[must_use]
 pub(super) fn start_subprocess_tracker(
     pid: i32,
@@ -243,6 +247,7 @@ pub(super) fn exception_detection_unsupported_diagnostic() -> CliDiagnostic {
 ///
 /// Returns an error message if exception profiling was requested but the
 /// target's Python version does not support it.
+
 pub(super) fn ensure_exception_detection_supported(
     mode: &ProfileMode,
     unwinder: &InitializedAnyUnwinder,

@@ -1,0 +1,3017 @@
+{
+  "baseline_head": "6955477ae56b0b3722cbc054c9bb09d6066fe5dc",
+  "enum_count": 231,
+  "external_item_macros": [
+    {
+      "definition": "bitflags::bitflags",
+      "file": "chronon-process/src/types/sample.rs",
+      "generated_rows": 7,
+      "name": "bitflags"
+    },
+    {
+      "definition": "std::thread_local",
+      "file": "chronon-process/src/state/linux.rs",
+      "generated_rows": 1,
+      "name": "thread_local"
+    }
+  ],
+  "field_count": 3845,
+  "files": {
+    "benches/integration.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 44,
+      "sha256": "0d764ffcaa4d4a9db66c8ff44d6d29cbda752de3ecde05699db0f92e7f39b8d5",
+      "syntax_rows": 44
+    },
+    "build.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 1,
+      "sha256": "4b143f7355dda46c96b047899408fc1855b9a70a23de726c7e36f833b4954ad4",
+      "syntax_rows": 1
+    },
+    "chronon-formats/src/collectors/binary.rs": {
+      "macro_rows": 1,
+      "review_state": "checked",
+      "rows": 24,
+      "sha256": "674551576cfdb73857610fe29833db42176fe2009b8b98ed5b3c39a34a35ade0",
+      "syntax_rows": 23
+    },
+    "chronon-formats/src/collectors/binary/stack_encoding.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 50,
+      "sha256": "fa966d870e8d9a0d6e29ab0e1794fdde4bad47b9968c4f7c07ac74ede531089b",
+      "syntax_rows": 50
+    },
+    "chronon-formats/src/collectors/binary_format/encoding.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 53,
+      "sha256": "e6f0bbccddb4c8514dd6d632f9ff93dc32697df017391f44588060013f692188",
+      "syntax_rows": 53
+    },
+    "chronon-formats/src/collectors/binary_format/encoding_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 26,
+      "sha256": "60dedfac7402bd6fe90d935942c8b514344a0e6b8c39169dc42e6d6345a5297e",
+      "syntax_rows": 26
+    },
+    "chronon-formats/src/collectors/binary_format/error.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 46,
+      "sha256": "b47006612a7b38a26390a0351e317556713c1ad446ef037b0125767994861728",
+      "syntax_rows": 46
+    },
+    "chronon-formats/src/collectors/binary_format/fields.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 9,
+      "sha256": "0e7640ffcd04b23c2cf083ebbee0b3c500429ed6ef2ac0cc2defb096988e8341",
+      "syntax_rows": 9
+    },
+    "chronon-formats/src/collectors/binary_format/frame_encoding.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 8,
+      "sha256": "6a1068a1ba38159c1df5c7fdbc04380332f41e2e8a97d51ceab505ee4812f3d1",
+      "syntax_rows": 8
+    },
+    "chronon-formats/src/collectors/binary_format/header.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 44,
+      "sha256": "53c77c6bcc247185d99b0ccc8d60426d080358887bc973df7f1616fb09d6f2cb",
+      "syntax_rows": 44
+    },
+    "chronon-formats/src/collectors/binary_format/metadata.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 19,
+      "sha256": "34c9cd42af9acbeb68c1119cbac11408dcda4d6f23be8e704c35088cd20f36f9",
+      "syntax_rows": 19
+    },
+    "chronon-formats/src/collectors/binary_format/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 14,
+      "sha256": "22bb121f404017a357b49b74dde45131f9df4823759d6e8675ba3eb2277e6aa2",
+      "syntax_rows": 14
+    },
+    "chronon-formats/src/collectors/binary_format/reader.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 78,
+      "sha256": "8ecdcfa9b5253543f9e815fa7eb5cf6688bc4008e4c7c1952f5e3eb03ddd8f47",
+      "syntax_rows": 78
+    },
+    "chronon-formats/src/collectors/binary_format/reader_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 35,
+      "sha256": "0d89567dc1e8a025ae821bfe1071f144f62be448cb16ea178f1c18243de97b0b",
+      "syntax_rows": 35
+    },
+    "chronon-formats/src/collectors/binary_format/sample_sink.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 7,
+      "sha256": "6efb7712881c65f48a09f1f26a6a386697e928d7fe3d8243836035f8e0b0592e",
+      "syntax_rows": 7
+    },
+    "chronon-formats/src/collectors/binary_format/tables.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 56,
+      "sha256": "983e13719ec61912656531c29a647b3a1a8169d23aec4c92aedc252c8d7f49c9",
+      "syntax_rows": 56
+    },
+    "chronon-formats/src/collectors/binary_format/types.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 93,
+      "sha256": "92425e7d231c9b0d85b60ee93b9fb4e8ea083eb5a678799172eacf767a8e7fe6",
+      "syntax_rows": 93
+    },
+    "chronon-formats/src/collectors/binary_format/varint.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 39,
+      "sha256": "f5eb734ba84c67580b1c769dea85cfb940e6d79ef9c776f1c74384a589a11167",
+      "syntax_rows": 39
+    },
+    "chronon-formats/src/collectors/binary_format/writer.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 60,
+      "sha256": "0221590089e1bafc7599ac102b246a113f30169f6a0ed6ee49080bac03a98799",
+      "syntax_rows": 60
+    },
+    "chronon-formats/src/collectors/binary_format/writer_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 22,
+      "sha256": "76b42bd12408e99ef463aaa587f7d0bc81cb135b428e6e420ecb93f4e903d887",
+      "syntax_rows": 22
+    },
+    "chronon-formats/src/collectors/capture.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 25,
+      "sha256": "967ee9e2031e6d481908ec250d295a8a92875f1da5934165de579cc042c32342",
+      "syntax_rows": 25
+    },
+    "chronon-formats/src/collectors/capture_env.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 3,
+      "sha256": "3a76aab73e44add1dbfaa58d84a3315ce31541098e02a9a4f5f7299e808d2e8a",
+      "syntax_rows": 3
+    },
+    "chronon-formats/src/collectors/chrometrace/mod.rs": {
+      "macro_rows": 2,
+      "review_state": "checked",
+      "rows": 68,
+      "sha256": "8dbe96faa7d882f12b132007df8ee39d7d0c66f122ab90575e68f36c01cf6890",
+      "syntax_rows": 66
+    },
+    "chronon-formats/src/collectors/chrometrace/writer.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 87,
+      "sha256": "0f400f2342935cb567037b12c1015d72ba945aabd7371bcc9419434367c4faa0",
+      "syntax_rows": 87
+    },
+    "chronon-formats/src/collectors/cross_module_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 25,
+      "sha256": "2e41ff3f107b87dfa96ec6624d6e02ed688ee3fcf0955ae29f001accd6f40444",
+      "syntax_rows": 25
+    },
+    "chronon-formats/src/collectors/frame_intern.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 27,
+      "sha256": "9d130e7674a90044bffa0842f6a0f97786eb8f035b69db027dda6346e2a1d69c",
+      "syntax_rows": 27
+    },
+    "chronon-formats/src/collectors/frame_key.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 71,
+      "sha256": "a67aa717e1ed8e30b43ac0366bee88a53398340d53f3f2d5b900417a55fe09e4",
+      "syntax_rows": 71
+    },
+    "chronon-formats/src/collectors/gecko/frames.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 6,
+      "sha256": "2c9b06aaa2a43734cdc177e28ed3dd3dd2684930335ab3362b25d56b5c575234",
+      "syntax_rows": 6
+    },
+    "chronon-formats/src/collectors/gecko/mod.rs": {
+      "macro_rows": 67,
+      "review_state": "checked",
+      "rows": 135,
+      "sha256": "b1d41a6fa39d3261f5e1300db76096989262bcf14ddba488f8e46b3077e75968",
+      "syntax_rows": 68
+    },
+    "chronon-formats/src/collectors/gecko/replay.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 18,
+      "sha256": "d6c8a9873803e84c8cfd0172cff1c896a1e53973133e3a2604b870fae833ff34",
+      "syntax_rows": 18
+    },
+    "chronon-formats/src/collectors/gecko/samples.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 22,
+      "sha256": "14ea882d01c7bff28c19dd911f51e166bd0c4ed3c0c64987e10cb158b57c577a",
+      "syntax_rows": 22
+    },
+    "chronon-formats/src/collectors/gecko/serialize.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 16,
+      "sha256": "7addfec90587bdc8ecc7e76d2590a5ab093cd6a520bf26fd6ee93d2d7d8e0d59",
+      "syntax_rows": 16
+    },
+    "chronon-formats/src/collectors/gecko/state.rs": {
+      "macro_rows": 11,
+      "review_state": "checked",
+      "rows": 60,
+      "sha256": "a10276b584fbffaa4cec84d45b2b7a09851e3697062c8ccd6415ca7603d5b357",
+      "syntax_rows": 49
+    },
+    "chronon-formats/src/collectors/gecko/strings.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 9,
+      "sha256": "5125bb43ea133528857b455944b9d7c72c00ead92a500f364ebaeda82ec96068",
+      "syntax_rows": 9
+    },
+    "chronon-formats/src/collectors/gecko/tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 2,
+      "sha256": "6c3fd9b6aa377b3217e532872529d2f21662ca372d9e9007afc451b8b2faa94b",
+      "syntax_rows": 2
+    },
+    "chronon-formats/src/collectors/gecko/thread.rs": {
+      "macro_rows": 96,
+      "review_state": "checked",
+      "rows": 148,
+      "sha256": "501de0f712efb5c6c23338d8845ab521de5430d898926ee0a046768c56ce386f",
+      "syntax_rows": 52
+    },
+    "chronon-formats/src/collectors/gecko/write.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 3,
+      "sha256": "b020b84b9504e4e584f50605118883266fbe01596827f3f279d410555aa4362c",
+      "syntax_rows": 3
+    },
+    "chronon-formats/src/collectors/json.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 5,
+      "sha256": "74833457b26bf580be16194b8bc6ebe7bc93a9ea2debc6ba0ee954c50af439ae",
+      "syntax_rows": 5
+    },
+    "chronon-formats/src/collectors/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 52,
+      "sha256": "480c97c7942b0c55fcccc20b3f52cc842427998050f6c637a6b36996b219cd83",
+      "syntax_rows": 52
+    },
+    "chronon-formats/src/collectors/multiplex.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 31,
+      "sha256": "5dee971414b2893213755d3d29b215c4491a8dda0500aaba77dc90fa29eed261",
+      "syntax_rows": 31
+    },
+    "chronon-formats/src/collectors/opcode_labels.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 29,
+      "sha256": "6c214c250f73e7f95cc755b4b89ec8f234fd4eae89af6af18048c73307bef0a7",
+      "syntax_rows": 29
+    },
+    "chronon-formats/src/collectors/output_fs.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 18,
+      "sha256": "f90ce024beb29ae48994142ae53db5dff3e43ffa7a6d8a7a1910f52e1150c453",
+      "syntax_rows": 18
+    },
+    "chronon-formats/src/collectors/prepared_replay.rs": {
+      "macro_rows": 12,
+      "review_state": "checked",
+      "rows": 155,
+      "sha256": "bc5d0816e7b3bd5b04ef991379c8e8171f74617a47fdf19e1c6a7f4fa9629915",
+      "syntax_rows": 143
+    },
+    "chronon-formats/src/collectors/pyroscope/collector.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 52,
+      "sha256": "ed0193a937fc8dda6387ecc1b42c04804f3893fb0551b2711f38cf451caf578c",
+      "syntax_rows": 52
+    },
+    "chronon-formats/src/collectors/pyroscope/config.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 117,
+      "sha256": "66843fec16f6db7848a09afd33daa551973e4600a8eae476355d550a472eef28",
+      "syntax_rows": 117
+    },
+    "chronon-formats/src/collectors/pyroscope/encode.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 56,
+      "sha256": "8533b0f0b212f09d6cb60179d195d4b186b98ad2cf339b73d5b5bd4a5d84c5a4",
+      "syntax_rows": 56
+    },
+    "chronon-formats/src/collectors/pyroscope/error.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 70,
+      "sha256": "8eab0409e0a94dad77257412ebf777e0a3926b1c517454eca8d846cdc14fc02d",
+      "syntax_rows": 70
+    },
+    "chronon-formats/src/collectors/pyroscope/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 8,
+      "sha256": "21af4c2da293f5d229e59bd52619cede1312b2c25632d612319febfd3fe94450",
+      "syntax_rows": 8
+    },
+    "chronon-formats/src/collectors/pyroscope/proto.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 64,
+      "sha256": "c89de97803c18a900e0dc54c2eeecc8d921d79373005f43c163e5b08927585aa",
+      "syntax_rows": 64
+    },
+    "chronon-formats/src/collectors/pyroscope/units.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 23,
+      "sha256": "feabdc7ded34825a3a8019bdffc39800dcb9c9478a67a2954422ef1a67673f35",
+      "syntax_rows": 23
+    },
+    "chronon-formats/src/collectors/pyroscope/upload.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 68,
+      "sha256": "62c20cbe69f5adb634eae88929555933734a1899ca9716c35b5d57af4afd4933",
+      "syntax_rows": 68
+    },
+    "chronon-formats/src/collectors/pyroscope/window.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 19,
+      "sha256": "18fcf4e996da5956b910b824f7871c9edcd76bfa0960dafb25fb4795ba35f774",
+      "syntax_rows": 19
+    },
+    "chronon-formats/src/collectors/speedscope.rs": {
+      "macro_rows": 2,
+      "review_state": "checked",
+      "rows": 64,
+      "sha256": "60659c4ef9775486b9f2e03e033c5363313f8925f05751cb71183bac0c3acc31",
+      "syntax_rows": 62
+    },
+    "chronon-formats/src/collectors/spool.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 71,
+      "sha256": "ec97e113bd62c96eec4ffd8ab9ca5c64f2fb189fb05217e513fa1f10932077f4",
+      "syntax_rows": 71
+    },
+    "chronon-formats/src/collectors/stack_count.rs": {
+      "macro_rows": 2,
+      "review_state": "checked",
+      "rows": 38,
+      "sha256": "3831f4c548813b2561acbee424798b11d373995afea445725667dc822be3cb46",
+      "syntax_rows": 36
+    },
+    "chronon-formats/src/collectors/stacks.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 71,
+      "sha256": "91b113656906a3c85ff3cb76123dc9a231da86f5c09eefb5539074bcc7f6d4c5",
+      "syntax_rows": 71
+    },
+    "chronon-formats/src/collectors/thread_key.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 11,
+      "sha256": "83f30639dcf1ca378e23143846ba66192a2c304e1a02e4a94342ebb75001d26c",
+      "syntax_rows": 11
+    },
+    "chronon-formats/src/lib.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 3,
+      "sha256": "7fe8b80823e3714d4c0a71da33c006f381d2595a5e343b0952c3d58b5d64f760",
+      "syntax_rows": 3
+    },
+    "chronon-formats/src/opcodes.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 6,
+      "sha256": "951168681de23eabb01fc125519d19b9d5930d99ee86bbdd92a0c0cd7cb7b27c",
+      "syntax_rows": 6
+    },
+    "chronon-formats/src/output/formatting.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 22,
+      "sha256": "21d65452eb3729107cc5db8a1faada7562aa1729f269ec8ec394075627c923df",
+      "syntax_rows": 22
+    },
+    "chronon-formats/src/output/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 10,
+      "sha256": "724d599597878099d94c43144e073ff040ab0bec3f718c8c8c78e18f59f1bf36",
+      "syntax_rows": 10
+    },
+    "chronon-native-engine/build.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 1,
+      "sha256": "76d3bf5484c3db123faedc89c11daf9989057eeb37b56346f4314628d1360e95",
+      "syntax_rows": 1
+    },
+    "chronon-native-engine/src/capture.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 59,
+      "sha256": "886b1509be5922933c3cf6355de0c76f86468cd3a4a5ace16a3ecf0e787bb65e",
+      "syntax_rows": 59
+    },
+    "chronon-native-engine/src/error.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 77,
+      "sha256": "c7f6b39105b238d0c681f8889e8f02810494ce53224a662197b1284fa23a68dc",
+      "syntax_rows": 77
+    },
+    "chronon-native-engine/src/lib.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 13,
+      "sha256": "a2025ceb1d17f785bff00f89787a1e41a9185852c9fdc26e2bf8ac8777369b0f",
+      "syntax_rows": 13
+    },
+    "chronon-native-engine/src/linux/core_modules.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 23,
+      "sha256": "d2e62c6508b47f5c7379afc1b915641d081e38b179a9e1b204915606d965e6f4",
+      "syntax_rows": 23
+    },
+    "chronon-native-engine/src/linux/elf_loader.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 76,
+      "sha256": "d4f1061e4197aa44d80cb5cfe88ec241fd8df931b8455124e54c256ea8f1c943",
+      "syntax_rows": 76
+    },
+    "chronon-native-engine/src/linux/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 6,
+      "sha256": "aea1da2842d5b9374d9e7e066003907154b6f98905a3575ac5745b2b9630f60c",
+      "syntax_rows": 6
+    },
+    "chronon-native-engine/src/linux/modules.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 58,
+      "sha256": "e5c3d1351f63f23216009351532279d013f27e0afc6edc2e54cf15ba23d7bcf0",
+      "syntax_rows": 58
+    },
+    "chronon-native-engine/src/linux/modules_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 39,
+      "sha256": "9b973debe86e99dffbd8c5141e2e9b5875ba209ae34c49fb8b4d35e0aa90c048",
+      "syntax_rows": 39
+    },
+    "chronon-native-engine/src/linux/r_debug.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 32,
+      "sha256": "e23683f85d64ecc34e5c3a5d9f175c857920d945fc452a67cf6d2847ddbbbed5",
+      "syntax_rows": 32
+    },
+    "chronon-native-engine/src/linux/test_fixtures.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 3,
+      "sha256": "d0760a3ba391705384b474a01f1734cd57b35a65784b68fcbde266322ff1f65f",
+      "syntax_rows": 3
+    },
+    "chronon-native-engine/src/linux/types.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 55,
+      "sha256": "30d087855a674919034ccd4973aa5d7e5f3020d451263813a6e0a520088bcb4e",
+      "syntax_rows": 55
+    },
+    "chronon-native-engine/src/macos/mach.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 16,
+      "sha256": "aee9965f69fea49d1fa3d59cae5bd1dd80e4d280057803a264fcd95b4be7d2d5",
+      "syntax_rows": 16
+    },
+    "chronon-native-engine/src/macos/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 5,
+      "sha256": "06016ac69a8afa49017d5539247e8d1c450cca9b637d51fdad51f75aa34b74dd",
+      "syntax_rows": 5
+    },
+    "chronon-native-engine/src/macos/modules.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 145,
+      "sha256": "4f820a114fff983ad4c3b8f7d57f80a83b8cee109332be6b9a68ee35c8582cf9",
+      "syntax_rows": 145
+    },
+    "chronon-native-engine/src/macos/remote_memory.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 78,
+      "sha256": "42a43918fb50417056cb5d354fd03e61235bfe31c4e2cbd5a44259bbb280de65",
+      "syntax_rows": 78
+    },
+    "chronon-native-engine/src/module_base.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 9,
+      "sha256": "2fb0ed43501d52e140c005fea32645a7ef12ceb85237298ae9a6ce3339315e67",
+      "syntax_rows": 9
+    },
+    "chronon-native-engine/src/module_traits.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 29,
+      "sha256": "7a0c3bbdd895f923ff344d9972886e7c26cb5a60b396b389a54be50477d8efd0",
+      "syntax_rows": 29
+    },
+    "chronon-native-engine/src/symbols.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 227,
+      "sha256": "6d55790928cc7c9566e53d9666edf9a86faaa6c9ccf9542f6558e67b2a5d1168",
+      "syntax_rows": 227
+    },
+    "chronon-native-engine/src/symbols/disk_symbols.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 6,
+      "sha256": "fc154b1af880401da75f9e06f2c3d7a38bc7bdf45a4dd3161433d3bcaec293b2",
+      "syntax_rows": 6
+    },
+    "chronon-native-engine/src/symbols/linux_backend.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 19,
+      "sha256": "e0a90808c06ccf205d2b9c84633dd3086c6022fdbeb4e06e8cf2d56c8ee3bc96",
+      "syntax_rows": 19
+    },
+    "chronon-native-engine/src/symbols/linux_gsym.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 32,
+      "sha256": "da315995fc9825999a02f49681943cfbef22a838c5a3c5505742447999ede7db",
+      "syntax_rows": 32
+    },
+    "chronon-native-engine/src/symbols/linux_gsym_cache.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 71,
+      "sha256": "58b922e8c8947bcc8f8f2216cd3705b309d1efa45fa5f81fa68ebb9b1218a61a",
+      "syntax_rows": 71
+    },
+    "chronon-native-engine/src/symbols/linux_gsym_client.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 17,
+      "sha256": "3c7c2674aea3b90fcb16867c5eded2777fcee860478d1efc67e9a79eb93190de",
+      "syntax_rows": 17
+    },
+    "chronon-native-engine/src/symbols/linux_memory.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 70,
+      "sha256": "217e2939c45305f69115f51cbbf3546c2c47c51347d5b2e7fae73567ebcfbc5e",
+      "syntax_rows": 70
+    },
+    "chronon-native-engine/src/symbols/macos_backend.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 48,
+      "sha256": "18361eab56eb07ea9a9d5a0e36bb9e908f29f85c19d41c7ef4302d2d8ac51897",
+      "syntax_rows": 48
+    },
+    "chronon-native-engine/src/symbols/model.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 32,
+      "sha256": "844c289338100f6d1ad79ab319831a78255e72660284b8fe8bbdd127f7edfa16",
+      "syntax_rows": 32
+    },
+    "chronon-native-engine/src/symbols_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 133,
+      "sha256": "24dbd2813355b580cf4751124d619d495e5f68f0b5c137b6a17e42e3b8861b4f",
+      "syntax_rows": 133
+    },
+    "chronon-native-engine/src/types.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 0,
+      "sha256": "cfd32f7f9e7a763ec042213fdcea02045d3e4bb460c46f2e21ff0915edb62258",
+      "syntax_rows": 0
+    },
+    "chronon-native-engine/src/unwinder_core.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 70,
+      "sha256": "b6de4572d81909c4cde0b5ea19aa445f72daa3994ecf25e560d9a42f22037636",
+      "syntax_rows": 70
+    },
+    "chronon-native-engine/src/utils.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 3,
+      "sha256": "d82a25bf01df37eac106267c730af1b41e40a32cadd9c8dbcec0b7a31359596d",
+      "syntax_rows": 3
+    },
+    "chronon-native-engine/tests/module_discovery.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 1,
+      "sha256": "3c93efd2c3cec704e86961b1cc29744d79aa3f427bcd1ef9e59fe108b846118c",
+      "syntax_rows": 1
+    },
+    "chronon-perf/src/lib.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 59,
+      "sha256": "a799e03c2ae3c71c272e9715ada95d60345fd997ea4d6e7d222229e9d49b0c92",
+      "syntax_rows": 59
+    },
+    "chronon-perf/src/linux.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 30,
+      "sha256": "77a28a34689d9f3df9e9724adf4a8bf3da47b0bf8560c8dda1d0c0c8294ad9d0",
+      "syntax_rows": 30
+    },
+    "chronon-perf/src/linux/replay.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 31,
+      "sha256": "2158e08e703944dab5f777b1e56bea497df31c13d0f375a0cfa52cb08e13adc2",
+      "syntax_rows": 31
+    },
+    "chronon-perf/src/linux/spool.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 23,
+      "sha256": "bb3b178985841d1b9710aaa0677e02a3f8e8ff7deca09dfa685b3000a904215c",
+      "syntax_rows": 23
+    },
+    "chronon-perf/src/linux/symbolizer.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 21,
+      "sha256": "63a8cd80126c3eafadead040e6a389a283edea08ba15591ac1122a57a04beb5f",
+      "syntax_rows": 21
+    },
+    "chronon-perf/src/linux/tail.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 20,
+      "sha256": "5c304a846f6a01024912bddeae4661ce016f34f637bbd247efa2c93c3789330f",
+      "syntax_rows": 20
+    },
+    "chronon-perf/src/linux_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 21,
+      "sha256": "5457e996f73db9c3f58349cda31deffe099746a24f9b0e000bc63e87cd49da04",
+      "syntax_rows": 21
+    },
+    "chronon-process/src/auxv.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 10,
+      "sha256": "264074ff402f91c6db5463459f94c6413dfe2feb22906f85d8d5074aff83e28f",
+      "syntax_rows": 10
+    },
+    "chronon-process/src/capture.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 29,
+      "sha256": "5650ad6a3da102f37d8a0ee04abdeb44a5c9719bb7f022b8fa008425330c2e60",
+      "syntax_rows": 29
+    },
+    "chronon-process/src/children.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 44,
+      "sha256": "b56cda758b47c266344cdb5db86fae359e79f2dd35c7c4b0f5c590fb43cbd8ef",
+      "syntax_rows": 44
+    },
+    "chronon-process/src/command.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 9,
+      "sha256": "e1f1f4f34d1ec5c8ed98b8c0003ae29923550b999262ea1bf3daed287481c876",
+      "syntax_rows": 9
+    },
+    "chronon-process/src/elf.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 63,
+      "sha256": "e083ab7d441f0bc062103abed3a98dbc373630331fb6bbe9fb66c83825006b4f",
+      "syntax_rows": 63
+    },
+    "chronon-process/src/error.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 134,
+      "sha256": "2eb17394b3570966775e74a83b1f2d37812bd7c717c103883c69c1fd29018c8c",
+      "syntax_rows": 134
+    },
+    "chronon-process/src/lib.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 15,
+      "sha256": "4f7e1fe584fe0041376a74d7f770ef36a4132a2f82020c91e0427f4fb63197c2",
+      "syntax_rows": 15
+    },
+    "chronon-process/src/proc_maps.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 52,
+      "sha256": "91b3bb4213492419fc10aebcef71afad3d98b4dcdaae09e81d7360b93b54a305",
+      "syntax_rows": 52
+    },
+    "chronon-process/src/process/attach.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 5,
+      "sha256": "cbfc1a8f967b23ee0466f2b9073ebb37dc21ff97dec0ed21fab92b671af7f0a4",
+      "syntax_rows": 5
+    },
+    "chronon-process/src/process/corefile.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 40,
+      "sha256": "c004f746a1f70b239eaa9c7281a69c8aaf5cf193194faa85f90c74fbd6b978ae",
+      "syntax_rows": 40
+    },
+    "chronon-process/src/process/corefile/command_line.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 44,
+      "sha256": "b4705495aa4c85358366c8c48fdeb846f8b1ee1da07d7d33d2c837dc967141a2",
+      "syntax_rows": 44
+    },
+    "chronon-process/src/process/corefile/libraries.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 31,
+      "sha256": "3b4694a8cfdc4302d031b521d9d3483827f83ae4c7978367de7b969d01b73f84",
+      "syntax_rows": 31
+    },
+    "chronon-process/src/process/corefile/memory.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 18,
+      "sha256": "b7d42a7fb3ee94ff5be42b4ff8ca8fd2ffd6376c537d30118761277402c03e68",
+      "syntax_rows": 18
+    },
+    "chronon-process/src/process/corefile/notes.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 6,
+      "sha256": "67fb7052be3d414008c6666fb9a22ed6ac7f12301982c281066aca6cb22dac79",
+      "syntax_rows": 6
+    },
+    "chronon-process/src/process/corefile/thread_state.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 54,
+      "sha256": "b4fb0459eec3bf59d140d2303a7e34e50373b4eb50993bcc7fab3df3481dbcce",
+      "syntax_rows": 54
+    },
+    "chronon-process/src/process/corefile_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 28,
+      "sha256": "22205f67fa34dd45c0673e53911c82f8227c0ce85dd725c144be281e09c84dcf",
+      "syntax_rows": 28
+    },
+    "chronon-process/src/process/linux.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 92,
+      "sha256": "1adec72824729b9637db9bbfc946f6c70508f02e669defa01439cad25e9cd7c6",
+      "syntax_rows": 92
+    },
+    "chronon-process/src/process/macos.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 54,
+      "sha256": "78df6f4c140c506e001376e3e83b69bd91090832bbf4232d6188fa3190c6a5c0",
+      "syntax_rows": 54
+    },
+    "chronon-process/src/process/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 50,
+      "sha256": "f9a1d1b75a021c791376ae0674d0a9b136fa96cc947bd20131df5d5573f13717",
+      "syntax_rows": 50
+    },
+    "chronon-process/src/python.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 11,
+      "sha256": "5c4be5a55453be76163d624d5ed149be17d7c44464a76e1800f5dc949668df96",
+      "syntax_rows": 11
+    },
+    "chronon-process/src/state/linux.rs": {
+      "macro_rows": 1,
+      "review_state": "checked",
+      "rows": 36,
+      "sha256": "91919c59ef890b66ee20b007cb069a6c6a6a9164767cd80602527faa0840dde7",
+      "syntax_rows": 35
+    },
+    "chronon-process/src/state/macos.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 23,
+      "sha256": "7c6b224b5e3b61daba6ad8066ceb13232b923da6e038729ba9b2f4bfc49c4b66",
+      "syntax_rows": 23
+    },
+    "chronon-process/src/state/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 43,
+      "sha256": "7d092e589f3e5aa1feeee8fe73a24da66f1ec9ae1945dc96446815dc662251a7",
+      "syntax_rows": 43
+    },
+    "chronon-process/src/syscall/arguments.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 63,
+      "sha256": "caf2014548d92f122cee4037723f4d7739f8fbc5c8c684dbac354877b5bc0fd5",
+      "syntax_rows": 63
+    },
+    "chronon-process/src/syscall/error.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 45,
+      "sha256": "5a8633c879628262c9ab059b73fd5ef4d4fac6a2daab5e92a6b1ff53eaee65e9",
+      "syntax_rows": 45
+    },
+    "chronon-process/src/syscall/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 35,
+      "sha256": "61246b79017b6341c730ab96fa6443d5589cd3d4c303c42008e45a2aa5adaa75",
+      "syntax_rows": 35
+    },
+    "chronon-process/src/syscall/resolver.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 41,
+      "sha256": "82b652228850338f7e38071295d3f43b04ea7ff1d58df5f89aabdfc88f30a927",
+      "syntax_rows": 41
+    },
+    "chronon-process/src/syscall/snapshot.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 82,
+      "sha256": "2d506567611a76fe6e1dcf9b675d80c56ea3eac599ec4613c57cb801f90451e3",
+      "syntax_rows": 82
+    },
+    "chronon-process/src/types/address.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 60,
+      "sha256": "301d5be86c6d115b77cbe825560b3006bda0484141b810e4c6b42b8c69caa926",
+      "syntax_rows": 60
+    },
+    "chronon-process/src/types/frame.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 36,
+      "sha256": "ccb7dbd65a2e8de93d72f60550332ae01df07360149af2a8ae1fc505959ea6fc",
+      "syntax_rows": 36
+    },
+    "chronon-process/src/types/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 7,
+      "sha256": "4f396d37c96884573f4621256faecb0f0bf076f4301ef1b59dcd7455fa2148f4",
+      "syntax_rows": 7
+    },
+    "chronon-process/src/types/native.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 208,
+      "sha256": "64eeebb894ab090b17b3308c0d568a8f7333bc72f01809d44c9b605253f44e27",
+      "syntax_rows": 208
+    },
+    "chronon-process/src/types/registers.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 39,
+      "sha256": "0b27124c851b65ac59d4fc93d5b2f039de2ab6747486f5346a6726ef9d69817e",
+      "syntax_rows": 39
+    },
+    "chronon-process/src/types/sample.rs": {
+      "macro_rows": 7,
+      "review_state": "checked",
+      "rows": 23,
+      "sha256": "f41ec3c9c22607845b6a50c3bce390eab79826818691c172085cbc9475771ec7",
+      "syntax_rows": 16
+    },
+    "chronon-process/src/types/stack.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 82,
+      "sha256": "6614a045bd9a0444255238a85b4a9ea9242f7eb13a65a86e4b32207a71799035",
+      "syntax_rows": 82
+    },
+    "chronon-process/src/types/stack_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 14,
+      "sha256": "39612290157f6b6baa16cd607ac35761a992c43b8535ec7cbbe5b0bc26593933",
+      "syntax_rows": 14
+    },
+    "chronon-process/src/types/unwind_diagnostics.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 19,
+      "sha256": "feb6acb7a90f1c16af6d0d8821e2dc569204e696342445e5485337330e759484",
+      "syntax_rows": 19
+    },
+    "chronon-py/src/capture.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 21,
+      "sha256": "5f389ba7e86b89919d0f7b07bd45b96a6d3afabbbecfaedd2c9bf1999984275d",
+      "syntax_rows": 21
+    },
+    "chronon-py/src/convert.rs": {
+      "macro_rows": 8,
+      "review_state": "checked",
+      "rows": 34,
+      "sha256": "359178439384975bddb58f8ee3c81ee5c757806b32a7fdc29c13f535e56cb1b2",
+      "syntax_rows": 26
+    },
+    "chronon-py/src/error.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 53,
+      "sha256": "24516518705d7ea74ecf81528c955f097a8c3dcd6b6b12bf76ff7a9910ecf937",
+      "syntax_rows": 53
+    },
+    "chronon-py/src/job.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 67,
+      "sha256": "b0db5d2fbd3ba1df5d6921f970fe2692abb191a24fed78fef14d4b32dde92d72",
+      "syntax_rows": 67
+    },
+    "chronon-py/src/lib.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 11,
+      "sha256": "7626945dcff780d88b57f754157e8ef27b87cc99ee285a07445051f6a2837567",
+      "syntax_rows": 11
+    },
+    "chronon-py/src/live.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 17,
+      "sha256": "3b19f2eaa9d70cdb0829c7404af41fbd8cdf2077c67f18004d75d756fc66756b",
+      "syntax_rows": 17
+    },
+    "chronon-py/src/loops.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 26,
+      "sha256": "e66ffd6c53ca829f84b5d50828e80d8dd1003cd95ce09c6663b410031d712a0e",
+      "syntax_rows": 26
+    },
+    "chronon-py/src/reader/common.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 8,
+      "sha256": "1caf2761489868c64a77957b7a8838b94fce94b271d5528662bdf1d24128e8cb",
+      "syntax_rows": 8
+    },
+    "chronon-py/src/reader/heatmap.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 41,
+      "sha256": "bd1ae2f32eac5f4d0e4f6005fb90de839ed34ad3d5e3a52fa3bbdc3ad2a8c3f6",
+      "syntax_rows": 41
+    },
+    "chronon-py/src/reader/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 25,
+      "sha256": "ca597affa36fa6854382e03d4c8b8e624762a061ce44801889f155b4e259ad7c",
+      "syntax_rows": 25
+    },
+    "chronon-py/src/reader/types.rs": {
+      "macro_rows": 14,
+      "review_state": "checked",
+      "rows": 102,
+      "sha256": "ac1247fb9bbaa23328c24d5505c1bdb0515abddd4463ff166705b5fde0e23ae1",
+      "syntax_rows": 88
+    },
+    "chronon-py/src/stream.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 21,
+      "sha256": "9dd11e9b3e7ea067a9c65d9eece03fb2aa4fb6d208526de1eff082ed1c799a1f",
+      "syntax_rows": 21
+    },
+    "chronon-py/src/thread_flags.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 3,
+      "sha256": "4b66c88278be2fc89444618217d0f4f67743053a7ea42ba181bf9e9c9f3c9247",
+      "syntax_rows": 3
+    },
+    "chronon-py/src/worker.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 14,
+      "sha256": "e4196f1d903f34a26aa06c82a897b80b320caab818d7e632cacf9ad8468d3948",
+      "syntax_rows": 14
+    },
+    "chronon-python-engine/src/buffer.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 19,
+      "sha256": "b3523175ecb1ee4a8c529b1d75fbb1db1d3700f2fb62e301a5627679bafc231e",
+      "syntax_rows": 19
+    },
+    "chronon-python-engine/src/constants.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 11,
+      "sha256": "ad605497862e0c5e3bab18dee44ed4e98018331cc8b7704ffd135dda1f046f5f",
+      "syntax_rows": 11
+    },
+    "chronon-python-engine/src/error.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 80,
+      "sha256": "84600728e7dd0744cf9bc8306538dc955289590c64043375f6b53156f3ab7324",
+      "syntax_rows": 80
+    },
+    "chronon-python-engine/src/intern.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 68,
+      "sha256": "a7f0e25cf355bb08507b50802272095b461624498aa2b78a577c2227c7f7ba48",
+      "syntax_rows": 68
+    },
+    "chronon-python-engine/src/lib.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 12,
+      "sha256": "58bbe9f984f60737ffacb1638423924ca53b1b928c58bac5180c10351060d4ea",
+      "syntax_rows": 12
+    },
+    "chronon-python-engine/src/objects/code.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 51,
+      "sha256": "0344e85d230ce098508886c64997a1a3e824d53a1352e73371eb0342b5c47afe",
+      "syntax_rows": 51
+    },
+    "chronon-python-engine/src/objects/graph/formatter.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 30,
+      "sha256": "f5a26c644038d3f1ea81bf6d905d55842309bf7ccfd7b965c7b9aa21f99324b3",
+      "syntax_rows": 30
+    },
+    "chronon-python-engine/src/objects/graph/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 5,
+      "sha256": "77abafbe2286a7ee31a167789452bca6de1cbf7063e02670ad50bc7090419b64",
+      "syntax_rows": 5
+    },
+    "chronon-python-engine/src/objects/graph/model.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 38,
+      "sha256": "ae90700221c04bdd083a7af153acf6d4e84e6e580c277fef4df6bccde0b6422e",
+      "syntax_rows": 38
+    },
+    "chronon-python-engine/src/objects/graph/planner.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 41,
+      "sha256": "028262ffa1cfde520ae831324ae923a6a69a62fb55c2c1ba88db09842412bae2",
+      "syntax_rows": 41
+    },
+    "chronon-python-engine/src/objects/graph/quota.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 15,
+      "sha256": "a26457575b863f011278b1604932eaaa8b45d352c48890801225059c8a9e175b",
+      "syntax_rows": 15
+    },
+    "chronon-python-engine/src/objects/graph/traits.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 8,
+      "sha256": "fb50aa22b41c08797441ad03403ce0bffbe37fc413ca5af736daacc77e13374d",
+      "syntax_rows": 8
+    },
+    "chronon-python-engine/src/objects/interpreter.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 55,
+      "sha256": "f1dc71efbc6548b2e97bda8522000f96c842785049687e572ae70e15e073495d",
+      "syntax_rows": 55
+    },
+    "chronon-python-engine/src/objects/locals/layout.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 241,
+      "sha256": "136336b100ae05b08b95dd3d2a913a20e41922dbcdc5e51a500446b7745b2efe",
+      "syntax_rows": 241
+    },
+    "chronon-python-engine/src/objects/locals/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 26,
+      "sha256": "e93595829c5495b8bd80596c95c87a783697bc2171f75e7ee47ca30d75936885",
+      "syntax_rows": 26
+    },
+    "chronon-python-engine/src/objects/locals/renderer/dict.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 31,
+      "sha256": "7ce4342317f31048d7a5a6d1b18596614129803414df7170c36c2a33d2dc4274",
+      "syntax_rows": 31
+    },
+    "chronon-python-engine/src/objects/locals/renderer/float.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 9,
+      "sha256": "dcf99a74eed00817398b9024cd47f4de57cd99d7c78c21b4b4d02f03a345eba8",
+      "syntax_rows": 9
+    },
+    "chronon-python-engine/src/objects/locals/renderer/list.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 11,
+      "sha256": "1a28421a0ed16e4e7efe483855ce4ae4ba32eac8bcb89a22ff0d1af5a3a70960",
+      "syntax_rows": 11
+    },
+    "chronon-python-engine/src/objects/locals/renderer/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 68,
+      "sha256": "c6b0da86f3509ad48f0d9b363d7aee3a8e6117e7ba3fb75c737c7bdfcd376713",
+      "syntax_rows": 68
+    },
+    "chronon-python-engine/src/objects/locals/renderer/object.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 75,
+      "sha256": "d32daa6782e431b2fab79ef86d569e943da47c29241b39ce140a07a7da98ee9e",
+      "syntax_rows": 75
+    },
+    "chronon-python-engine/src/objects/locals/renderer/object_slots.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 26,
+      "sha256": "1405aab93e5a9c8d5d4b046642e4cdae5ad5204cde08995627bc171d651e2bcc",
+      "syntax_rows": 26
+    },
+    "chronon-python-engine/src/objects/locals/renderer/printers.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 32,
+      "sha256": "3a13807fd841724e1cc76de70d281a4cec06bf41ff2dbc2963a0b62d36ac655e",
+      "syntax_rows": 32
+    },
+    "chronon-python-engine/src/objects/locals/renderer/set.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 16,
+      "sha256": "280dfbd7eaaaa969cc96865e5dde10db009e7c96566fe9b6eceb539b85c09eba",
+      "syntax_rows": 16
+    },
+    "chronon-python-engine/src/objects/locals/renderer/tuple.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 10,
+      "sha256": "5b405c3140fcc0e5b9306662529d673dd06fb22bb47df8edaa1e5f890b9955b1",
+      "syntax_rows": 10
+    },
+    "chronon-python-engine/src/objects/locals/renderer/type_object.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 28,
+      "sha256": "59fd0e00e5a3d93e26229cb7a778f3af00dd9ece8ab7d1968576737c7fb4e7fe",
+      "syntax_rows": 28
+    },
+    "chronon-python-engine/src/objects/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 8,
+      "sha256": "928acced91351aa2f6c807985daa03c76ea126f334397a76419c8404a8ce2a13",
+      "syntax_rows": 8
+    },
+    "chronon-python-engine/src/objects/preview.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 60,
+      "sha256": "2f7106530612d4be5870c63251584a21c2bb2d3e5bc4cad2044eb29b7ba2adf9",
+      "syntax_rows": 60
+    },
+    "chronon-python-engine/src/objects/reading.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 29,
+      "sha256": "028e2174217074f910238df7e9f0dc718c4a8511a2ee65e0a9d3e464293b988c",
+      "syntax_rows": 29
+    },
+    "chronon-python-engine/src/objects/remote.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 8,
+      "sha256": "7b0d48514b6eeada701d22a3e279e5a255c4818a11979a454f16e3be6189817c",
+      "syntax_rows": 8
+    },
+    "chronon-python-engine/src/objects/remote/bytes.rs": {
+      "macro_rows": 2,
+      "review_state": "checked",
+      "rows": 9,
+      "sha256": "9f1f1206ac127663212b4bd0caacf6b9e6415c578da0b77224c267b285ea8547",
+      "syntax_rows": 7
+    },
+    "chronon-python-engine/src/objects/remote/code.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 21,
+      "sha256": "d10d7974a44b4a8cf9d55d857bc112906d510e44b95e1319531c741a892b57b4",
+      "syntax_rows": 21
+    },
+    "chronon-python-engine/src/objects/remote/frame.rs": {
+      "macro_rows": 3,
+      "review_state": "checked",
+      "rows": 46,
+      "sha256": "c5aae4aa94f97e76335780c414c369c53e4bbc706f572846404e56e52749cf72",
+      "syntax_rows": 43
+    },
+    "chronon-python-engine/src/objects/remote/thread.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 32,
+      "sha256": "e07c655d892c35dc6b2b89d0a2f6dfcb4d1e7966c6cc826b83ce17a8ace2071b",
+      "syntax_rows": 32
+    },
+    "chronon-python-engine/src/objects/remote_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 20,
+      "sha256": "1f9693d0eb26bf60b73fe082baf50e34813effb6dd6c7c7d564325f8aae5582a",
+      "syntax_rows": 20
+    },
+    "chronon-python-engine/src/objects/unicode.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 36,
+      "sha256": "f865845c572a13230a39ee783299a0dd75434f477e4d7a720d225f558659294e",
+      "syntax_rows": 36
+    },
+    "chronon-python-engine/src/offsets/canonical.rs": {
+      "macro_rows": 44,
+      "review_state": "checked",
+      "rows": 159,
+      "sha256": "672ae7768fd378a69b9a45759dc82443deca76f57a69d2d5fad9ff5f60326892",
+      "syntax_rows": 115
+    },
+    "chronon-python-engine/src/offsets/common.rs": {
+      "macro_rows": 92,
+      "review_state": "checked",
+      "rows": 164,
+      "sha256": "8f24b30539de69b740325e87c74c3a99c20baace0052f45a6da952461d1c8108",
+      "syntax_rows": 72
+    },
+    "chronon-python-engine/src/offsets/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 51,
+      "sha256": "6cbc494b0207e1857cba14d838b5ccdf4459a55d46ce932708d21e24d351b8a4",
+      "syntax_rows": 51
+    },
+    "chronon-python-engine/src/offsets/tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 43,
+      "sha256": "d574d78b0cf062cfc2bedb26d9f39fb80a2c652e7f689959c4462b289bab5b88",
+      "syntax_rows": 43
+    },
+    "chronon-python-engine/src/offsets/v312.rs": {
+      "macro_rows": 65,
+      "review_state": "checked",
+      "rows": 129,
+      "sha256": "b536da765a17ba8acf945b6787966065ade77569bb990a6ba07540552b5dba9b",
+      "syntax_rows": 64
+    },
+    "chronon-python-engine/src/offsets/v313.rs": {
+      "macro_rows": 60,
+      "review_state": "checked",
+      "rows": 86,
+      "sha256": "9567a373b9c5d8477cb4e741d36346af596ab38fcefd979b789080be5ca5b493",
+      "syntax_rows": 26
+    },
+    "chronon-python-engine/src/offsets/v314.rs": {
+      "macro_rows": 66,
+      "review_state": "checked",
+      "rows": 96,
+      "sha256": "b4d5bed094a824b9506a67c85ffa4912b1b3989c517ba80a15ad6bf57ee624dd",
+      "syntax_rows": 30
+    },
+    "chronon-python-engine/src/offsets/v315.rs": {
+      "macro_rows": 101,
+      "review_state": "checked",
+      "rows": 136,
+      "sha256": "5e6266eb709793f107217d2f1442d49eaaeaf035a7ecdaa0d8fd751247813b6f",
+      "syntax_rows": 35
+    },
+    "chronon-python-engine/src/runtime/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 3,
+      "sha256": "6f6209faa0eb565fa994839f02fb72ffc3a51b8764597a075b86072def27b32d",
+      "syntax_rows": 3
+    },
+    "chronon-python-engine/src/runtime/search.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 34,
+      "sha256": "0565823f4044b1e3191d93f1911e6f603a403d1f0155c95e94000976f2df86e2",
+      "syntax_rows": 34
+    },
+    "chronon-python-engine/src/runtime/version.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 20,
+      "sha256": "940ad8992c1ba347fd8174af02ba717159cbd52c28100336c7ae76b4bedb01ee",
+      "syntax_rows": 20
+    },
+    "chronon-python-engine/src/runtime/version_probe.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 44,
+      "sha256": "8bf086424fe18cf9019cdb7775e7e316eac2b6c1f0b4f25c474bf539399654b1",
+      "syntax_rows": 44
+    },
+    "chronon-python-engine/src/startup/linux.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 11,
+      "sha256": "29dca19ba97f2c48d0a7a4cbf5a5274588b6661adaa511d601783e1f6d2d1722",
+      "syntax_rows": 11
+    },
+    "chronon-python-engine/src/startup/macos.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 12,
+      "sha256": "a766d2bda40be8a547634e340d946849b26db93246821261f136ac04d18bda31",
+      "syntax_rows": 12
+    },
+    "chronon-python-engine/src/startup/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 46,
+      "sha256": "6ebc65f894cfa177327cde1687f3606627cda626262f85315d6c6be322859846",
+      "syntax_rows": 46
+    },
+    "chronon-python-engine/src/types/address.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 39,
+      "sha256": "6f74481200ad4268c35546a33237a52673a124b757bcae1487cc08e12c7edfc1",
+      "syntax_rows": 39
+    },
+    "chronon-python-engine/src/types/frame.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 12,
+      "sha256": "2bb50cf3c5636a786a51627edf6d2b92c2b4014fbe4fd6ee6ba8903f6f302dec",
+      "syntax_rows": 12
+    },
+    "chronon-python-engine/src/types/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 3,
+      "sha256": "7c1bd2406835df0d8fae72e7588f71eaeaf44d0491bff44cfcaf234ce162a8f5",
+      "syntax_rows": 3
+    },
+    "chronon-python-engine/src/types/tlbc.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 12,
+      "sha256": "af3abacd952a52163767996ce45a0e08c8545184ea78740f09f041536b05f768",
+      "syntax_rows": 12
+    },
+    "chronon-suspend/src/error.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 30,
+      "sha256": "eb67c5b9c5ed4216f16d5e250bf74c218b9ebec856bddefae1633a71de6d0464",
+      "syntax_rows": 30
+    },
+    "chronon-suspend/src/lib.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 3,
+      "sha256": "126a63414bc3d2d0ee913f48c32395b979507e009f90ef2659ba9cb85af756e0",
+      "syntax_rows": 3
+    },
+    "chronon-suspend/src/process_exit.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 11,
+      "sha256": "213a64edeea2e4cd5c42b78db6fce8396972704c80521657472259ce3bb9af21",
+      "syntax_rows": 11
+    },
+    "chronon-suspend/src/suspension/linux.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 91,
+      "sha256": "15b1eadb4c38647860b1a8df777dd9a36bf1b31a0962ad6407b112a68d29ef2e",
+      "syntax_rows": 91
+    },
+    "chronon-suspend/src/suspension/linux/detach.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 15,
+      "sha256": "8d8a3a191cf10b84b6f0e722db051e22f6ce5946f853df01a01c724e0c8b4a2a",
+      "syntax_rows": 15
+    },
+    "chronon-suspend/src/suspension/linux/ptrace_wait.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 13,
+      "sha256": "677d7ed67b1ac83b366360faabcd8f02b040f138970620ee35c7da67d9a38809",
+      "syntax_rows": 13
+    },
+    "chronon-suspend/src/suspension/linux/reap.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 6,
+      "sha256": "88c5e31b68c45c9df0f9e1f42cc5663421629e0da43c557517b7eb3697d82c00",
+      "syntax_rows": 6
+    },
+    "chronon-suspend/src/suspension/linux_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 33,
+      "sha256": "7529c1d1852205cf364d0855dd430de94e4f1106edbbd4cdb9ec6552270c6da4",
+      "syntax_rows": 33
+    },
+    "chronon-suspend/src/suspension/macos.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 38,
+      "sha256": "ede01b634c048c55b60aeb72e66057659f758eb28eef3eed5f5f720e0212124c",
+      "syntax_rows": 38
+    },
+    "chronon-suspend/src/suspension/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 43,
+      "sha256": "84b9b9ca488df21aac09db97c187457662d883982b7a55456460b2972c230f03",
+      "syntax_rows": 43
+    },
+    "chronon-test-support/src/lib.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 19,
+      "sha256": "4e52fa7f476bfbb28d424f50a76c3139f086f83fedbd25976e1651df808d9d3d",
+      "syntax_rows": 19
+    },
+    "chronon-unwind/src/cache/frame_store.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 119,
+      "sha256": "5a539669ab208c537c2480cc0855142b9f71df5e7349a9566d9c9cf1adbbbca8",
+      "syntax_rows": 119
+    },
+    "chronon-unwind/src/cache/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 3,
+      "sha256": "077c2d73051fbdc1b8fceb9c10cf9134601629c99569414b78393210f55a5394",
+      "syntax_rows": 3
+    },
+    "chronon-unwind/src/cache/python.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 29,
+      "sha256": "1a474c5a781d121dd2525b0f4ae6d0e2dace507c4e05bcbcbe032cb51dc4ba29",
+      "syntax_rows": 29
+    },
+    "chronon-unwind/src/cache/tlbc.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 31,
+      "sha256": "73de5021254990988a9edd1ea1500dfb7dc718bc7b87db3c9fa1db45f0220224",
+      "syntax_rows": 31
+    },
+    "chronon-unwind/src/error.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 79,
+      "sha256": "e2371360209060bc132f6966ecbc82b04fb9e1da892d4cb725e9f2e68876e915",
+      "syntax_rows": 79
+    },
+    "chronon-unwind/src/lib.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 35,
+      "sha256": "4e58c7400ec0748d7320f4e646b19d73b82fcb381b4604e52dcc6bd94f3b665d",
+      "syntax_rows": 35
+    },
+    "chronon-unwind/src/native/hybrid.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 45,
+      "sha256": "b9fc43ee75d95b881bce776cd20b40ab6e747b6a218b0fe4188375cfc5ee4b8d",
+      "syntax_rows": 45
+    },
+    "chronon-unwind/src/native/hybrid_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 34,
+      "sha256": "8a8b5a165a7f8b6878878757d5684a72b17bb287bc6d5b476ec9150a6e362055",
+      "syntax_rows": 34
+    },
+    "chronon-unwind/src/native/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 13,
+      "sha256": "d285e5f5507ca1fa5f7b670d38ca8ed49bc30367f20fc491d06d7a9ffc133170",
+      "syntax_rows": 13
+    },
+    "chronon-unwind/src/native/native_only.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 57,
+      "sha256": "34b0308391e0a3841900ac539d9a2aabcce162a66a35257103902c897feaf114",
+      "syntax_rows": 57
+    },
+    "chronon-unwind/src/native/native_only/linux_core.rs": {
+      "macro_rows": 1,
+      "review_state": "checked",
+      "rows": 5,
+      "sha256": "db1ac7a7b5a8d14ad50f824d0a46ed01c2e6e343424ed54b696b6d2749c62f5c",
+      "syntax_rows": 4
+    },
+    "chronon-unwind/src/native/native_only/linux_live.rs": {
+      "macro_rows": 4,
+      "review_state": "checked",
+      "rows": 15,
+      "sha256": "affb722cc76898dd258beac160f996657a4123d4e5f3e685546af98b2f08e00f",
+      "syntax_rows": 11
+    },
+    "chronon-unwind/src/native/native_only/macos.rs": {
+      "macro_rows": 4,
+      "review_state": "checked",
+      "rows": 12,
+      "sha256": "c79908f81ea3ed13d574018e513628c94380030457f639e1f558cf2417f1e531",
+      "syntax_rows": 8
+    },
+    "chronon-unwind/src/native/processor.rs": {
+      "macro_rows": 3,
+      "review_state": "checked",
+      "rows": 87,
+      "sha256": "9952114f499c46a73a1ffadcd5ad2b2630ca0d2a900284cdb6afbc3939842795",
+      "syntax_rows": 84
+    },
+    "chronon-unwind/src/native/unwinder.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 46,
+      "sha256": "0fa621a4668a3186b319ce093f4a51661a88117e87287033ea808e49fe843168",
+      "syntax_rows": 46
+    },
+    "chronon-unwind/src/python/locals.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 2,
+      "sha256": "ed7e4f6fef1e78b25a1162ad4716aa85767fb438bee8598ea3df3e3b59e4bac7",
+      "syntax_rows": 2
+    },
+    "chronon-unwind/src/python/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 8,
+      "sha256": "6b7450f45fa993aea0f7eecfb179f5c59d3863f04726764563773cd7d4bf4a50",
+      "syntax_rows": 8
+    },
+    "chronon-unwind/src/python/objects/code.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 24,
+      "sha256": "2ba1f28bca418ff340b1b974aaa90aaab20389f5f7b93ad08b89be5882960199",
+      "syntax_rows": 24
+    },
+    "chronon-unwind/src/python/stack/bookmark.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 26,
+      "sha256": "4dc84c25fed543c84fecc1b383df32b45aefc6f3e3669ab09f04595d7b660580",
+      "syntax_rows": 26
+    },
+    "chronon-unwind/src/python/stack/frames.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 37,
+      "sha256": "6a9e55d84ffe57b9329f7fcf2e13d6f212984f576bd2a5d1c5aa6d1b816abeaf",
+      "syntax_rows": 37
+    },
+    "chronon-unwind/src/python/stack/frames/chain.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 36,
+      "sha256": "762fe75adfedb66f2f817a0ebbdc0ab00e992a557ab9dafda8e671b6d9387627",
+      "syntax_rows": 36
+    },
+    "chronon-unwind/src/python/stack/frames/chunks.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 5,
+      "sha256": "2369723b407c639533a6a9007d452cb45b434d2ac3d2a99cad007d7ed10847e0",
+      "syntax_rows": 5
+    },
+    "chronon-unwind/src/python/stack/frames/import_tracker.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 13,
+      "sha256": "99112bf90ba1fac13dd812dfc837e1b3a4d230749fd2f30df63a6d846f0a98f1",
+      "syntax_rows": 13
+    },
+    "chronon-unwind/src/python/stack/frames/parsing.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 16,
+      "sha256": "7460a9b96cefbeac022793b3b2244732fa1629f79cf8999c362fff4f554dd34d",
+      "syntax_rows": 16
+    },
+    "chronon-unwind/src/python/stack/frames/reuse.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 18,
+      "sha256": "7201c9e4dbf3df17a2de39140b696c1db67ba88ae18f7b3513e45f50f94e35c6",
+      "syntax_rows": 18
+    },
+    "chronon-unwind/src/python/stack/frames_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 24,
+      "sha256": "0932f0a40b0962dbc633ed8ae2ff40b679f56a9a492b46834c9a53e2bad4dc2f",
+      "syntax_rows": 24
+    },
+    "chronon-unwind/src/python/stack/prefetch.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 28,
+      "sha256": "e8374c2405f586aa8d6170d200b995bbf33048df9550268ba5aa207739b5988d",
+      "syntax_rows": 28
+    },
+    "chronon-unwind/src/python/stack/threads.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 36,
+      "sha256": "1c4e940a477dd963110d585a22693ec5a9a07a5e3b0aeac164edb11ba09bd501",
+      "syntax_rows": 36
+    },
+    "chronon-unwind/src/stats.rs": {
+      "macro_rows": 30,
+      "review_state": "checked",
+      "rows": 54,
+      "sha256": "f59023196f108aa44e48ff7b1dd526e3b302d9d541d13a4bc56e7f8324d8c27c",
+      "syntax_rows": 24
+    },
+    "chronon-unwind/src/types/frame/list.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 0,
+      "sha256": "b36fcedd4e88cb5e4c0f0ae5044c0ea5d205b7b1d7066444e534665b4c3d010c",
+      "syntax_rows": 0
+    },
+    "chronon-unwind/src/types/frame/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 1,
+      "sha256": "4a8817ca2f0a68801a5ab0fc88707d4b03f55d0ea90a2049314be889b409011a",
+      "syntax_rows": 1
+    },
+    "chronon-unwind/src/types/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 1,
+      "sha256": "c3d8b0033638a54c55ba892682bac55c1ea7a34a01991290032330548341aa50",
+      "syntax_rows": 1
+    },
+    "chronon-unwind/src/unwinder/config.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 70,
+      "sha256": "f2f729be626b137e2b9db49f78ceba4b4faf4fcff6e05c1b41463ca1eee779fd",
+      "syntax_rows": 70
+    },
+    "chronon-unwind/src/unwinder/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 7,
+      "sha256": "709ee3817fb7ae3c093d0cecf55784f614342d9f2a3299e41b8424727f6a3888",
+      "syntax_rows": 7
+    },
+    "chronon-unwind/src/unwinder/process_impl.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 66,
+      "sha256": "20e91be1ca75b5e52f8364b05b586e9884170ae1a1fd9e5f32eed2f36b82a60d",
+      "syntax_rows": 66
+    },
+    "chronon-unwind/src/unwinder/process_impl/sampling_backend.rs": {
+      "macro_rows": 2,
+      "review_state": "checked",
+      "rows": 12,
+      "sha256": "e4e50409b1ca249f6a4ce1749cd7dfd2cc584c62b990422fb3c30f5b369da4fb",
+      "syntax_rows": 10
+    },
+    "chronon-unwind/src/unwinder/process_impl/sampling_backend/capture.rs": {
+      "macro_rows": 4,
+      "review_state": "checked",
+      "rows": 14,
+      "sha256": "fa0cb106b27f0fae94e74d9075104e1fb83ccc57dbb2020e5dfdc7705cd51d4b",
+      "syntax_rows": 10
+    },
+    "chronon-unwind/src/unwinder/process_impl/sampling_backend/native.rs": {
+      "macro_rows": 5,
+      "review_state": "checked",
+      "rows": 14,
+      "sha256": "da77e37b4ac081ed1bf7e571d79f7350ad9f384d34edabb0723ca58122247c4f",
+      "syntax_rows": 9
+    },
+    "chronon-unwind/src/unwinder/process_impl/sampling_backend/native_only.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 5,
+      "sha256": "6bf6a8739bb3577dc5cefd43c750bf2d53326386407b74edff5e1796507493c3",
+      "syntax_rows": 5
+    },
+    "chronon-unwind/src/unwinder/process_impl_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 8,
+      "sha256": "67f0425b0075d8871d5ea2244cf4ae6a949055844be7716b0de8daa4fae0dcfb",
+      "syntax_rows": 8
+    },
+    "chronon-unwind/src/unwinder/remote.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 120,
+      "sha256": "25e6d7b9cc33655477459f0d12822d4c36d4b34b798c43cb9d902221dbcaa86c",
+      "syntax_rows": 120
+    },
+    "src/api/error.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 18,
+      "sha256": "fc31f59c760eb67e3b11d32d76311ef717144280a4c2d12ae0b821f91164be22",
+      "syntax_rows": 18
+    },
+    "src/api/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 35,
+      "sha256": "cbe55615b0db66052319d863de0425f1c2dab5d9a29db07957a484e07b1f33c3",
+      "syntax_rows": 35
+    },
+    "src/api/timing.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 15,
+      "sha256": "2161ef76e544575cb7d4d7feec7279d092e098c70dc3e4eb2c77ce190f728fba",
+      "syntax_rows": 15
+    },
+    "src/cli/args.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 112,
+      "sha256": "62cae2636524c18b2b2c4f623bcd822045a5ea2576da7c04843209b757f2a3c0",
+      "syntax_rows": 112
+    },
+    "src/cli/child_command.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 15,
+      "sha256": "72a02456404cd1a452d2bfadbf804e4531c6e2234ff1cce32b62f5b55e19c6b4",
+      "syntax_rows": 15
+    },
+    "src/cli/commands/dump.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 19,
+      "sha256": "ac7f2db31924db7f34b6670013b5df4d430279ee0ccdc119d3a099c1980bf84a",
+      "syntax_rows": 19
+    },
+    "src/cli/commands/dump/live.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 29,
+      "sha256": "d5fce6387f1b8258aa17a953ad906ef8175e044c2a86a9ba68613dbdbb27ea6d",
+      "syntax_rows": 29
+    },
+    "src/cli/commands/dump/model.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 28,
+      "sha256": "8d65af26d9b798cb3beac0ae7a6e9dfa1b4f42c72bb19be1ee9bb2cd142dd6be",
+      "syntax_rows": 28
+    },
+    "src/cli/commands/dump/render.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 15,
+      "sha256": "2e4d6db2d022bb0e55fc438275763866f7e54579d654a8dcaaa2fa2a6c7c27c3",
+      "syntax_rows": 15
+    },
+    "src/cli/commands/dump/target.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 1,
+      "sha256": "14cd825777c5bbd04efa1988f21d87d69b5ece70c01ec8ec8a84e7e89c43c557",
+      "syntax_rows": 1
+    },
+    "src/cli/commands/dump_locals.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 1,
+      "sha256": "8948fd31935ec3246fe9115b71a83e67d9579e9bf0dff013587ce81d901fc3eb",
+      "syntax_rows": 1
+    },
+    "src/cli/commands/dump_locals/value_format.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 3,
+      "sha256": "df2d2eef8a15fa290f5ca7e1473dce1d01d187091c6dc9cfd69f052063c27599",
+      "syntax_rows": 3
+    },
+    "src/cli/commands/dump_locals/value_format/bindings.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 29,
+      "sha256": "1cef1729b82e45691cc3c01475b7eb0589b8248101e7f9af1d84601c5bd1067e",
+      "syntax_rows": 29
+    },
+    "src/cli/commands/dump_locals/value_format/layout.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 12,
+      "sha256": "f9d58ec53b386e09bd7cd6da98f9e2793ed79d72163b5760918cf81100c345c2",
+      "syntax_rows": 12
+    },
+    "src/cli/commands/dump_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 16,
+      "sha256": "d7b8348cfbe16b9c6b1bfd2758dcb405bb6e568a897a94fbd27182919791db5d",
+      "syntax_rows": 16
+    },
+    "src/cli/commands/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 4,
+      "sha256": "16355f7e781548db4bbaf52ebd0caad4bc853ce341470da1fcb6b70876081769",
+      "syntax_rows": 4
+    },
+    "src/cli/commands/replay/discovery.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 4,
+      "sha256": "a439a6e778d505dc7d1bd6d0ca6f74ca5f39568175283dc0229710958be0bbfd",
+      "syntax_rows": 4
+    },
+    "src/cli/commands/replay/merge.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 20,
+      "sha256": "db939ef3eb7a114e807e794fe6a13fd9bdb7196439fffde0be3054f5e1b82b69",
+      "syntax_rows": 20
+    },
+    "src/cli/commands/replay/merge_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 34,
+      "sha256": "b95695014838998246b543ebefd91c6271bbf5c4256e36981855889bf4d10407",
+      "syntax_rows": 34
+    },
+    "src/cli/commands/replay/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 6,
+      "sha256": "5d46e834d585d3b234afbdd44f914488ac8adfc0d705915ddbc32ae2119fb28e",
+      "syntax_rows": 6
+    },
+    "src/cli/commands/replay/progress.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 1,
+      "sha256": "9a675aae37125e3306f51ea29a7b7e40348c008d71c916b6965f0660a692ec42",
+      "syntax_rows": 1
+    },
+    "src/cli/commands/replay/single.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 16,
+      "sha256": "11ec011c5a7717dc14817ac77fe591e64fbe3fccfabc11b2c460816116c1c0e7",
+      "syntax_rows": 16
+    },
+    "src/cli/commands/run/attach.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 11,
+      "sha256": "6e044802814171f9c9b21af0c3576bfb6aedee50bcadae39ca62a7e79f7178cf",
+      "syntax_rows": 11
+    },
+    "src/cli/commands/run/config.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 74,
+      "sha256": "278002fb491d18e2a20618ec3b8ed2c12695ea0a2ece928d4b1819f5b812a457",
+      "syntax_rows": 74
+    },
+    "src/cli/commands/run/lifecycle.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 22,
+      "sha256": "23d3e1e5d2f3b1b4e848bc0f24a70d6e3b9c7254347247d0237dc514d2d2ff6a",
+      "syntax_rows": 22
+    },
+    "src/cli/commands/run/lifecycle_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 11,
+      "sha256": "e72ce5e62e75c95c87a8ee764fd82b4e068f610707742c6c8f8e16f28917e569",
+      "syntax_rows": 11
+    },
+    "src/cli/commands/run/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 31,
+      "sha256": "1e8f4f8281dd29d95dcc46d3dc2cd09266975e23341c7b6373ea2edd4b314844",
+      "syntax_rows": 31
+    },
+    "src/cli/commands/run/perf/diagnostics.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 15,
+      "sha256": "c20af1c13d5e1fc29c077a973c72624bb788e49dbfe03a60a717c4d478ae3f36",
+      "syntax_rows": 15
+    },
+    "src/cli/commands/run/perf/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 13,
+      "sha256": "0f97aa0ecf373a5291636d84c0ad99a7fdf89da02c7fa1abe5ff23e35ba9e271",
+      "syntax_rows": 13
+    },
+    "src/cli/commands/run/perf/progress.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 7,
+      "sha256": "6f10c56bd86224598896430f1dd4336207962eb589f44c9babc18d41038a78bf",
+      "syntax_rows": 7
+    },
+    "src/cli/commands/run/perf/stats.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 13,
+      "sha256": "e670f5e00a8cecf9eb6a392f12846af26a69a4909845324522dead76058ee14b",
+      "syntax_rows": 13
+    },
+    "src/cli/commands/run/perf/tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 22,
+      "sha256": "c4bdbbeb4961f7b7caf2b8a664ed50ba32df58120fda3216a075c8dd6697abeb",
+      "syntax_rows": 22
+    },
+    "src/cli/commands/run/sampling.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 74,
+      "sha256": "9cdb58dd3f034cf36472cc0f0843e085868f275400d9d75f681d56e0120a943d",
+      "syntax_rows": 74
+    },
+    "src/cli/commands/run/session.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 18,
+      "sha256": "13b9991866726afaaea1f2f2c88549918d47c8005e7d7d4c5bc2fcd656ce90c4",
+      "syntax_rows": 18
+    },
+    "src/cli/commands/run/spawn.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 18,
+      "sha256": "543d33540f9d8438c2790f8d7f62c9f4ced8fa3816f7ea330841ef42be22a447",
+      "syntax_rows": 18
+    },
+    "src/cli/commands/run/startup.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 7,
+      "sha256": "f001195114b8ab2007b32e6bc454e0043e58b57f91f43ed3a23b7e61b910b2ca",
+      "syntax_rows": 7
+    },
+    "src/cli/config.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 65,
+      "sha256": "82a1bc9538d140b2fb86928efc429e12d67840fae72f9a6b68d5a08e2367f436",
+      "syntax_rows": 65
+    },
+    "src/cli/control_transport.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 66,
+      "sha256": "658f777bec5b8b049438ba39f8dacc1f3dd9d4d4bbca533bca5ede20aa06e229",
+      "syntax_rows": 66
+    },
+    "src/cli/duration.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 38,
+      "sha256": "f2de8cf0dfe48882cb625d0ca32d3e173cef02c21d543cc35113d7aa087247e7",
+      "syntax_rows": 38
+    },
+    "src/cli/enums.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 49,
+      "sha256": "19f3e1c1690818078fa5ac699176111502aeeaa1f43cc9d9eaf51abdff8a9a26",
+      "syntax_rows": 49
+    },
+    "src/cli/error_messages.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 11,
+      "sha256": "e1c538ded9fd80bcff28344395f07a713a8f4b8e5f60f99bc5b658dbedf3af27",
+      "syntax_rows": 11
+    },
+    "src/cli/formatter.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 47,
+      "sha256": "3a144e32fa40e74aec4a462e8055980cd51a76a508e65ad4ee60b2c4a4624283",
+      "syntax_rows": 47
+    },
+    "src/cli/labels.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 22,
+      "sha256": "44a67c80eb4761a41a8fa6ac5667818a4b3ce4b0a9db5012925ccc5139f82c90",
+      "syntax_rows": 22
+    },
+    "src/cli/logging.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 11,
+      "sha256": "674c739fe8756ef170c05cc61eaccddf9026a0435fd1cef8d1bdaa83b1fdf2eb",
+      "syntax_rows": 11
+    },
+    "src/cli/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 44,
+      "sha256": "803e62b10c46cde9cafc96078870bd32ff6469d9aa008c8ea907f538ac0cae34",
+      "syntax_rows": 44
+    },
+    "src/cli/output.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 130,
+      "sha256": "c15669efa27bff33fb4bccad584876d566e53c25cb0bd3b7bcf17400fcb06669",
+      "syntax_rows": 130
+    },
+    "src/cli/output_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 12,
+      "sha256": "37f181ec216ba7ff9b340e751100ef4eb8360587b614cac1b8d1f1231714f11f",
+      "syntax_rows": 12
+    },
+    "src/cli/source.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 11,
+      "sha256": "d0530026cf50729386e6417d4bfa57c7da4ddd3b74d435dec381be987d0c3291",
+      "syntax_rows": 11
+    },
+    "src/cli/stats_output.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 110,
+      "sha256": "a7a12d86755713b55d6641b11f9e9a243cc05e2488c64e2b03fdc8ca74b9721c",
+      "syntax_rows": 110
+    },
+    "src/cli/stats_output_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 19,
+      "sha256": "b510c92d4e4600d3b4bc8e7f0ec44f508f3a3085f052fe387ff8679fb4b59242",
+      "syntax_rows": 19
+    },
+    "src/cli/syscall/error.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 9,
+      "sha256": "b9ef994dc5339f9ee07e983a4c450dc8b5ab762bdd1e945b96330f1887f5cbde",
+      "syntax_rows": 9
+    },
+    "src/cli/syscall/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 6,
+      "sha256": "3f4dbd197b7ba26fbbad1bd2c898eb0641d8a631fb7997c2bc990158f47dbfee",
+      "syntax_rows": 6
+    },
+    "src/cli/telemetry.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 24,
+      "sha256": "127112f2e56a7218327ddef877b89eb3ef1612135b0169b5880ecd5f6c745c22",
+      "syntax_rows": 24
+    },
+    "src/cli/tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 58,
+      "sha256": "03be6e0ab33673a88070a9d0b4c77a7a47bb41aafeced4fb1537dcffb0285037",
+      "syntax_rows": 58
+    },
+    "src/cli/value_render/escape.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 18,
+      "sha256": "b3b97b91881dfc1cfc9c44ed0037f405fd53242d38b642bacd61abea1cd32a6f",
+      "syntax_rows": 18
+    },
+    "src/cli/value_render/fit.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 28,
+      "sha256": "fcf884d1eeef2e004c7b8e8c283f3bda4dee5202839b7bee132b23b6257fe6cb",
+      "syntax_rows": 28
+    },
+    "src/cli/value_render/marker.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 21,
+      "sha256": "a2537dcc7bf25d92f21af948b66b2913f98d74e9b3bc9b725db97bee4807c518",
+      "syntax_rows": 21
+    },
+    "src/cli/value_render/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 5,
+      "sha256": "f811e11627df5378e4b52ef369d41d1a15f774bb439d85c301242f8089f5161b",
+      "syntax_rows": 5
+    },
+    "src/cli/value_render/render.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 77,
+      "sha256": "a90772ffe93c12fdfb81dc345395c3d8643f069c68bd48adad0beb23a12f93ad",
+      "syntax_rows": 77
+    },
+    "src/cli/value_render/style.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 9,
+      "sha256": "8fda2793dbf91ad0255c18eb99cc79d9ced2bef3342146cb542974f588973665",
+      "syntax_rows": 9
+    },
+    "src/lib.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 1,
+      "sha256": "c4d0bac014536339de95166f35a6628557d3e3678f02f5d41bd3f23bc680f3ff",
+      "syntax_rows": 1
+    },
+    "src/main.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 6,
+      "sha256": "76b093414c80ee8b07b98bcaceefad7e2ce0ddb37b21c4ca8c9528df1ad4c00e",
+      "syntax_rows": 6
+    },
+    "src/profiler/bundle.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 81,
+      "sha256": "3cf9685a68ed2cdc8aaf98486e169313b0d377a5009bf393721b88c72c574d0d",
+      "syntax_rows": 81
+    },
+    "src/profiler/collector.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 81,
+      "sha256": "335416be5ec541c0c5f591a8ed629f1398acb88593f11cc0f8b6bc9a4e8c7bdb",
+      "syntax_rows": 81
+    },
+    "src/profiler/dump.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 110,
+      "sha256": "a8f1b23ce01b8471aedfcd0dda8bc8ca85f48a6bdd3b6901f1c25608cf792ed5",
+      "syntax_rows": 110
+    },
+    "src/profiler/gsym_cache.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 39,
+      "sha256": "39f28441e0f9ce0ec5d9d6b35edb09fe93cd7c52e38786616d26f1c92ba7db15",
+      "syntax_rows": 39
+    },
+    "src/profiler/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 10,
+      "sha256": "68056fcf0c170ee83736e30df5d0f5bfec8cc285514c85d85305fc85ed28c21a",
+      "syntax_rows": 10
+    },
+    "src/profiler/perf.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 11,
+      "sha256": "ace1286bbc7cfe6646e069b927defa36bfcfffd013c037e9c076eb40db75cce7",
+      "syntax_rows": 11
+    },
+    "src/profiler/replay/discovery.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 51,
+      "sha256": "637d674fb63a49cbf3c8bef5a75160609cc58083bd50228e20de9e0aeca94645",
+      "syntax_rows": 51
+    },
+    "src/profiler/replay/driver.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 32,
+      "sha256": "ba02588d04e6c66f9831b4e436307bbb13ed6ed3cb278af4a32224ba8e5593a7",
+      "syntax_rows": 32
+    },
+    "src/profiler/replay/error.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 10,
+      "sha256": "ac53bbd4f2ca90819ef0030a1a1a05d4240b777ab514a7c5eaf4a61a38cdb6ea",
+      "syntax_rows": 10
+    },
+    "src/profiler/replay/frame_table.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 6,
+      "sha256": "66648d03a93ae9bfbf16867e7eaf79616a67301a4fe8dd00e2cd3b0ce1c8527f",
+      "syntax_rows": 6
+    },
+    "src/profiler/replay/merge.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 78,
+      "sha256": "f47eb515978f4d6ba644ced236768032d3041bf53e6b7490f804a5136f6779df",
+      "syntax_rows": 78
+    },
+    "src/profiler/replay/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 7,
+      "sha256": "4f398bef13fa59ef4e478ffba85736b7e882a8e651338fba23dfdd7150223040",
+      "syntax_rows": 7
+    },
+    "src/profiler/replay/single.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 22,
+      "sha256": "b8e8ea1bb02831b75ca9d7cbf234e0776d53b13b10e90d12a4f4cc24d05d385b",
+      "syntax_rows": 22
+    },
+    "src/profiler/replay/types.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 8,
+      "sha256": "4efab5779b29444a5f1bb0135c662e85bc5508103ae1037415349cc84e239cf5",
+      "syntax_rows": 8
+    },
+    "src/profiler/run/attach.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 8,
+      "sha256": "dc4d752632a613390a0d6467fe0a857ff0e1734e7f81ba209cd0e23fd0f32477",
+      "syntax_rows": 8
+    },
+    "src/profiler/run/control.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 21,
+      "sha256": "9d834cf06620e0ddc2a3ba02da16ab768937d8c7f15f68c3358d298135ec9507",
+      "syntax_rows": 21
+    },
+    "src/profiler/run/deferred_samples.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 28,
+      "sha256": "2e0ca5f0bb2353c05b60feb84314b6a0e1e643af50be71c4bf825dfeda096861",
+      "syntax_rows": 28
+    },
+    "src/profiler/run/lifecycle.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 51,
+      "sha256": "841c7b97c843df9f17f8308daad7d5ee17f1ad7ace64231e64cd1065c9bd74ba",
+      "syntax_rows": 51
+    },
+    "src/profiler/run/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 10,
+      "sha256": "6c12f82d692e87a969c3d127374278adee84edf8e1335f4569ace9cda4692eed",
+      "syntax_rows": 10
+    },
+    "src/profiler/run/native_pipeline.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 74,
+      "sha256": "bb463332a79a18b53f0f0c57589c9bec452af35b876cc4ecdf61cdb5d1856e38",
+      "syntax_rows": 74
+    },
+    "src/profiler/run/sampling.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 70,
+      "sha256": "9ef2515af1ac2810a430bf08a1852d8b07735d629a4c9588a321f7d2822e7525",
+      "syntax_rows": 70
+    },
+    "src/profiler/run/session.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 57,
+      "sha256": "a04b794b8c871656e09dd2c0510953038968dde79ed2fa9eaa845edaabaa4c03",
+      "syntax_rows": 57
+    },
+    "src/profiler/run/snapshot.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 17,
+      "sha256": "8e5f5ac4469fde37ccd1aac2c52036e4fcd96d68545ab55ddadb8d132009dd82",
+      "syntax_rows": 17
+    },
+    "src/profiler/run/spawn.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 53,
+      "sha256": "38c30d64bd9db6866fed0d25684481ab0c1521df5bed1f4fd5d2dcbb957abc01",
+      "syntax_rows": 53
+    },
+    "src/profiler/run/startup/discovery.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 21,
+      "sha256": "b5c22a7ef53bc1363b98778e3f37003ca171cde95a379d34c152ab5abc25a2f6",
+      "syntax_rows": 21
+    },
+    "src/profiler/run/startup/error.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 37,
+      "sha256": "7763843c0399fa8b329939f81a2f68aecb8432ff28d2192203d9102c4b9c2184",
+      "syntax_rows": 37
+    },
+    "src/profiler/run/startup/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 6,
+      "sha256": "c2ee586a378838e2d375e2b7cf1e0c0b498fc888fcea7b923dd43961cf4d7717",
+      "syntax_rows": 6
+    },
+    "src/profiler/run/startup/probe.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 19,
+      "sha256": "830be80219fc6484a4af2e730c75f0e9077b501ce90da2f413d45e198ae76542",
+      "syntax_rows": 19
+    },
+    "src/profiler/run/startup/types.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 27,
+      "sha256": "ced47a0a571840688443b6c744834936734b6671256fa08a8b45201cf127f8ea",
+      "syntax_rows": 27
+    },
+    "src/profiler/subprocess.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 25,
+      "sha256": "179e9bfd446af0d765ad915edcd0c43fe280efe406169ed1e5e53fa0565c4acd",
+      "syntax_rows": 25
+    },
+    "src/profiler/types.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 21,
+      "sha256": "b57686534edf5ba21f3d5ec00a00a7826c62a6b4c24b57acd33ca75d4cc19a89",
+      "syntax_rows": 21
+    },
+    "src/profiler/unwinder.rs": {
+      "macro_rows": 10,
+      "review_state": "checked",
+      "rows": 67,
+      "sha256": "9ad569d6c3743381335f2d251a5fcc5cf4ee56e263220fb49aa001e1fd598371",
+      "syntax_rows": 57
+    },
+    "src/subprocess_tracker.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 30,
+      "sha256": "cfd21a6c18b077365d2c394250a81262a665370b4457242747252a5aaadaec11",
+      "syntax_rows": 30
+    },
+    "src/subprocess_tracker_tests.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 24,
+      "sha256": "df2f4d52dce0c090d45d1cf843d3c3f7f81a64bad5e98984065e5a1a7e910fd2",
+      "syntax_rows": 24
+    },
+    "tests/collector_common/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 27,
+      "sha256": "cdd98bd50d5d87eb67d3a04e359e0ddf942bb430adb5c1568673a6c29c805d03",
+      "syntax_rows": 27
+    },
+    "tests/common/chronon_binary_path.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 1,
+      "sha256": "138d315264295b325b9692a36cb9b334d1373bb5359460419a22f146359ac701",
+      "syntax_rows": 1
+    },
+    "tests/common/core_file.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 1,
+      "sha256": "77bd65afb5fa463f07e21fd5d2d8647cb5f3e47f322e49ee407b253223dc8806",
+      "syntax_rows": 1
+    },
+    "tests/common/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 37,
+      "sha256": "fc69b45c9da3612cdde69f7dc24ceae1df23b32b5088b843745fc687f89381f7",
+      "syntax_rows": 37
+    },
+    "tests/common/rust_hybrid_fixture.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 55,
+      "sha256": "ecdf94e8dbf14140468e20a1bc62314fda1f9e9ca0cc49bdce0c663aad022f65",
+      "syntax_rows": 55
+    },
+    "tests/fixtures/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 26,
+      "sha256": "3a70cdb9ce0d4b00c353287029ee6837d7e5a8099acbb40379b8dae131f0f247",
+      "syntax_rows": 26
+    },
+    "tests/fixtures/rust_hybrid_ctypes/lib.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 19,
+      "sha256": "795832fb25451fa5b92798769a709d46680019b87825c4cb4e3b3c07842c923a",
+      "syntax_rows": 19
+    },
+    "tests/integration/caching.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 39,
+      "sha256": "7385eaf1f35505ba00bb61241af2c490933fdfcbbaf268da7dd82b5f33aaac8a",
+      "syntax_rows": 39
+    },
+    "tests/integration/children.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 22,
+      "sha256": "3a95539d9dc22c083cd0ed029f6a653a57b326304c00155ff75351957fafcaca",
+      "syntax_rows": 22
+    },
+    "tests/integration/exception.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 5,
+      "sha256": "3dc884edca8221f71cadc6e53a5b795d60070295e9e7a38972eb4a0c05668bb5",
+      "syntax_rows": 5
+    },
+    "tests/integration/frame_info.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 4,
+      "sha256": "606c5134453e3247a8b41050ce1f7a2edc6afeaab08adeb245e5b6d7a7c8902d",
+      "syntax_rows": 4
+    },
+    "tests/integration/locals/bool_type.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 2,
+      "sha256": "9b0cbc9292392515f83f8e912776f890bd760a3065585586e37401bfa0361120",
+      "syntax_rows": 2
+    },
+    "tests/integration/locals/bytes_type.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 5,
+      "sha256": "35988e4c474e15e1ac18f76bd2dc4ce9035d6c2b05a5b5f3b6a57140c408ff40",
+      "syntax_rows": 5
+    },
+    "tests/integration/locals/dict_type.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 15,
+      "sha256": "9c27714be2877b77562972f11d35ddc3d33ab50732bc056615bab664ba19e32e",
+      "syntax_rows": 15
+    },
+    "tests/integration/locals/float_type.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 3,
+      "sha256": "5cc32236139ee066d2a6d5c95c934b67f848b7be4297ff8ca01dd129af4bdaf4",
+      "syntax_rows": 3
+    },
+    "tests/integration/locals/graph_traversal.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 8,
+      "sha256": "10e1190c90c21d33ef3c1730a07c4e241d3b31ca2d7a403c520045ea2c4265bb",
+      "syntax_rows": 8
+    },
+    "tests/integration/locals/instance_attrs.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 48,
+      "sha256": "34f7cfb10a9f3819e380241ceb5d0da04c7e51c0bc0bbb6dc8e5b8c2b5e10ad7",
+      "syntax_rows": 48
+    },
+    "tests/integration/locals/int_type.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 3,
+      "sha256": "b7c5fe5d2eaa4705ffa33ea58189680ed6eda8c8e46a41551a6053d5044a2cdc",
+      "syntax_rows": 3
+    },
+    "tests/integration/locals/list_type.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 4,
+      "sha256": "096cf23ddb67e2456380e476f1b7d6d75e626eb0cbde392d770b3ac914a53728",
+      "syntax_rows": 4
+    },
+    "tests/integration/locals/locals_disabled.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 3,
+      "sha256": "a485a89c1e8d29445bf76df303f3782d9d45356237cce5cec2168c1265221959",
+      "syntax_rows": 3
+    },
+    "tests/integration/locals/mod.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 16,
+      "sha256": "d67cefbf98009e12314cd297f28dba31a0dc41035ca2e1b603de30fee44912b4",
+      "syntax_rows": 16
+    },
+    "tests/integration/locals/module_frame.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 10,
+      "sha256": "166645cf02ef94e60d3d2efad93f87266d916a14e110c2a12afeaeb23d9ef63d",
+      "syntax_rows": 10
+    },
+    "tests/integration/locals/none_type.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 2,
+      "sha256": "1eb8f03bf159734d8fcdf292d26fd734edd9152bc7d6dbbed914d6cc118d7009",
+      "syntax_rows": 2
+    },
+    "tests/integration/locals/object_kinds.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 25,
+      "sha256": "0f46318555abc9c40126d8072082453b20039f68301584657ec750d95c9d0f0b",
+      "syntax_rows": 25
+    },
+    "tests/integration/locals/set_type.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 6,
+      "sha256": "b626ad6ee1db0375ae52babd8710d7784e19e595a92962b60ddf6d4114ed4e85",
+      "syntax_rows": 6
+    },
+    "tests/integration/locals/string_type.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 12,
+      "sha256": "d1420d42fe97d9c61be3422fb8e2b30c9aebb8f078acc01311ac9d909fd2d219",
+      "syntax_rows": 12
+    },
+    "tests/integration/locals/support.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 42,
+      "sha256": "9fe3671bf4a33ff83b7ca6449c7338cb90473fc1610973d1f17e54d78c69eeaf",
+      "syntax_rows": 42
+    },
+    "tests/integration/locals/tuple_type.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 3,
+      "sha256": "c0ee57cef974638b64078a5fe84163bbb9a67b57e40d471860aa1f60cee7e062",
+      "syntax_rows": 3
+    },
+    "tests/integration/main.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 14,
+      "sha256": "e63b9c6a039e8500a4c47ba42cba53c1520cd4fa37782bbc99257b5bb9558f1a",
+      "syntax_rows": 14
+    },
+    "tests/integration/native.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 69,
+      "sha256": "ee893d86ab3f2f48a856ff8452828bda8a2c1ca0f876b29bdae81dfc2fff0f5b",
+      "syntax_rows": 69
+    },
+    "tests/integration/sampling.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 9,
+      "sha256": "d6b088958d6890d17d15704c60082b9cabdfb61a9117d3e16527964c0547c97d",
+      "syntax_rows": 9
+    },
+    "tests/integration/stack_unwinding.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 2,
+      "sha256": "2f37493923d09856e7fdc48b2df12235d408f04ff6217ce4f53138e49ff91341",
+      "syntax_rows": 2
+    },
+    "tests/integration/support.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 31,
+      "sha256": "97f79cf32ebcf37bac13c851b1248e1cbebde0de9ac11add62d49393b6539b0e",
+      "syntax_rows": 31
+    },
+    "tests/integration/thread_status.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 4,
+      "sha256": "f70c8924b6bd91208db2d20d339496aad5d7ae07ee201a6822653d4638476603",
+      "syntax_rows": 4
+    },
+    "tests/pure/binary_format.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 83,
+      "sha256": "2303998224d04f9fff8091c999fb2b231210d7dd6842cc067fda81d0ef6e8c2e",
+      "syntax_rows": 83
+    },
+    "tests/pure/chrometrace_trace.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 15,
+      "sha256": "37ea545914f1d0a1573d90c6057f94cd85c5a2e0b925d18107fd092bec08c96c",
+      "syntax_rows": 15
+    },
+    "tests/pure/collector_binary.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 41,
+      "sha256": "75bc8c0a305f9fd5fc35e4aab72184acd118643c212109fb47ed0224d5a123bc",
+      "syntax_rows": 41
+    },
+    "tests/pure/collector_chrometrace.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 22,
+      "sha256": "f3afb7f40e0b95a6e446ce10d8a051393f70d221819433afb2f2d088d3cbbaa4",
+      "syntax_rows": 22
+    },
+    "tests/pure/collector_flamegraph.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 20,
+      "sha256": "5225d4a5ca731f8879d172d878596bad4b1fe445425c6a72a54248fb014535ed",
+      "syntax_rows": 20
+    },
+    "tests/pure/collector_gecko.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 24,
+      "sha256": "12a241ba8bf98a01e8d56dc74759141abbd3c4c22528f7ef4d9d1aea24749a72",
+      "syntax_rows": 24
+    },
+    "tests/pure/collector_speedscope.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 22,
+      "sha256": "c033314cdda2ab74878b77998cc1db4bf01b95b2c7f0147423644214b5a0bed2",
+      "syntax_rows": 22
+    },
+    "tests/pure/collector_stackcollapse.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 17,
+      "sha256": "72055731be16372bbe3c40ee8714264becedd6df20bc93a409014013fb6df987",
+      "syntax_rows": 17
+    },
+    "tests/pure/main.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 12,
+      "sha256": "339a19e93c200d1cc69617512f91babcf7e136169b8371122d1a0318a95d7a2b",
+      "syntax_rows": 12
+    },
+    "tests/pure/parse_linetable.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 55,
+      "sha256": "16f796f12f91cf1d9adabe7107b14db5c64d6295266d106eb0fa7c137155c089",
+      "syntax_rows": 55
+    },
+    "tests/test_api.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 32,
+      "sha256": "896794d8c2f4b7655eae1e34d2feb38ac7dc8c57aaa700e5850863a69c0106e3",
+      "syntax_rows": 32
+    },
+    "tests/test_cli.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 174,
+      "sha256": "08f237fb890177ca28316f753e1fa985976ee66dc6d02666d3698bfb5d9664dd",
+      "syntax_rows": 174
+    },
+    "tests/test_control_cli.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 16,
+      "sha256": "418e3ecde4246d5bac5ea569b58eb3804db7ac0624645c03605f7fd7fb8fde49",
+      "syntax_rows": 16
+    },
+    "tests/test_native_only.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 67,
+      "sha256": "f007ad4214976c44868b56479c109f6b9c98f28206c3196e570561e5e6d1424c",
+      "syntax_rows": 67
+    },
+    "tests/test_stderr_deadlock.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 2,
+      "sha256": "58f8a2cfd047cd9d61be2847bd84747926175860277169b622202e0df61c37c8",
+      "syntax_rows": 2
+    },
+    "tests/test_thread_events.rs": {
+      "macro_rows": 0,
+      "review_state": "checked",
+      "rows": 10,
+      "sha256": "aec047899a3fb5288b3b951c80c2f8defa90015db2e16ddf8bab05b328c89878",
+      "syntax_rows": 10
+    }
+  },
+  "function_count": 6200,
+  "function_review_state": "checked",
+  "kind_counts": {
+    "const": 553,
+    "enum": 231,
+    "enum_variant": 900,
+    "foreign_function": 8,
+    "foreign_module": 6,
+    "free_function": 3561,
+    "impl": 811,
+    "impl_const": 39,
+    "impl_function": 2509,
+    "impl_macro": 5,
+    "impl_type": 87,
+    "item_macro_invocation": 80,
+    "macro_definition": 23,
+    "module": 566,
+    "nested_function": 40,
+    "static": 30,
+    "struct": 777,
+    "struct_field": 3131,
+    "trait": 28,
+    "trait_const": 4,
+    "trait_function": 82,
+    "trait_type": 5,
+    "type_alias": 66,
+    "variant_field": 714
+  },
+  "ledger_sha256": "d6f12944bafeccf890a1ff559437a4a666f0f69515f2e4765bd7ced52b03916b",
+  "macro_generated_count": 719,
+  "macro_rules_coverage": [
+    {
+      "file": "chronon-formats/src/collectors/gecko/mod.rs",
+      "generated_rows": 50,
+      "line": 12,
+      "name": "index_type"
+    },
+    {
+      "file": "chronon-formats/src/collectors/gecko/mod.rs",
+      "generated_rows": 15,
+      "line": 76,
+      "name": "gecko_categories"
+    },
+    {
+      "file": "chronon-formats/src/collectors/gecko/state.rs",
+      "generated_rows": 11,
+      "line": 40,
+      "name": "marker_labels"
+    },
+    {
+      "file": "chronon-formats/src/collectors/gecko/thread.rs",
+      "generated_rows": 96,
+      "line": 27,
+      "name": "soa_table"
+    },
+    {
+      "file": "chronon-formats/src/collectors/mod.rs",
+      "generated_rows": 9,
+      "line": 63,
+      "name": "frame_filter_builders"
+    },
+    {
+      "file": "chronon-formats/src/collectors/prepared_replay.rs",
+      "generated_rows": 12,
+      "line": 647,
+      "name": "impl_from_collector"
+    },
+    {
+      "file": "chronon-process/src/lib.rs",
+      "generated_rows": 0,
+      "line": 177,
+      "name": "debug_log"
+    },
+    {
+      "file": "chronon-py/src/thread_flags.rs",
+      "generated_rows": 22,
+      "line": 27,
+      "name": "impl_thread_flag_getters"
+    },
+    {
+      "file": "chronon-python-engine/src/objects/remote.rs",
+      "generated_rows": 5,
+      "line": 28,
+      "name": "impl_remote_read"
+    },
+    {
+      "file": "chronon-python-engine/src/offsets/canonical.rs",
+      "generated_rows": 44,
+      "line": 43,
+      "name": "canonical_offsets"
+    },
+    {
+      "file": "chronon-python-engine/src/offsets/common.rs",
+      "generated_rows": 30,
+      "line": 95,
+      "name": "convert_wire_group"
+    },
+    {
+      "file": "chronon-python-engine/src/offsets/mod.rs",
+      "generated_rows": 62,
+      "line": 39,
+      "name": "wire_offset_group"
+    },
+    {
+      "file": "chronon-python-engine/src/offsets/mod.rs",
+      "generated_rows": 292,
+      "line": 56,
+      "name": "wire_offsets"
+    },
+    {
+      "file": "chronon-unwind/src/stats.rs",
+      "generated_rows": 30,
+      "line": 28,
+      "name": "sample_error_kinds"
+    },
+    {
+      "file": "chronon-unwind/src/unwinder/config.rs",
+      "generated_rows": 23,
+      "line": 218,
+      "name": "time_phase"
+    },
+    {
+      "file": "src/cli/stats_output.rs",
+      "generated_rows": 0,
+      "line": 10,
+      "name": "statusln"
+    },
+    {
+      "file": "src/cli/stats_output.rs",
+      "generated_rows": 0,
+      "line": 19,
+      "name": "statusprint"
+    },
+    {
+      "file": "src/cli/stats_output.rs",
+      "generated_rows": 0,
+      "line": 565,
+      "name": "stat_rows"
+    },
+    {
+      "file": "src/profiler/unwinder.rs",
+      "generated_rows": 0,
+      "line": 42,
+      "name": "dispatch"
+    },
+    {
+      "file": "src/profiler/unwinder.rs",
+      "generated_rows": 10,
+      "line": 282,
+      "name": "impl_native_only_init_unwinder"
+    },
+    {
+      "file": "tests/integration/main.rs",
+      "generated_rows": 0,
+      "line": 13,
+      "name": "assert_has_funcs"
+    },
+    {
+      "file": "tests/integration/main.rs",
+      "generated_rows": 0,
+      "line": 26,
+      "name": "assert_no_funcs"
+    },
+    {
+      "file": "tests/test_thread_events.rs",
+      "generated_rows": 0,
+      "line": 46,
+      "name": "require_ptrace"
+    }
+  ],
+  "row_count": 14256,
+  "schema_version": 3,
+  "source_file_count": 403,
+  "source_tree_sha256": "8e115a49e4ee504bb36533cd05bd1cbd7d904f34e19207915705bf80a0751759",
+  "syntax_row_count": 13537
+}

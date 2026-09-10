@@ -43,6 +43,7 @@ pub(super) fn build_scalar<P: ProcessMemory>(
 /// (`1e16` vs Python's `1e+16`, `1e-5` vs `1e-05`); accepted because dumps
 /// are read by humans, not parsed. The only manual override is `nan`, since
 /// `{:?}` emits `NaN` and Python's repr uses lowercase.
+
 fn format_py_float(v: f64) -> ScalarPreview {
     let text = if v.is_nan() {
         "nan".to_string()
