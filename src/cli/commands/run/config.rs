@@ -26,6 +26,7 @@ pub(crate) struct RunOptions {
     pub(crate) gecko_skip_idle: bool,
     /// Show full file paths instead of basenames in output.
     pub(crate) full_filenames: bool,
+    /// Per-sample argument selectors, also forwarded to child profilers.
     pub(crate) argument_capture: crate::cli::capture_args::ArgumentCaptureOptions,
     /// Invocation-level `KEY=VALUE` labels to stash in the profile.
     pub(crate) labels: Vec<ProfileLabel>,

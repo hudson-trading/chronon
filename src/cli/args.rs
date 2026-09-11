@@ -432,6 +432,7 @@ fn pyroscope_auth_from_env() -> Option<PyroscopeAuth> {
 #[derive(Args)]
 /// Raw command-line arguments for a profiling run.
 pub(crate) struct RunArgs {
+    /// Callable selectors whose arguments become part of sampled frame names.
     #[command(flatten)]
     pub(crate) argument_capture: super::capture_args::ArgumentCaptureOptions,
 
