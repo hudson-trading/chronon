@@ -13,6 +13,7 @@ use super::value_render;
 use labels::format_argument_label;
 
 #[derive(Args, Clone, Default)]
+/// CLI patterns and forwarding behavior for sampled argument capture.
 pub(crate) struct ArgumentCaptureOptions {
     /// Append sampled arguments to matching Python frame names (repeatable).
     ///
@@ -30,6 +31,7 @@ pub(crate) struct ArgumentCaptureOptions {
 }
 
 impl ArgumentCaptureOptions {
+    /// Install argument capture on a Python or hybrid unwinder.
     pub(crate) fn configure(
         &self,
         unwinder: &mut InitializedAnyUnwinder,
@@ -45,6 +47,7 @@ impl ArgumentCaptureOptions {
             .map_err(|error| CliDiagnostic::error(error.to_string()))
     }
 
+    /// Forward every pattern to a spawned `chronon run` subprocess.
     pub(crate) fn append_run_flags(&self, command: &mut Command) {
         for pattern in &self.patterns {
             command.arg("--capture-args").arg(pattern.to_string());

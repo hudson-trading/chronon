@@ -65,6 +65,9 @@ pub struct FrameArgumentCapture {
 }
 
 impl FrameArgumentCapture {
+    /// Create a selector that rewrites matching frames with `format`.
+    ///
+    /// An empty pattern list disables capture when installed on an unwinder.
     pub fn new(
         patterns: Vec<CallablePattern>,
         format: fn(&FrameInfo, &FrameLocals) -> String,
@@ -72,10 +75,15 @@ impl FrameArgumentCapture {
         Self { patterns, format }
     }
 
+    /// Return whether no callable can match this selector.
     pub(crate) fn is_empty(&self) -> bool {
         self.patterns.is_empty()
     }
 
+    /// Read and format arguments when `frame` matches a configured pattern.
+    ///
+    /// Capture is best effort. A remote read error or a frame-reuse race leaves
+    /// the original function name unchanged.
     pub(crate) fn apply<P: ProcessMemory>(
         &self,
         handle: &P,
@@ -94,7 +102,7 @@ impl FrameArgumentCapture {
     }
 }
 
-/// Full-string wildcard matching; ? consumes one Unicode character.
+/// Match the complete string. `?` consumes one Unicode character.
 fn glob_matches(pattern: &str, value: &str) -> bool {
     let mut pattern = pattern.chars().peekable();
     let mut value = value.chars();

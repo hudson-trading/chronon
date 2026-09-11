@@ -52,6 +52,7 @@ macro_rules! dispatch {
 
 #[derive(Debug, thiserror::Error)]
 #[error("Argument capture requires a Python process.")]
+/// Argument capture was requested for a native-only process.
 pub struct ArgumentCaptureRequiresPython;
 
 impl InitializedAnyUnwinder {
@@ -95,6 +96,7 @@ impl InitializedAnyUnwinder {
         }
     }
 
+    /// Install argument capture on unwinders that inspect Python frames.
     pub fn set_argument_capture(
         &mut self,
         capture: chronon_unwind::FrameArgumentCapture,

@@ -399,6 +399,7 @@ impl<P: ProcessMemory> RemoteUnwinderState<P> {
         })
     }
 
+    /// Apply argument capture to one parsed frame when selection is enabled.
     pub(crate) fn capture_frame_arguments(
         &self,
         address: FrameAddr,

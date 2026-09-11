@@ -5,6 +5,10 @@ use chronon_unwind::FrameLocals;
 
 use super::value_render::{render_plain_name, render_plain_preview};
 
+/// Append bounded, uncolored argument previews to a sampled function name.
+///
+/// The combined argument list uses at most 1024 characters. Individual values
+/// use at most 128 characters, and omitted bindings produce a trailing `...`.
 pub(super) fn format_argument_label(frame: &FrameInfo, arguments: &FrameLocals) -> String {
     const ARGUMENT_BUDGET: usize = 1024;
     const VALUE_BUDGET: usize = 128;
