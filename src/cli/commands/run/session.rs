@@ -50,6 +50,12 @@ pub(super) struct ProfilingSession<'a> {
     config: &'a RunConfig,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum SessionCompletion {
+    Finished,
+    ExecTransition,
+}
+
 impl<'a> ProfilingSession<'a> {
     /// Create a new session from a target PID, interrupt flag, and config.
     pub(super) fn new(pid: i32, running: Arc<AtomicBool>, config: &'a RunConfig) -> Self {
@@ -97,7 +103,7 @@ pub(super) fn print_profiling_banner(duration: Option<Duration>, target_rate: Sa
 pub(super) fn run_profiling_session(
     unwinder: &mut InitializedAnyUnwinder,
     session: &ProfilingSession<'_>,
-) -> Result<(), CliDiagnostic> {
+) -> Result<SessionCompletion, CliDiagnostic> {
     let merge_root = session
         .config
         .bundle
@@ -124,13 +130,13 @@ pub(super) fn run_profiling_session(
     if session.config.control.is_some() && session.config.subprocesses {
         let _ = std::fs::remove_dir_all(crate::subprocess_tracker::child_control_dir());
     }
-    result?;
+    let completion = result?;
 
     if let Some(bundle) = merge_root {
         finalize_merged_output(session, bundle)?;
     }
 
-    Ok(())
+    Ok(completion)
 }
 
 /// Build a collector, run the sampling loop, finalize output, and optionally
@@ -145,7 +151,7 @@ fn run_profiling_loop(
     unwinder: &mut InitializedAnyUnwinder,
     session: &ProfilingSession<'_>,
     tracker: Option<&mut super::lifecycle::TrackerGuard>,
-) -> Result<(), CliDiagnostic> {
+) -> Result<SessionCompletion, CliDiagnostic> {
     let output_plan = profiler_session::SessionOutputPlan::new(
         session.pid,
         &session.config.output,
@@ -388,7 +394,11 @@ fn run_profiling_loop(
         }
     }
 
-    Ok(())
+    Ok(if result.exec_transition {
+        SessionCompletion::ExecTransition
+    } else {
+        SessionCompletion::Finished
+    })
 }
 
 fn collector_creation_diagnostic(source: std::io::Error, format: OutputFormat) -> CliDiagnostic {

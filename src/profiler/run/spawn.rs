@@ -175,6 +175,16 @@ impl BootstrappedTarget {
         &mut self.unwinder
     }
 
+    /// Detach after an image replacement and leave the spawned command running.
+    pub fn detach_after_exec(mut self) -> chronon::Result<()> {
+        let result = self
+            .unwinder
+            .detach_and_take_root_process_exit()
+            .map(|_| ());
+        drop(self.unwinder);
+        result
+    }
+
     /// Detach the unwinder, then stop and reap the root spawn process.
     pub fn finish_and_reap_child(mut self) -> chronon::Result<Option<ProcessExit>> {
         let detach_result = self.unwinder.detach_and_take_root_process_exit();
