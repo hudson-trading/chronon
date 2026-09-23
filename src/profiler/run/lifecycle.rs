@@ -362,10 +362,6 @@ pub fn kill_child(child: &mut Child) {
     reap_child(child);
 }
 
-pub fn shutdown_profiled_child(child: &mut Child, profiled_pid: i32) -> Option<ProcessExit> {
-    shutdown_profiled_child_with_reaped_root_exit(child, profiled_pid, None)
-}
-
 /// Stop a spawned target tree and return the root exit if it is available.
 ///
 /// A Python wrapper may have promoted another process as the profiling target.
@@ -374,6 +370,7 @@ pub fn shutdown_profiled_child(child: &mut Child, profiled_pid: i32) -> Option<P
 pub fn shutdown_profiled_child_with_reaped_root_exit(
     child: &mut Child,
     profiled_pid: i32,
+    profiled_watcher: Option<&ProcessExitWatcher>,
     reaped_root_exit: Option<ProcessExit>,
 ) -> Option<ProcessExit> {
     let root_pid = match child_pid(child) {
@@ -440,17 +437,20 @@ pub fn shutdown_profiled_child_with_reaped_root_exit(
             );
         }
     }
-    if following_forked_child
-        && !matches!(
-            process_liveness(Pid::from_raw(profiled_pid)),
-            Ok(ProcessLiveness::Gone)
-        )
-    {
+    if following_forked_child {
         tracing::debug!(
             target: "chronon::session",
             profiled_pid,
-            "wrapper exited but promoted Python child still alive; killing directly"
+            has_process_watcher = profiled_watcher.is_some(),
+            "wrapper exited; signaling the promoted Python child"
         );
+        #[cfg(target_os = "linux")]
+        if let Some(watcher) = profiled_watcher {
+            if let Err(error) = watcher.kill() {
+                tracing::debug!(target: "chronon::session", profiled_pid, %error, "could not signal promoted Python child");
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
         kill_pid_best_effort(profiled_pid);
     }
     exit_status

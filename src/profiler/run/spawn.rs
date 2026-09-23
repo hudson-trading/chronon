@@ -3,6 +3,8 @@
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+use chronon_process::state::ProcessExitWatcher;
+use chronon_process::Pid;
 use chronon_python_engine::startup::{
     classify_executable_path, resolve_executable, ExecutableKind,
 };
@@ -13,8 +15,8 @@ use crate::profiler::StackMode;
 
 use super::attach::{ensure_exception_detection_supported, ExceptionDetectionUnsupported};
 use super::lifecycle::{
-    check_early_child_exit, child_pid, kill_child, shutdown_profiled_child,
-    shutdown_profiled_child_with_reaped_root_exit, EarlyChildExitError,
+    check_early_child_exit, child_pid, kill_child, shutdown_profiled_child_with_reaped_root_exit,
+    EarlyChildExitError,
 };
 use super::startup::{run_spawn_startup, StartupError, StartupProbeContext, StartupTarget};
 
@@ -101,6 +103,13 @@ pub enum SpawnBootstrapError {
         #[source]
         source: StartupError,
     },
+    #[cfg(target_os = "linux")]
+    #[error("could not retain a process handle for followed child {pid}")]
+    FollowWatcher {
+        pid: i32,
+        #[source]
+        source: chronon_process::Error,
+    },
     #[error("the spawned process exited before profiling initialization completed")]
     InitializeAfterExit {
         #[source]
@@ -139,6 +148,8 @@ impl SpawnBootstrapError {
             | Self::EarlyExit(_)
             | Self::NativeAttach { .. }
             | Self::ExceptionDetectionUnsupported(_) => None,
+            #[cfg(target_os = "linux")]
+            Self::FollowWatcher { .. } => None,
         }
     }
 }
@@ -148,6 +159,7 @@ pub struct BootstrappedTarget {
     pid: i32,
     unwinder: InitializedAnyUnwinder,
     child: Child,
+    profiled_watcher: Option<ProcessExitWatcher>,
 }
 
 impl BootstrappedTarget {
@@ -167,10 +179,16 @@ impl BootstrappedTarget {
             Ok(reaped_root_exit) => Ok(shutdown_profiled_child_with_reaped_root_exit(
                 &mut self.child,
                 self.pid,
+                self.profiled_watcher.as_ref(),
                 reaped_root_exit,
             )),
             Err(error) => {
-                shutdown_profiled_child_with_reaped_root_exit(&mut self.child, self.pid, None);
+                shutdown_profiled_child_with_reaped_root_exit(
+                    &mut self.child,
+                    self.pid,
+                    self.profiled_watcher.as_ref(),
+                    None,
+                );
                 Err(error)
             }
         }
@@ -232,6 +250,28 @@ pub fn bootstrap_spawn_target(
         pid: target_pid,
         unwinder: uninit_unwinder,
     } = startup_target;
+    let profiled_watcher = if target_pid != pid {
+        match ProcessExitWatcher::try_new(Pid::from_raw(target_pid)) {
+            Ok(watcher) => Some(watcher),
+            Err(error) => {
+                #[cfg(target_os = "linux")]
+                {
+                    drop(uninit_unwinder);
+                    kill_child(&mut child);
+                    return Err(SpawnBootstrapError::FollowWatcher {
+                        pid: target_pid,
+                        source: error,
+                    });
+                }
+                #[cfg(not(target_os = "linux"))]
+                tracing::warn!(target: "chronon::startup::spawn", target_pid, %error, "cannot retain process handle for followed child");
+                #[cfg(not(target_os = "linux"))]
+                None
+            }
+        }
+    } else {
+        None
+    };
     if target_pid != pid {
         on_event(SpawnBootstrapEvent::Following {
             target_pid,
@@ -259,7 +299,12 @@ pub fn bootstrap_spawn_target(
             // Preserve an exit observed by try_wait. If the child is still
             // running, cleanup supplies the best available exit information.
             let wait_result = child.try_wait();
-            let shutdown_exit = shutdown_profiled_child(&mut child, target_pid);
+            let shutdown_exit = shutdown_profiled_child_with_reaped_root_exit(
+                &mut child,
+                target_pid,
+                profiled_watcher.as_ref(),
+                None,
+            );
             return Err(match wait_result {
                 Ok(Some(status)) => SpawnBootstrapError::InitializeAfterExit { source, status },
                 Ok(None) => SpawnBootstrapError::Initialize {
@@ -282,7 +327,12 @@ pub fn bootstrap_spawn_target(
             pid = target_pid,
             "spawn startup unwinder does not support requested exception mode"
         );
-        shutdown_profiled_child(&mut child, target_pid);
+        shutdown_profiled_child_with_reaped_root_exit(
+            &mut child,
+            target_pid,
+            profiled_watcher.as_ref(),
+            None,
+        );
         return Err(error.into());
     }
     tracing::debug!(
@@ -294,5 +344,6 @@ pub fn bootstrap_spawn_target(
         pid: target_pid,
         unwinder,
         child,
+        profiled_watcher,
     })
 }

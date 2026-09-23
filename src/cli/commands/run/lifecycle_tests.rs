@@ -1,5 +1,5 @@
 #[cfg(target_os = "linux")]
-use super::shutdown_profiled_child;
+use super::shutdown_profiled_child_with_reaped_root_exit;
 use super::{kill_direct_children_best_effort, kill_pid_best_effort, ProcessWatch};
 use chronon_process::state::{process_liveness, ProcessLiveness};
 use chronon_process::Pid;
@@ -123,6 +123,8 @@ fn shutdown_profiled_child_kills_reparented_python_child() {
     let mut line = String::new();
     reader.read_line(&mut line).expect("read child pid");
     let child_pid: i32 = line.trim().parse().expect("parse child pid");
+    let watcher = chronon_process::state::ProcessExitWatcher::try_new(Pid::from_raw(child_pid))
+        .expect("retain followed child handle");
 
     wrapper.wait().expect("wrapper exits on its own");
     assert!(
@@ -130,7 +132,7 @@ fn shutdown_profiled_child_kills_reparented_python_child() {
         "backgrounded child {child_pid} should outlive the wrapper"
     );
 
-    shutdown_profiled_child(&mut wrapper, child_pid);
+    shutdown_profiled_child_with_reaped_root_exit(&mut wrapper, child_pid, Some(&watcher), None);
     // SIGKILL delivery to the reparented child is async, so poll briefly.
     wait_until_all_gone(&[child_pid], Duration::from_secs(5));
 
