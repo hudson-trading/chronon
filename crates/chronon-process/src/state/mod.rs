@@ -97,6 +97,16 @@ impl ProcessExitWatcher {
         }
         Ok(state)
     }
+
+    /// Send SIGKILL to this exact process, even if its numeric PID was reused.
+    ///
+    /// # Errors
+    ///
+    /// Returns the kernel error when signaling through the pidfd fails.
+    #[cfg(target_os = "linux")]
+    pub fn kill(&self) -> Result<()> {
+        self.inner.kill()
+    }
 }
 
 /// Snapshot of a process's on-disk executable and a best-effort marker used to

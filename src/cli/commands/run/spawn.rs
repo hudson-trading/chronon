@@ -186,6 +186,13 @@ fn bootstrap_failure(request: &SpawnRequest<'_>, error: SpawnBootstrapError) -> 
             ),
             exit,
         ),
+        #[cfg(target_os = "linux")]
+        SpawnBootstrapError::FollowWatcher { pid, source } => BootstrapFailure::new(
+            CliDiagnostic::error(format!(
+                "Chronon couldn't safely follow Python child {pid}."
+            ))
+            .cause(source.to_string()),
+        ),
         SpawnBootstrapError::InitializeAfterExit { status, .. } => {
             BootstrapFailure::with_exit(
                 CliDiagnostic::error("The spawned process exited before profiling could start.")

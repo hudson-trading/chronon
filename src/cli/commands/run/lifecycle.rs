@@ -21,7 +21,7 @@ use crate::subprocess_tracker;
 use super::RunConfig;
 
 #[cfg(all(test, target_os = "linux"))]
-use crate::profiler::run::lifecycle::shutdown_profiled_child;
+use crate::profiler::run::lifecycle::shutdown_profiled_child_with_reaped_root_exit;
 use crate::profiler::run::lifecycle::EarlyChildExitError;
 #[cfg(test)]
 use crate::profiler::run::lifecycle::{
