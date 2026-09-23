@@ -93,6 +93,19 @@ enum FrameStructureError {
     InvalidInitialFrame { address: usize },
 }
 
+/// Keep resource-limit failures visible even when a racing thread can be skipped.
+pub(super) fn is_frame_walk_limit(error: &Error) -> bool {
+    chronon_process::error_chain(error).any(|source| {
+        matches!(
+            source.downcast_ref::<FrameStructureError>(),
+            Some(
+                FrameStructureError::TooManyFrames { .. }
+                    | FrameStructureError::TooManyChunks { .. }
+            )
+        )
+    })
+}
+
 fn invalid_frame_structure(source: FrameStructureError) -> Error {
     Error::InvalidPythonStructure {
         structure: "frame stack",
