@@ -17,7 +17,7 @@ use chronon_formats::collectors::FrameFilters;
 use crate::cli::commands::replay::{run_merge_from_bundle, MergeBundleOutcome};
 use crate::cli::control_transport::{self as control, ControlCommand};
 use crate::cli::output::{
-    fatal_with, internal_subprocess_profiler_active, output_write_error_diagnostic,
+    internal_subprocess_profiler_active, output_write_error_diagnostic,
     pyroscope_upload_error_diagnostic, symbols, target_error_diagnostic, warn_with,
     write_profile_summary, write_status_line, write_summary_line, CliDiagnostic,
 };
@@ -113,7 +113,7 @@ pub(super) fn run_profiling_session(
     }
 
     let mut tracker_handle = if session.config.subprocesses {
-        start_subprocess_tracker(session.pid, session.running.clone(), session.config)
+        start_subprocess_tracker(session.pid, session.running.clone(), session.config)?
     } else {
         None
     };
@@ -200,7 +200,7 @@ fn run_profiling_loop(
             .cause(source.to_string()));
         }
         Err(profiler_session::PrepareRunCollectorError::Collector(source)) => {
-            fatal_with(collector_creation_diagnostic(source, collector_format))
+            return Err(collector_creation_diagnostic(source, collector_format));
         }
     };
 
@@ -241,23 +241,26 @@ fn run_profiling_loop(
             }
         })?;
 
-    let mut control_channel = session.config.control.as_ref().map(|spec| {
-        let channel = control::parse_control_spec(spec).unwrap_or_else(|err| {
-            fatal_with(
+    let mut control_channel = session
+        .config
+        .control
+        .as_ref()
+        .map(|spec| -> Result<_, CliDiagnostic> {
+            let channel = control::parse_control_spec(spec).map_err(|err| {
                 CliDiagnostic::error("Chronon couldn't create the control channel.")
                     .cause(err.to_string())
-                    .fix("Check the control-channel path/spec and make sure the directory exists."),
-            )
-        });
-        if !internal_subprocess_profiler_active() {
-            write_status_line(format_args!(
-                "{} Control channel listening on {}",
-                symbols::BULLET.cyan(),
-                channel.path().display()
-            ));
-        }
-        channel
-    });
+                    .fix("Check the control-channel path/spec and make sure the directory exists.")
+            })?;
+            if !internal_subprocess_profiler_active() {
+                write_status_line(format_args!(
+                    "{} Control channel listening on {}",
+                    symbols::BULLET.cyan(),
+                    channel.path().display()
+                ));
+            }
+            Ok(channel)
+        })
+        .transpose()?;
 
     // Each subprocess profiler exposes a socket here for snapshot fan-out.
     let child_control_dir = (session.config.control.is_some() && session.config.subprocesses)
