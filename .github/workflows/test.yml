@@ -872,6 +872,7 @@ jobs:
           packages=(
             -p chronon
             -p chronon-formats
+            -p chronon-model
             -p chronon-native-engine
             -p chronon-python-engine
             -p chronon-process
@@ -900,6 +901,7 @@ jobs:
           packages=(
             -p chronon
             -p chronon-formats
+            -p chronon-model
             -p chronon-native-engine
             -p chronon-python-engine
             -p chronon-process
