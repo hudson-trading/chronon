@@ -9,7 +9,7 @@ use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Receiver;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 const STREAM_CHANNEL_CAPACITY: usize = 128;
 
@@ -35,11 +35,11 @@ impl SampleRecord {
     }
 }
 
-#[pyclass(module = "chronon.types", unsendable)]
+#[pyclass(module = "chronon.types")]
 /// Iterator/context manager that yields live `SampleRecord` values.
 pub(crate) struct ProcessRecordStream {
     worker: BackgroundWorker,
-    receiver: Option<Receiver<Result<SampleRecord, SamplingError>>>,
+    receiver: Mutex<Option<Receiver<Result<SampleRecord, SamplingError>>>>,
 }
 
 #[pymethods]
@@ -63,7 +63,12 @@ impl ProcessRecordStream {
     }
 
     fn __next__(&mut self, py: Python<'_>) -> PyResult<Option<SampleRecord>> {
-        let Some(receiver) = self.receiver.take() else {
+        let Some(receiver) = self
+            .receiver
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        else {
             // Preserve iterator contract: exhausted iterators keep returning
             // StopIteration instead of switching to RuntimeError.
             return Ok(None);
@@ -74,17 +79,26 @@ impl ProcessRecordStream {
             let result = receiver.recv();
             (receiver, result)
         });
-        self.receiver = Some(receiver);
+        *self
+            .receiver
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner) = Some(receiver);
 
         match result {
             Ok(Ok(record)) => Ok(Some(record)),
             Ok(Err(error)) => {
-                self.receiver.take();
+                self.receiver
+                    .get_mut()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .take();
                 self.worker.join(py, "sampling thread panicked")?;
                 Err(error.into())
             }
             Err(_) => {
-                self.receiver.take();
+                self.receiver
+                    .get_mut()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .take();
                 self.worker.join(py, "sampling thread panicked")?;
                 Ok(None)
             }
@@ -111,7 +125,10 @@ impl ProcessRecordStream {
     fn close_receiver(&mut self) {
         self.worker.cancel();
         // Drop the receiver first to unblock the sender.
-        self.receiver.take();
+        self.receiver
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
     }
 }
 
@@ -194,6 +211,6 @@ pub(crate) fn stream_process(
 
     Ok(ProcessRecordStream {
         worker: BackgroundWorker::new(cancel, handle),
-        receiver: Some(receiver),
+        receiver: Mutex::new(Some(receiver)),
     })
 }
