@@ -105,7 +105,9 @@ impl ProcessController {
         let mut first_error = self.drain_events_internal().err();
         let mut made_progress = self.threads.len() != before_drain;
 
-        let tids: Vec<i32> = self.threads.keys().copied().collect();
+        // A worker can exec into the leader's TID. Keep the leader traced
+        // until every worker has detached so the new image remains reachable.
+        let tids: Vec<i32> = self.threads.keys().rev().copied().collect();
         for tid in tids {
             match self.detach_unobserved_stop(tid) {
                 Ok(detached) => made_progress |= detached,
