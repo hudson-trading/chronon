@@ -17,7 +17,8 @@ mod reap;
 pub use reap::{reap_process, ReapProcessOutcome};
 
 use ptrace_wait::{
-    map_proc_task_read_error, ptrace_error, ptrace_listen, thread_is_terminal, waitpid_tid_only,
+    map_proc_task_read_error, ptrace_error, ptrace_listen, thread_is_terminal, thread_is_zombie,
+    waitpid_tid_only,
 };
 
 use crate::{Error, ProcessExit, Result};
@@ -318,11 +319,13 @@ impl ProcessController {
     /// Thread creation can race with the scan, so this repeats the scan until
     /// it finds no new threads. Later sampling calls also scan at a fixed rate.
     pub fn seize_all_threads(&mut self) -> Result<()> {
-        if self.threads.is_empty() && matches!(self.seize_one_thread(self.pid)?, SeizeOutcome::Gone)
-        {
-            return Err(chronon_process::Error::ProcessNotFound { pid: self.pid }.into());
+        if self.threads.is_empty() {
+            self.seize_one_thread(self.pid)?;
         }
         self.seize_untracked_threads(ThreadScan::Initial)?;
+        if self.threads.is_empty() {
+            return Err(chronon_process::Error::ProcessNotFound { pid: self.pid }.into());
+        }
         self.next_thread_discovery = Some(Instant::now() + THREAD_DISCOVERY_INTERVAL);
         debug!(
             target: "chronon::ptrace::attach",
@@ -858,9 +861,14 @@ impl ProcessController {
                         if timeout.is_zero() {
                             return Ok(DeferredThreadStop::Pending(generation));
                         }
-                        // A zombie may still have an uncollected exit status.
-                        // Keep it tracked until waitpid reports a terminal status
-                        // or ECHILD, so later drains can finish reaping it.
+                        // A delayed-zombie leader cannot report the requested
+                        // stop while other threads remain alive.
+                        if thread_is_zombie(self.pid, target) {
+                            self.threads.remove(&target);
+                            return Err(Error::ThreadNotFound {
+                                tid: NativeThreadId::try_from(target)?,
+                            });
+                        }
                         if chronon_process::state::process_liveness(nix::unistd::Pid::from_raw(
                             self.pid,
                         ))? == chronon_process::state::ProcessLiveness::Gone
