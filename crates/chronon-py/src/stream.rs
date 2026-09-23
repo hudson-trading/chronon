@@ -63,6 +63,7 @@ impl ProcessRecordStream {
     }
 
     fn __next__(&mut self, py: Python<'_>) -> PyResult<Option<SampleRecord>> {
+        self.worker.check_process()?;
         let Some(receiver) = self
             .receiver
             .get_mut()
@@ -107,6 +108,7 @@ impl ProcessRecordStream {
 
     /// Stop the stream and wait for the background sampling thread to exit.
     fn close(&mut self, py: Python<'_>) -> PyResult<()> {
+        self.worker.check_process()?;
         self.close_receiver();
         self.worker.join(py, "sampling thread panicked")
     }
@@ -123,6 +125,9 @@ impl ProcessRecordStream {
 
 impl ProcessRecordStream {
     fn close_receiver(&mut self) {
+        if !self.worker.is_creator_process() {
+            return;
+        }
         self.worker.cancel();
         // Drop the receiver first to unblock the sender.
         self.receiver
