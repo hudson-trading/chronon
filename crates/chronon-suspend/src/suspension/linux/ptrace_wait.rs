@@ -3,8 +3,6 @@
 use crate::Error;
 use chronon_process::state::{is_terminal_linux_state, proc_stat_state};
 use nix::libc;
-use nix::sys::ptrace;
-use nix::sys::signal::Signal;
 use nix::sys::wait::{waitpid, WaitPidFlag, WaitStatus};
 use nix::unistd::Pid;
 use std::time::Duration;
@@ -79,21 +77,6 @@ pub(super) fn waitpid_tid_only(tid: Pid, flags: Option<WaitPidFlag>) -> nix::Res
         "waitpid_tid_only called with non-positive tid: {tid}"
     );
     waitpid(tid, flags)
-}
-
-/// Distinguish a group-stop from a signal-delivery stop.
-pub(super) fn is_group_stop(tid: i32, signal: Signal) -> bool {
-    let stopping = matches!(
-        signal,
-        Signal::SIGSTOP | Signal::SIGTSTP | Signal::SIGTTIN | Signal::SIGTTOU
-    );
-    // PTRACE_GETSIGINFO returns EINVAL for a group-stop. It succeeds for a
-    // signal-delivery stop carrying the same stopping signal.
-    stopping
-        && matches!(
-            ptrace::getsiginfo(Pid::from_raw(tid)),
-            Err(nix::errno::Errno::EINVAL)
-        )
 }
 
 /// Yield on short stalls, then sleep if detach stops making progress.
