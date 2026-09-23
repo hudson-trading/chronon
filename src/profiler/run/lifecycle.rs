@@ -412,7 +412,8 @@ pub fn shutdown_profiled_child_with_reaped_root_exit(
                 "wrapper outlived grace period; killing its direct children so it can reap them and exit"
             );
             kill_direct_children_best_effort(root_pid);
-            if wait_for_child_exit(child, FORCED_CHILD_EXIT_TIMEOUT).is_ok() {
+            if let Ok(waited_exit) = wait_for_child_exit(child, FORCED_CHILD_EXIT_TIMEOUT) {
+                exit_status = waited_exit.or(exit_status);
                 break 'shutdown;
             }
         } else {
@@ -422,6 +423,10 @@ pub fn shutdown_profiled_child_with_reaped_root_exit(
                 "profiled child outlived grace period; killing descendant tree before forced kill"
             );
             kill_descendants(root_pid);
+            if let Ok(waited_exit) = wait_for_child_exit(child, FORCED_CHILD_EXIT_TIMEOUT) {
+                exit_status = waited_exit.or(exit_status);
+                break 'shutdown;
+            }
         }
 
         if let Err(error) = child.kill() {
