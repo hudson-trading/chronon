@@ -41,6 +41,9 @@ impl BackgroundWorker {
 
     pub(crate) fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
+        if let Some(handle) = &self.handle {
+            handle.thread().unpark();
+        }
     }
 
     pub(crate) fn is_open(&self) -> bool {
