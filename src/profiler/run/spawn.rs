@@ -1,9 +1,11 @@
 //! Command resolution, spawning, and startup bootstrapping for profiling targets.
 
+use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use chronon_process::state::ProcessExitWatcher;
+#[cfg(target_os = "linux")]
 use chronon_process::Pid;
 use chronon_python_engine::startup::{
     classify_executable_path, resolve_executable, ExecutableKind,
@@ -15,8 +17,8 @@ use crate::profiler::StackMode;
 
 use super::attach::{ensure_exception_detection_supported, ExceptionDetectionUnsupported};
 use super::lifecycle::{
-    check_early_child_exit, child_pid, kill_child, shutdown_profiled_child_with_reaped_root_exit,
-    EarlyChildExitError,
+    check_early_child_exit, child_pid, kill_spawned_child,
+    shutdown_profiled_child_with_reaped_root_exit, try_reap_spawned_child, EarlyChildExitError,
 };
 use super::startup::{run_spawn_startup, StartupError, StartupProbeContext, StartupTarget};
 
@@ -71,6 +73,8 @@ impl<'a> SpawnRequest<'a> {
             .stdin(Stdio::null())
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit());
+
+        command.process_group(0);
 
         command.spawn()
     }
@@ -209,7 +213,7 @@ pub fn bootstrap_spawn_target(
 ) -> Result<BootstrappedTarget, SpawnBootstrapError> {
     let mut child = request.spawn().map_err(SpawnBootstrapError::Spawn)?;
     let pid = child_pid(&child).map_err(|error| {
-        kill_child(&mut child);
+        kill_spawned_child(&mut child);
         SpawnBootstrapError::ProcessId(error)
     })?;
     tracing::debug!(
@@ -229,7 +233,12 @@ pub fn bootstrap_spawn_target(
 
     let startup_target = if request.stack_mode == StackMode::NativeOnly {
         std::thread::sleep(Duration::from_millis(50));
-        check_early_child_exit(&mut child)?;
+        if let Err(error) = check_early_child_exit(&mut child) {
+            if !matches!(error, EarlyChildExitError::Exited { .. }) {
+                kill_spawned_child(&mut child);
+            }
+            return Err(error.into());
+        }
         tracing::debug!(
             target: "chronon::startup::spawn",
             pid,
@@ -237,7 +246,7 @@ pub fn bootstrap_spawn_target(
         );
         let unwinder =
             AnyUnwinder::create_native_only_deferred(pid, unwinder_config).map_err(|source| {
-                kill_child(&mut child);
+                kill_spawned_child(&mut child);
                 SpawnBootstrapError::NativeAttach { pid, source }
             })?;
         StartupTarget::new(pid, unwinder)
@@ -250,28 +259,24 @@ pub fn bootstrap_spawn_target(
         pid: target_pid,
         unwinder: uninit_unwinder,
     } = startup_target;
+    #[cfg(target_os = "linux")]
     let profiled_watcher = if target_pid != pid {
         match ProcessExitWatcher::try_new(Pid::from_raw(target_pid)) {
             Ok(watcher) => Some(watcher),
             Err(error) => {
-                #[cfg(target_os = "linux")]
-                {
-                    drop(uninit_unwinder);
-                    kill_child(&mut child);
-                    return Err(SpawnBootstrapError::FollowWatcher {
-                        pid: target_pid,
-                        source: error,
-                    });
-                }
-                #[cfg(not(target_os = "linux"))]
-                tracing::warn!(target: "chronon::startup::spawn", target_pid, %error, "cannot retain process handle for followed child");
-                #[cfg(not(target_os = "linux"))]
-                None
+                drop(uninit_unwinder);
+                kill_spawned_child(&mut child);
+                return Err(SpawnBootstrapError::FollowWatcher {
+                    pid: target_pid,
+                    source: error,
+                });
             }
         }
     } else {
         None
     };
+    #[cfg(target_os = "macos")]
+    let profiled_watcher = None;
     if target_pid != pid {
         on_event(SpawnBootstrapEvent::Following {
             target_pid,
@@ -298,7 +303,7 @@ pub fn bootstrap_spawn_target(
         Err(source) => {
             // Preserve an exit observed by try_wait. If the child is still
             // running, cleanup supplies the best available exit information.
-            let wait_result = child.try_wait();
+            let wait_result = try_reap_spawned_child(&mut child);
             let shutdown_exit = shutdown_profiled_child_with_reaped_root_exit(
                 &mut child,
                 target_pid,
