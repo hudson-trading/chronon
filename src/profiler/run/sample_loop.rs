@@ -329,7 +329,10 @@ fn run<S: CaptureSink>(
             }
             Pacing::SleepAfterSample => {
                 if let Some(interval) = timing.sample_interval.filter(|_| needs_sleep) {
-                    std::thread::sleep(interval);
+                    std::thread::park_timeout(interval);
+                    if frontend.interrupted() {
+                        break;
+                    }
                 }
                 needs_sleep = true;
             }

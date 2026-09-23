@@ -195,7 +195,7 @@ impl Drop for JobCompletionGuard {
     }
 }
 
-#[pyclass(module = "chronon.types")]
+#[pyclass(module = "chronon.types", weakref)]
 /// Handle for a background profiling job writing to a file.
 pub(crate) struct ProfileProcessJob {
     worker: BackgroundWorker,
