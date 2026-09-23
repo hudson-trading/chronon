@@ -21,6 +21,15 @@ pub(super) fn detach_timeout_for_thread_count(thread_count: usize) -> Duration {
         .min(DETACH_TOTAL_TIMEOUT_CAP)
 }
 
+/// A group leader can remain a zombie while its other threads run. It cannot
+/// accept another ptrace stop or detach request in that state.
+pub(super) fn thread_is_zombie(pid: i32, tid: i32) -> bool {
+    std::fs::read(format!("/proc/{pid}/task/{tid}/stat"))
+        .ok()
+        .and_then(|stat| proc_stat_state(&stat))
+        == Some(b'Z')
+}
+
 /// Return true when procfs shows a terminal thread state or no thread entry.
 pub(super) fn thread_is_terminal(pid: i32, tid: i32) -> bool {
     match std::fs::read(format!("/proc/{pid}/task/{tid}/stat")) {

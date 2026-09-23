@@ -8,8 +8,8 @@ use super::*;
 impl ProcessController {
     /// Update tracking after one ptrace detach attempt.
     ///
-    /// ESRCH is final only when a terminal wait or ECHILD confirms that
-    /// ownership ended. A zombie may still need its exit status collected.
+    /// ESRCH is final when a terminal wait, ECHILD, or a delayed-zombie
+    /// leader confirms that this thread cannot be detached.
     fn handle_detach_result(&mut self, tid: i32, result: nix::Result<()>) -> bool {
         match result {
             Ok(()) | Err(nix::errno::Errno::ECHILD) => {
@@ -17,7 +17,7 @@ impl ProcessController {
                 true
             }
             Err(nix::errno::Errno::ESRCH) => {
-                if self.reap_detach_race(tid) {
+                if self.reap_detach_race(tid) || thread_is_zombie(self.pid, tid) {
                     self.threads.remove(&tid);
                     true
                 } else {
