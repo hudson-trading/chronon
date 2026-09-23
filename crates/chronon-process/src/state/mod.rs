@@ -19,6 +19,9 @@ use self::macos as platform;
 
 pub use chronon_model::CpuState;
 
+#[cfg(target_os = "macos")]
+pub use self::macos::child_has_exited_without_reaping;
+
 /// Current process liveness as observed by an authoritative platform watcher.
 #[derive(Debug, PartialEq)]
 pub enum ProcessExitState {
