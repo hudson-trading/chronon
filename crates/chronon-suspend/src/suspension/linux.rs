@@ -7,8 +7,8 @@
 //! explicitly seized at a bounded cadence while sampling.
 //!
 //! Group-stops (from SIGSTOP/SIGTSTP/SIGTTIN/SIGTTOU) require `PTRACE_LISTEN`
-//! instead of `PTRACE_CONT` for seized threads. We detect them via `getsiginfo`
-//! returning `EINVAL` (per ptrace(2): group-stop has no siginfo).
+//! instead of `PTRACE_CONT` for seized threads. The wait status distinguishes
+//! their `PTRACE_EVENT_STOP` from signal-delivery stops.
 
 mod detach;
 mod ptrace_wait;
@@ -17,8 +17,7 @@ mod reap;
 pub use reap::{reap_process, ReapProcessOutcome};
 
 use ptrace_wait::{
-    is_group_stop, map_proc_task_read_error, ptrace_error, ptrace_listen, thread_is_terminal,
-    waitpid_tid_only,
+    map_proc_task_read_error, ptrace_error, ptrace_listen, thread_is_terminal, waitpid_tid_only,
 };
 
 use crate::{Error, ProcessExit, Result};
@@ -829,7 +828,7 @@ impl ProcessController {
             },
             WaitStatus::Stopped(pid, sig) => WaitStatusKind::Stop {
                 pid,
-                reason: self.classify_stop(tid, sig),
+                reason: self.classify_stop(sig),
             },
             WaitStatus::PtraceEvent(pid, _, _) => WaitStatusKind::Stop {
                 pid,
@@ -939,21 +938,22 @@ impl ProcessController {
         if sig == Signal::SIGTRAP {
             return StopReason::Interrupted;
         }
-
-        self.classify_stop(tid, sig)
+        if matches!(
+            sig,
+            Signal::SIGSTOP | Signal::SIGTSTP | Signal::SIGTTIN | Signal::SIGTTOU
+        ) {
+            trace!(target: "chronon::ptrace::event", tid, ?sig, "group-stop detected");
+            return StopReason::GroupStop;
+        }
+        StopReason::Signal(sig)
     }
 
-    fn classify_stop(&self, tid: i32, sig: Signal) -> StopReason {
+    fn classify_stop(&self, sig: Signal) -> StopReason {
         if sig == Signal::SIGTRAP {
             // PTRACE_SEIZE suppresses the legacy exec trap. Interrupts and
             // other ptrace events are classified separately, so an ordinary
             // SIGTRAP stop must reach the tracee, including breakpoint traps.
             return StopReason::Signal(sig);
-        }
-
-        if is_group_stop(tid, sig) {
-            trace!(target: "chronon::ptrace::event", tid, ?sig, "group-stop detected");
-            return StopReason::GroupStop;
         }
 
         StopReason::Signal(sig)
