@@ -205,6 +205,15 @@ impl ChildGuard {
             .arg("30")
             .spawn()
             .expect("failed to spawn sleep fixture");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while std::fs::read_link(format!("/proc/{}/exe", child.id()))
+            .ok()
+            .is_none_or(|path| path.file_name() != Some(std::ffi::OsStr::new("sleep")))
+        {
+            assert!(Instant::now() < deadline, "sleep fixture did not exec");
+            std::thread::yield_now();
+        }
+        wait_for_task_state(i32::try_from(child.id()).unwrap(), b'S');
         Self { child }
     }
 

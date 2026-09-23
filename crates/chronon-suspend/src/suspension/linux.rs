@@ -349,7 +349,7 @@ impl ProcessController {
 
         let nix_tid = Pid::from_raw(tid);
 
-        match ptrace::seize(nix_tid, ptrace::Options::empty()) {
+        match ptrace::seize(nix_tid, ptrace::Options::PTRACE_O_TRACEEXEC) {
             Ok(()) => {
                 debug!(target: "chronon::ptrace::thread", tid, "seize successful");
             }
@@ -682,6 +682,13 @@ impl ProcessController {
                 first_error.get_or_insert(error);
             }
         }
+        // A non-leader exec reports its event under the leader TID even if
+        // that leader was no longer tracked when the worker entered execve.
+        if !self.threads.contains_key(&self.pid) {
+            if let Err(error) = self.drain_one_thread(self.pid) {
+                first_error.get_or_insert(error);
+            }
+        }
 
         tids.clear();
         self.poll_tids = tids;
@@ -733,6 +740,7 @@ impl ProcessController {
     }
 
     fn dispatch_drain_status(&mut self, tid: i32, status: WaitStatus) -> Result<()> {
+        self.observe_exec_event(tid, status)?;
         let pending_generation = self.pending_stop_generation(tid);
 
         match self.classify_wait_status(tid, status) {
@@ -757,6 +765,35 @@ impl ProcessController {
             }
             WaitStatusKind::Ignored => Ok(()),
         }
+    }
+
+    fn observe_exec_event(&mut self, waited_tid: i32, status: WaitStatus) -> Result<()> {
+        let WaitStatus::PtraceEvent(pid, _, libc::PTRACE_EVENT_EXEC) = status else {
+            return Ok(());
+        };
+        if pid.as_raw() != waited_tid {
+            return Ok(());
+        }
+        let old_tid = ptrace::getevent(pid)
+            .map_err(|error| ptrace_error(format!("read exec event for thread {pid}"), error))?;
+        let old_tid =
+            i32::try_from(old_tid).map_err(|_| Error::IntegerOverflow("exec thread ID"))?;
+        if old_tid != pid.as_raw() {
+            self.threads.remove(&old_tid);
+        }
+        if !matches!(
+            self.threads.get(&pid.as_raw()),
+            Some(ThreadState::Running { .. } | ThreadState::PendingStop { .. })
+        ) {
+            let generation = self.next_stop_generation;
+            self.next_stop_generation = generation
+                .checked_add(1)
+                .ok_or(Error::IntegerOverflow("thread stop generation"))?;
+            self.threads
+                .insert(pid.as_raw(), ThreadState::Running { generation });
+        }
+        debug!(target: "chronon::ptrace::thread", pid = pid.as_raw(), old_tid, "thread exec transition");
+        Ok(())
     }
 
     fn reconcile_resume_esrch(&mut self, tid: i32, generation: u64) -> Result<ResumeAfterEsrch> {
@@ -907,6 +944,7 @@ impl ProcessController {
                 }
             };
 
+            self.observe_exec_event(target, status)?;
             match self.classify_wait_status(target, status) {
                 WaitStatusKind::Stop { reason, .. } => {
                     return self
