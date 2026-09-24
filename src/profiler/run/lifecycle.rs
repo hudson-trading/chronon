@@ -347,12 +347,11 @@ pub fn check_early_child_exit(child: &mut Child) -> Result<(), EarlyChildExitErr
     Err(EarlyChildExitError::Exited { status, exit })
 }
 
-/// Reap a finished target. On macOS, stop its group before releasing the root PID.
+/// Reap a finished target after stopping its group, before releasing the root PID.
 /// The child must have been started by `SpawnRequest` in its own process group.
 pub(super) fn try_reap_spawned_child(
     child: &mut Child,
 ) -> std::io::Result<Option<std::process::ExitStatus>> {
-    #[cfg(target_os = "macos")]
     match chronon_process::state::child_has_exited_without_reaping(child) {
         Ok(false) => return Ok(None),
         Ok(true) => kill_group_best_effort(child.id() as i32),

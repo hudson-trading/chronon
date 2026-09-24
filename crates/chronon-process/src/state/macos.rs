@@ -182,29 +182,3 @@ pub(super) fn thread_cpu_state(pid: i32, handle: LibprocThreadHandle) -> CpuStat
         CpuState::Idle
     }
 }
-
-/// Check for child exit without releasing its PID or collecting its status.
-/// Returns `ECHILD` if the child has already been reaped.
-pub fn child_has_exited_without_reaping(child: &std::process::Child) -> std::io::Result<bool> {
-    loop {
-        // SAFETY: siginfo_t is plain C data with a valid all-zero representation.
-        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-        // SAFETY: info is a valid writable buffer. WNOWAIT leaves the child
-        // unreaped so its PID stays reserved until the caller collects it.
-        let result = unsafe {
-            libc::waitid(
-                libc::P_PID,
-                child.id(),
-                &mut info,
-                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
-            )
-        };
-        if result == 0 {
-            return Ok(info.si_pid != 0);
-        }
-        let error = std::io::Error::last_os_error();
-        if error.kind() != std::io::ErrorKind::Interrupted {
-            return Err(error);
-        }
-    }
-}
