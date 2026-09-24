@@ -17,6 +17,7 @@ from ._native import profile_process as _profile_process
 _PROFILE_SELF_WAIT_TIMEOUT_SECS = 10.0
 _PROFILE_SELF_DURATION_GRACE_SECS = 5.0
 _live_jobs: weakref.WeakSet[types.ProfileProcessJob] = weakref.WeakSet()
+os.register_at_fork(after_in_child=_live_jobs.clear)
 
 
 @atexit.register
