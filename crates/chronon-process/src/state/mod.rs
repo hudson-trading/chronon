@@ -19,8 +19,36 @@ use self::macos as platform;
 
 pub use chronon_model::CpuState;
 
-#[cfg(target_os = "macos")]
-pub use self::macos::child_has_exited_without_reaping;
+/// Check for child exit without releasing its PID or collecting its status.
+/// Returns `ECHILD` if the child has already been reaped.
+pub fn child_has_exited_without_reaping(child: &std::process::Child) -> std::io::Result<bool> {
+    loop {
+        // SAFETY: siginfo_t is plain C data with a valid all-zero representation.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        // SAFETY: info is a valid writable buffer. WNOWAIT leaves the child
+        // unreaped so its PID stays reserved until the caller collects it.
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                child.id(),
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        if result == 0 {
+            #[cfg(target_os = "linux")]
+            // SAFETY: a successful waitid initializes the SIGCHLD fields.
+            let pid = unsafe { info.si_pid() };
+            #[cfg(target_os = "macos")]
+            let pid = info.si_pid;
+            return Ok(pid != 0);
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+}
 
 /// Current process liveness as observed by an authoritative platform watcher.
 #[derive(Debug, PartialEq)]
