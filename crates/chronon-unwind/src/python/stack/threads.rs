@@ -4,7 +4,7 @@
 //! we query the shared `chronon_process::state` backend for OS thread state.
 
 use crate::python::stack::frames::{
-    collect_frames, is_frame_walk_limit, CollectedFrames, FrameReuseInput, FrameWalkContext,
+    collect_frames, is_unmapped_frame_read, CollectedFrames, FrameReuseInput, FrameWalkContext,
 };
 use crate::python::stack::prefetch::read_frame_then_tstate;
 use crate::python::stack::prefetch::{FrameReadBuffer, FrameSnapshot, ThreadStateSnapshot};
@@ -604,12 +604,14 @@ pub(crate) fn unwind_stack_for_thread<P: ProcessMemory>(
     );
     let collected_frames = match collected_frames {
         Ok(frames) => frames,
-        Err(error) if !unwinder_state.profiling_config.blocking && !is_frame_walk_limit(&error) => {
+        Err(error)
+            if !unwinder_state.profiling_config.blocking && is_unmapped_frame_read(&error) =>
+        {
             tracing::debug!(
                 thread_id = %tid,
                 tstate = format_args!("0x{:x}", current_tstate.as_usize()),
                 %error,
-                "skipping thread after frame-walk failure"
+                "skipping thread after unmapped frame read"
             );
             return Ok(ThreadUnwindResult {
                 thread_info: None,
@@ -705,3 +707,7 @@ mod tests {
         assert!(!ThreadStatus::empty().should_skip(ProfilingMode::All));
     }
 }
+
+#[cfg(test)]
+#[path = "threads_tests.rs"]
+mod frame_read_tests;
