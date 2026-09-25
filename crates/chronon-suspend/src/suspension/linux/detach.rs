@@ -109,6 +109,9 @@ impl ProcessController {
         // until every worker has detached so the new image remains reachable.
         let tids: Vec<i32> = self.threads.keys().rev().copied().collect();
         for tid in tids {
+            if tid == self.pid && self.threads.len() > 1 {
+                continue;
+            }
             match self.detach_unobserved_stop(tid) {
                 Ok(detached) => made_progress |= detached,
                 Err(error) => {
