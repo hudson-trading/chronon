@@ -90,7 +90,43 @@ impl InitializedAnyUnwinder {
         }
     }
 
-    #[must_use]
+    /// Raw single-thread capture for the deferred native pipeline (GPU
+    /// launch attribution). Returns the batch and whether the thread was
+    /// captured.
+    pub(crate) fn capture_thread_deferred(
+        &mut self,
+        state: &mut chronon_unwind::DeferredCaptureState,
+        reuse: chronon_unwind::CapturedSampleBatch,
+        thread_id: chronon_process::NativeThreadId,
+    ) -> (chronon_unwind::CapturedSampleBatch, bool, Result<()>) {
+        match self {
+            InitializedAnyUnwinder::Hybrid(unwinder) => {
+                unwinder.capture_thread_deferred(state, reuse, thread_id)
+            }
+            #[cfg(target_os = "linux")]
+            InitializedAnyUnwinder::NativeOnly(unwinder) => {
+                unwinder.capture_thread_deferred(state, reuse, thread_id)
+            }
+            #[cfg(not(target_os = "linux"))]
+            InitializedAnyUnwinder::NativeOnly(_) => (reuse, false, Ok(())),
+            InitializedAnyUnwinder::Python(_) => {
+                (reuse, false, Err(chronon::Error::NativeCaptureDisabled))
+            }
+        }
+    }
+
+    /// On-demand Python stack of one thread, for GPU launch attribution.
+    pub(crate) fn sample_thread_python(
+        &mut self,
+        thread_id: chronon_process::NativeThreadId,
+    ) -> Result<Option<chronon_unwind::FrameList>> {
+        match self {
+            InitializedAnyUnwinder::Python(unwinder) => unwinder.sample_thread_python(thread_id),
+            InitializedAnyUnwinder::Hybrid(unwinder) => unwinder.sample_thread_python(thread_id),
+            InitializedAnyUnwinder::NativeOnly(_) => Ok(None),
+        }
+    }
+
     pub(crate) fn allows_exec_transitions(&self) -> bool {
         matches!(self, InitializedAnyUnwinder::NativeOnly(_))
     }
@@ -337,3 +373,18 @@ impl_native_only_init_unwinder!(
     CoreNativeOnlyUnwinder,
     |_unwinder: &CoreNativeOnlyUnwinder| 0
 );
+
+impl chronon_gpu::LaunchCapturer for InitializedAnyUnwinder {
+    fn capture_thread_deferred(
+        &mut self,
+        state: &mut chronon_unwind::DeferredCaptureState,
+        reuse: chronon_unwind::CapturedSampleBatch,
+        thread_id: chronon_process::NativeThreadId,
+    ) -> (
+        chronon_unwind::CapturedSampleBatch,
+        bool,
+        chronon_unwind::Result<()>,
+    ) {
+        Self::capture_thread_deferred(self, state, reuse, thread_id)
+    }
+}

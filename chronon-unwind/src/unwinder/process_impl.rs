@@ -106,12 +106,12 @@ fn starting_tstate<P: ProcessMemory, C: ThreadCapture, S>(
     state: RemoteInterpreterState,
     unwinder: &RemoteUnwinder<P, C, S>,
 ) -> Option<ThreadStateAddr> {
-    if matches!(unwinder.core.thread_selection, ThreadSelection::OnlyActive) {
-        state.gil_locked.then_some(state.gil_holder)
-    } else if unwinder.core.tstate_addr.is_null() {
-        Some(state.threads_head)
-    } else {
+    if !unwinder.core.tstate_addr.is_null() {
         Some(unwinder.core.tstate_addr)
+    } else if matches!(unwinder.core.thread_selection, ThreadSelection::OnlyActive) {
+        state.gil_locked.then_some(state.gil_holder)
+    } else {
+        Some(state.threads_head)
     }
 }
 
@@ -469,7 +469,7 @@ impl<C: ThreadCapture> RemoteUnwinder<Process, C, Initialized> {
                 self.core.caches.prune_tstates(&self.core.seen_interpreters);
             }
 
-            if self.native_enabled() && self.core.include_native_threads {
+            if self.native_enabled() && self.core.include_native_threads && full_sweep {
                 self.sample_native_only_threads(sink)?;
             }
 
@@ -538,6 +538,7 @@ impl<C: ThreadCapture> RemoteUnwinder<Process, C, Initialized> {
 
                 if let Some(thread_id) = traversed_thread_id {
                     self.core.caches.observe_thread(thread_id);
+                    self.core.tid_to_tstate.insert(thread_id, tstate_addr);
                 }
 
                 if let Some(thread_info) = thread_info {

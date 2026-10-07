@@ -442,6 +442,18 @@ impl ProcessController {
         native_tid: NativeThreadId,
         initial_timeout: Duration,
     ) -> Result<DeferredThreadStop> {
+        self.stop_thread_with_timeouts(native_tid, initial_timeout, Duration::ZERO)
+    }
+
+    /// `pending_timeout` is how long to wait on a stop that an earlier call
+    /// already queued; sampling passes zero and polls it on the next sweep,
+    /// an on-demand capture needs it to complete now.
+    fn stop_thread_with_timeouts(
+        &mut self,
+        native_tid: NativeThreadId,
+        initial_timeout: Duration,
+        pending_timeout: Duration,
+    ) -> Result<DeferredThreadStop> {
         let tid = i32::try_from(native_tid.as_u64()).map_err(|_| Error::InvalidNativeThreadId {
             tid: i128::from(native_tid.as_u64()),
         })?;
@@ -455,7 +467,7 @@ impl ProcessController {
                     reason,
                 )));
             }
-            Some(ThreadState::PendingStop { generation }) => (generation, Duration::ZERO),
+            Some(ThreadState::PendingStop { generation }) => (generation, pending_timeout),
             Some(ThreadState::Running { .. }) => {
                 (self.request_stop_if_running(tid)?, initial_timeout)
             }
@@ -474,6 +486,65 @@ impl ProcessController {
         }
     }
 
+    /// Stops one thread for an on-demand capture: bounded wait, seizing
+    /// threads born since the last discovery pass if needed. `Ok(None)`
+    /// means the thread did not report in time; the queued stop is released
+    /// again so nothing is left behind. The caller must pair `Some` with
+    /// [`Self::release_thread_stop`] once its work is done.
+    pub fn stop_for_capture(
+        &mut self,
+        native_tid: NativeThreadId,
+        timeout: Duration,
+    ) -> Result<Option<ThreadStopped>> {
+        let stop = match self.stop_thread_with_timeouts(native_tid, timeout, timeout) {
+            Err(Error::ThreadNotFound { .. }) => {
+                if self.root_process_exit.is_none() && !self.threads.is_empty() {
+                    self.seize_untracked_threads(ThreadScan::Refresh)?;
+                }
+                self.stop_thread_with_timeouts(native_tid, timeout, timeout)
+            }
+            other => other,
+        };
+        match stop {
+            Ok(DeferredThreadStop::Stopped(stopped)) => Ok(Some(stopped)),
+            Ok(DeferredThreadStop::Pending(_)) => {
+                self.release_thread_stop(native_tid)?;
+                Ok(None)
+            }
+            Err(Error::ThreadNotFound { .. } | Error::InvalidNativeThreadId { .. }) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Runs `f` with `native_tid` stopped, then releases the stop on every
+    /// path. `Ok(None)` when the thread could not be stopped in time.
+    pub fn with_thread_stopped<R>(
+        &mut self,
+        native_tid: NativeThreadId,
+        timeout: Duration,
+        f: impl FnOnce(&mut Self, ThreadStopped) -> R,
+    ) -> Result<Option<R>> {
+        let Some(stopped) = self.stop_for_capture(native_tid, timeout)? else {
+            return Ok(None);
+        };
+        let result = f(self, stopped);
+        self.release_thread_stop(native_tid)?;
+        Ok(Some(result))
+    }
+
+    /// Resume `native_tid` if this controller owns a stop on it, without
+    /// touching stops queued for other threads.
+    pub fn release_thread_stop(&mut self, native_tid: NativeThreadId) -> Result<()> {
+        if !self.has_outstanding_stop(native_tid) {
+            return Ok(());
+        }
+        match self.stop_thread_deferred(native_tid) {
+            Ok(DeferredThreadStop::Stopped(stopped)) => self.continue_thread(stopped, None),
+            Ok(DeferredThreadStop::Pending(_)) | Err(Error::ThreadNotFound { .. }) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Whether this controller already owns a pending or completed stop for `native_tid`.
     #[must_use]
     pub fn has_outstanding_stop(&self, native_tid: NativeThreadId) -> bool {
@@ -481,6 +552,17 @@ impl ProcessController {
             matches!(
                 self.threads.get(&tid),
                 Some(ThreadState::PendingStop { .. } | ThreadState::Stopped { .. })
+            )
+        })
+    }
+
+    /// Whether any thread has a pending or completed stop owned by this controller.
+    #[must_use]
+    pub fn has_any_outstanding_stop(&self) -> bool {
+        self.threads.values().any(|state| {
+            matches!(
+                state,
+                ThreadState::PendingStop { .. } | ThreadState::Stopped { .. }
             )
         })
     }

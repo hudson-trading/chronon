@@ -411,6 +411,7 @@ impl CaptureOptions {
         let mut capture = Self::for_run(
             ProfileMode::All,
             RunCaptureArgs {
+                gpu: false,
                 base,
                 python,
                 tuning,

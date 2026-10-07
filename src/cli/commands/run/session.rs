@@ -47,6 +47,7 @@ pub(super) struct ProfilingSession<'a> {
     pid: i32,
     running: Arc<AtomicBool>,
     config: &'a RunConfig,
+    gpu: Option<&'a chronon_gpu::GpuCapture>,
 }
 
 impl<'a> ProfilingSession<'a> {
@@ -56,7 +57,17 @@ impl<'a> ProfilingSession<'a> {
             pid,
             running,
             config,
+            gpu: None,
         }
+    }
+
+    pub(super) fn with_gpu(mut self, gpu: Option<&'a chronon_gpu::GpuCapture>) -> Self {
+        self.gpu = gpu;
+        self
+    }
+
+    fn gpu_hook(&self) -> Option<chronon_gpu::GpuCollectorHook> {
+        self.gpu.and_then(|gpu| gpu.take_hook())
     }
 }
 
@@ -112,7 +123,12 @@ pub(super) fn run_profiling_session(
     }
 
     let mut tracker_handle = if session.config.subprocesses {
-        start_subprocess_tracker(session.pid, session.running.clone(), session.config)
+        start_subprocess_tracker(
+            session.pid,
+            session.running.clone(),
+            session.config,
+            session.gpu.map(|gpu| gpu.trace_dir()),
+        )
     } else {
         None
     };
@@ -178,6 +194,7 @@ fn run_profiling_loop(
             native_only: session.config.opts.capture.native_only(),
         },
         session.config.opts.capture.opcodes(),
+        session.gpu_hook(),
         &mut |message| warn_with(CliDiagnostic::warning(message)),
     ) {
         Ok(prepared) => prepared,
@@ -247,6 +264,9 @@ fn run_profiling_loop(
             }
         })?;
 
+    let mut launch_handler = session
+        .gpu
+        .and_then(|gpu| gpu.take_launch_handler(session.pid));
     let start_time = clock.started_at;
     let start_timestamp_us = clock.start_timestamp_us;
 
@@ -316,9 +336,15 @@ fn run_profiling_loop(
             snapshot: snapshot_sink,
             child_control_dir: child_control_dir.as_deref(),
             attach: session.config.opts.capture.attach_options(),
+            launch: launch_handler.as_mut(),
         },
     );
     let elapsed_secs = start_time.elapsed().as_secs_f64();
+    // Closes the capture channel so the attributor's finish can drain it.
+    drop(launch_handler);
+    if let Some(gpu) = session.gpu {
+        gpu.stop();
+    }
     #[cfg(target_os = "linux")]
     let mut release_error = None;
     let mut release_stops = || {

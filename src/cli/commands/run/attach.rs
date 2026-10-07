@@ -14,12 +14,12 @@ use chronon_python_engine::startup::ExecutableKind;
 use colored::Colorize;
 
 use crate::cli::child_command::subprocess_mode_tag;
-use crate::cli::output::target_error_diagnostic;
 use crate::cli::output::write_status_line;
 use crate::cli::output::{
     detected_unsupported_python_runtime, ensure_process_exists, fatal_with,
     internal_subprocess_profiler_active, symbols, target_pid_diagnostic,
 };
+use crate::cli::output::{target_error_diagnostic, CliDiagnostic};
 use crate::cli::unwinder::InitializedAnyUnwinder;
 use crate::profiler::run::attach::{attach_native, NativeAttachError};
 use crate::profiler::subprocess::{SUBPROCESS_EXIT_ATTACH_FAILED, SUBPROCESS_EXIT_TARGET_GONE};
@@ -30,6 +30,7 @@ use super::lifecycle::ensure_exception_detection_supported;
 use super::session::{print_profiling_banner, run_profiling_session, ProfilingSession};
 use super::startup;
 use super::RunConfig;
+use chronon_gpu::GpuCapture;
 
 /// A parent waiting on our piped stderr cannot drain it while we suspend that
 /// same parent. Give Chronon a private, non-blocking pipe endpoint so changing
@@ -336,8 +337,25 @@ fn run_attached_session(
     unwinder: &mut InitializedAnyUnwinder,
 ) {
     print_profiling_banner(config.duration, config.rate);
-    let session = ProfilingSession::new(pid, running, config);
-    if let Err(err) = run_profiling_session(unwinder, &session) {
+    // A `--gpu` parent names its trace directory for the children it
+    // profiles; their targets inherited the injection environment.
+    let gpu = internal_subprocess_profiler_active()
+        .then(|| std::env::var_os(chronon_gpu::TRACE_DIR_HANDOFF_ENV))
+        .flatten()
+        .map(|dir| {
+            GpuCapture::follow(std::path::PathBuf::from(dir), pid).unwrap_or_else(|error| {
+                fatal_with(
+                    CliDiagnostic::error("Chronon couldn't follow the GPU trace.")
+                        .cause(error.to_string()),
+                )
+            })
+        });
+    let session = ProfilingSession::new(pid, running, config).with_gpu(gpu.as_ref());
+    let result = run_profiling_session(unwinder, &session);
+    if let Some(gpu) = &gpu {
+        super::spawn::report_gpu_capture(gpu, false);
+    }
+    if let Err(err) = result {
         fatal_with(err);
     }
 }

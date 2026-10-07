@@ -192,7 +192,7 @@ fn wait_for_startup_stop(
     }
 }
 
-fn signal_process(
+pub(super) fn signal_process(
     pid: Pid,
     signal: libc::c_int,
     step: &'static str,

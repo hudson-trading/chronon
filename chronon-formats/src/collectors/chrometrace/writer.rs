@@ -46,6 +46,7 @@ enum Category {
     Python = 1,
     Native,
     ThreadState,
+    Gpu,
 }
 
 impl From<FrameKind> for Category {
@@ -218,27 +219,7 @@ impl TraceWriter {
             .filter(|next| *next < PROCESS_TRACK_DOMAIN)
             .ok_or_else(|| io::Error::other("trace track UUID space exhausted"))?;
 
-        let process_uuid = PROCESS_TRACK_DOMAIN | u64::from(process_id.cast_unsigned());
-
-        if self.described_processes.get(&process_id).is_none() {
-            let process_name = process_name
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("Process {process_id}"));
-            let process = ProcessDescriptor {
-                pid: Some(process_id),
-                process_name: Some(process_name.clone()),
-                ..Default::default()
-            };
-            let process_track = TrackDescriptor {
-                uuid: Some(process_uuid),
-                process: MessageField::some(process),
-                disallow_merging_with_system_tracks: Some(true),
-                static_or_dynamic_name: Some(TrackName::Name(process_name)),
-                ..Default::default()
-            };
-            self.write_descriptor(process_track)?;
-            self.described_processes.put(process_id, ());
-        }
+        let process_uuid = self.describe_process(process_id, process_name)?;
 
         let thread_name = format!("Thread-{thread_id}");
         let thread = ThreadDescriptor {
@@ -264,6 +245,117 @@ impl TraceWriter {
             last_sample_us: None,
             stack: Vec::new(),
         })
+    }
+
+    fn describe_process(&mut self, process_id: i32, process_name: Option<&str>) -> io::Result<u64> {
+        let process_uuid = PROCESS_TRACK_DOMAIN | u64::from(process_id.cast_unsigned());
+        if self.described_processes.get(&process_id).is_some() {
+            return Ok(process_uuid);
+        }
+        let process_name = process_name
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("Process {process_id}"));
+        let process = ProcessDescriptor {
+            pid: Some(process_id),
+            process_name: Some(process_name.clone()),
+            ..Default::default()
+        };
+        let process_track = TrackDescriptor {
+            uuid: Some(process_uuid),
+            process: MessageField::some(process),
+            disallow_merging_with_system_tracks: Some(true),
+            static_or_dynamic_name: Some(TrackName::Name(process_name)),
+            ..Default::default()
+        };
+        self.write_descriptor(process_track)?;
+        self.described_processes.put(process_id, ());
+        Ok(process_uuid)
+    }
+
+    /// A named child track of the process for one GPU stream. Unlike thread
+    /// tracks it carries no `ThreadDescriptor`, so Perfetto groups it under
+    /// the process without pretending it is an OS thread.
+    pub(super) fn describe_gpu_track(
+        &mut self,
+        process_id: i32,
+        process_name: Option<&str>,
+        name: &str,
+    ) -> io::Result<u64> {
+        let uuid = self.next_track_uuid;
+        let next_track_uuid = uuid
+            .checked_add(1)
+            .filter(|next| *next < PROCESS_TRACK_DOMAIN)
+            .ok_or_else(|| io::Error::other("trace track UUID space exhausted"))?;
+        let process_uuid = self.describe_process(process_id, process_name)?;
+        let track = TrackDescriptor {
+            uuid: Some(uuid),
+            parent_uuid: Some(process_uuid),
+            disallow_merging_with_system_tracks: Some(true),
+            static_or_dynamic_name: Some(TrackName::Name(name.to_owned())),
+            ..Default::default()
+        };
+        self.write_descriptor(track)?;
+        self.next_track_uuid = next_track_uuid;
+        Ok(uuid)
+    }
+
+    /// One complete slice on a GPU track. Names and annotations are inline
+    /// rather than interned, so they survive incremental state resets and
+    /// never compete with frame iids.
+    pub(super) fn write_gpu_slice(
+        &mut self,
+        track_uuid: u64,
+        event: &crate::collectors::GpuEvent,
+    ) -> io::Result<()> {
+        let mut annotations = vec![
+            inline_annotation(
+                "kind",
+                debug_annotation::Value::StringValue(event.kind.label().to_owned()),
+            ),
+            inline_annotation(
+                "device",
+                debug_annotation::Value::UintValue(u64::from(event.device)),
+            ),
+            inline_annotation(
+                "stream",
+                debug_annotation::Value::UintValue(u64::from(event.stream)),
+            ),
+            inline_annotation(
+                "correlation_id",
+                debug_annotation::Value::UintValue(u64::from(event.correlation)),
+            ),
+        ];
+        if event.bytes > 0 {
+            annotations.push(inline_annotation(
+                "bytes",
+                debug_annotation::Value::UintValue(event.bytes),
+            ));
+        }
+        if let Some(thread) = event.launch_thread {
+            annotations.push(inline_annotation(
+                "launch_tid",
+                debug_annotation::Value::UintValue(thread),
+            ));
+        }
+        if let Some(launch_us) = event.launch_start_us {
+            let launch_ns = launch_us
+                .saturating_sub(self.start_timestamp_us)
+                .saturating_mul(1_000);
+            annotations.push(inline_annotation(
+                "launch_ns",
+                debug_annotation::Value::UintValue(launch_ns),
+            ));
+        }
+        let begin = TrackEvent {
+            category_iids: vec![Category::Gpu as u64],
+            type_: Some(EnumOrUnknown::new(track_event::Type::TYPE_SLICE_BEGIN)),
+            track_uuid: Some(track_uuid),
+            debug_annotations: annotations,
+            name_field: Some(track_event::Name_field::Name(event.name.to_string())),
+            ..Default::default()
+        };
+        self.write_event(event.start_us, begin, None)?;
+        self.write_slice_end(track_uuid, event.end_us.max(event.start_us))
     }
 
     pub(super) fn record_stack(
@@ -574,6 +666,14 @@ fn event_packet(
     }
 }
 
+fn inline_annotation(name: &str, value: debug_annotation::Value) -> DebugAnnotation {
+    DebugAnnotation {
+        name_field: Some(debug_annotation::Name_field::Name(name.to_owned())),
+        value: Some(value),
+        ..Default::default()
+    }
+}
+
 fn slice_end_event(track_uuid: u64) -> TrackEvent {
     TrackEvent {
         type_: Some(EnumOrUnknown::new(track_event::Type::TYPE_SLICE_END)),
@@ -608,6 +708,7 @@ fn incremental_state_packet() -> TracePacket {
         (Category::Python, "python"),
         (Category::Native, "native"),
         (Category::ThreadState, "thread_state"),
+        (Category::Gpu, "gpu"),
     ]
     .into_iter()
     .map(|(category, name)| EventCategory {

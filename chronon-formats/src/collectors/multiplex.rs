@@ -66,6 +66,38 @@ impl Collector for MultiplexCollector {
         first_error.map_or(Ok(()), Err)
     }
 
+    fn collect_gpu(
+        &mut self,
+        process_id: i32,
+        event: &super::GpuEvent,
+        stack: Option<&FrameList>,
+        samples: u64,
+    ) -> io::Result<()> {
+        let mut first_error = None;
+        for collector in &mut self.collectors {
+            Self::record_first_error(
+                &mut first_error,
+                collector.collect_gpu(process_id, event, stack, samples),
+            );
+        }
+        first_error.map_or(Ok(()), Err)
+    }
+
+    fn collect_launch(
+        &mut self,
+        process_id: i32,
+        launch: &super::LaunchStack<'_>,
+    ) -> io::Result<()> {
+        let mut first_error = None;
+        for collector in &mut self.collectors {
+            Self::record_first_error(
+                &mut first_error,
+                collector.collect_launch(process_id, launch),
+            );
+        }
+        first_error.map_or(Ok(()), Err)
+    }
+
     fn snapshot(&mut self, output: &str) -> io::Result<()> {
         let mut first_error = None;
         for collector in &mut self.collectors {

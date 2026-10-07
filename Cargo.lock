@@ -316,6 +316,7 @@ name = "chronon"
 version = "0.14.1"
 dependencies = [
  "chronon-formats",
+ "chronon-gpu",
  "chronon-native-engine",
  "chronon-perf",
  "chronon-process",
@@ -378,6 +379,19 @@ dependencies = [
  "tracing",
  "uuid",
  "zstd",
+]
+
+[[package]]
+name = "chronon-gpu"
+version = "0.14.1"
+dependencies = [
+ "chronon-formats",
+ "chronon-process",
+ "chronon-unwind",
+ "cpp_demangle",
+ "libc",
+ "tempfile",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

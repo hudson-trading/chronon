@@ -24,6 +24,7 @@ use crate::cli::output::{
 use crate::profiler::run::spawn::{
     bootstrap_spawn_target, SpawnBootstrapError, SpawnBootstrapEvent, SpawnRequest,
 };
+use chronon_gpu::GpuCapture;
 
 pub(super) fn validate_spawn_command(command: &[String]) -> Result<(), CliDiagnostic> {
     let (program, _) = command.split_first().ok_or_else(|| {
@@ -55,7 +56,22 @@ pub(super) fn run_spawn(
 ) -> ExitCode {
     ensure_native_only_mode_valid(&config.opts);
 
-    let request = SpawnRequest::new(command, spawn_startup(config));
+    let gpu = config.opts.gpu.then(|| {
+        GpuCapture::start().unwrap_or_else(|error| {
+            fatal_with(
+                CliDiagnostic::error("Chronon couldn't start GPU tracing.")
+                    .cause(error.to_string())
+                    .fix(chronon_gpu::messages::SHIM_FIX),
+            )
+        })
+    });
+    let mut request = SpawnRequest::new(command, spawn_startup(config));
+    if let Some(gpu) = &gpu {
+        for (name, value) in gpu.environment() {
+            request.env(name, value);
+        }
+        announce_gpu_preflight(gpu);
+    }
     tracing::debug!(
         target: "chronon::startup::spawn",
         executable = request.executable(),
@@ -110,8 +126,17 @@ pub(super) fn run_spawn(
         "Profiling (Ctrl-C to stop)...".green().bold()
     ));
 
-    let session = ProfilingSession::new(target.pid(), running, config);
+    if let Some(gpu) = &gpu {
+        gpu.attach(target.pid());
+    }
+    let session = ProfilingSession::new(target.pid(), running, config).with_gpu(gpu.as_ref());
     let result = run_profiling_session(target.unwinder_mut(), &session);
+    if let Some(gpu) = &gpu {
+        report_gpu_capture(gpu, true);
+    }
+    // `fatal_with` exits without unwinding; release the trace directory
+    // and tail thread first.
+    drop(gpu);
 
     let exit_status = target.finish_and_reap_child().unwrap_or_else(|error| {
         fatal_with(
@@ -128,6 +153,62 @@ pub(super) fn run_spawn(
     exit_status
         .and_then(exit_code_from_process_exit)
         .unwrap_or(ExitCode::SUCCESS)
+}
+
+/// Says before the run where the shim and CUPTI come from, so a target
+/// that then shows no GPU activity is not a mystery.
+fn announce_gpu_preflight(gpu: &GpuCapture) {
+    use chronon_gpu::messages;
+    let chronon_gpu::Preflight { shim, cupti } = gpu.preflight();
+    match cupti {
+        Some(cupti) => write_status_line(format_args!(
+            "{} {}",
+            symbols::BULLET.cyan(),
+            messages::preflight_line(shim, cupti)
+        )),
+        None => emit_diagnostic(
+            &CliDiagnostic::warning(messages::NO_CUPTI_TITLE)
+                .detail(messages::no_cupti_detail(shim))
+                .fix(messages::NO_CUPTI_FIX),
+        ),
+    }
+}
+
+/// `warn_if_empty` is off for subprocess profilers: a child that never
+/// touches CUDA is normal, not a configuration problem.
+pub(super) fn report_gpu_capture(gpu: &GpuCapture, warn_if_empty: bool) {
+    use chronon_gpu::{messages, GpuAssessment};
+    let summary = gpu.summary();
+    if let Some(error) = &summary.tail_error {
+        emit_diagnostic(
+            &CliDiagnostic::warning("Chronon couldn't read the whole GPU trace.")
+                .cause(error.to_string()),
+        );
+    }
+    match summary.assessment() {
+        GpuAssessment::ShimFailed(message) => emit_diagnostic(
+            &CliDiagnostic::error(messages::SHIM_FAILED_TITLE)
+                .cause(message)
+                .fix(messages::SHIM_FAILED_FIX),
+        ),
+        GpuAssessment::NoCudaInit if warn_if_empty => emit_diagnostic(
+            &CliDiagnostic::warning(messages::NO_CUDA_INIT_TITLE)
+                .detail(messages::NO_CUDA_INIT_DETAIL),
+        ),
+        GpuAssessment::NoActivity if warn_if_empty => {
+            emit_diagnostic(&CliDiagnostic::warning(messages::NO_ACTIVITY_TITLE));
+        }
+        GpuAssessment::NoCudaInit | GpuAssessment::NoActivity => {}
+        GpuAssessment::Captured => write_status_line(format_args!(
+            "{} GPU: {} activities ({:.2}s busy), {} attributed to launching stacks, launch to capture median {} us max {} us",
+            symbols::BULLET.green(),
+            summary.activities,
+            summary.busy_ns as f64 / 1e9,
+            summary.attributed,
+            summary.latency_median_us,
+            summary.latency_max_us
+        )),
+    }
 }
 
 fn exit_code_from_bootstrap_failure(failure: BootstrapFailure) -> ExitCode {

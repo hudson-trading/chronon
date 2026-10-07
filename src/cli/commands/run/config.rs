@@ -19,6 +19,8 @@ use crate::pyroscope::PyroscopeOptions;
 /// Options for run command.
 #[derive(Default)]
 pub(in crate::cli) struct RunOptions {
+    /// Trace CUDA activity in the spawned target through the CUPTI shim.
+    pub(in crate::cli) gpu: bool,
     /// Shared capture options (mode, native, blocking, opcode capture, etc.).
     pub(in crate::cli) capture: CaptureOptions,
     /// Explicit binary compression selection, or `None` for the default.

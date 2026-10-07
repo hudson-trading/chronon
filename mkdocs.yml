@@ -134,4 +134,5 @@ nav:
     - Binary Profile Format: internals/binary-format.md
     - Core Dump Analysis: internals/core-dumps.md
     - Subprocess Tracking: internals/subprocess-tracking.md
+    - GPU Tracing: internals/gpu-tracing.md
   - Changelog: changelog.md

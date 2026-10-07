@@ -378,6 +378,7 @@ pub(crate) fn write_profile_summary(output: &str, format: super::OutputFormat) {
 
 pub(crate) fn fatal_with(message: CliDiagnostic) -> ! {
     emit_diagnostic(&message);
+    chronon_gpu::remove_owned_trace_dirs();
     process::exit(1);
 }
 

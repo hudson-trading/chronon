@@ -12,7 +12,10 @@ use crate::{
 use chronon_process::capture::{CapturedThreadIdentity, ThreadCapture};
 use chronon_process::Pid;
 use chronon_suspend::ProcessController;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How long an on-demand single-thread capture waits for the thread to stop.
+const ON_DEMAND_STOP_WAIT: Duration = Duration::from_millis(2);
 
 #[cfg(target_os = "linux")]
 impl NativeOnlyUnwinder {
@@ -113,6 +116,60 @@ impl NativeOnlyUnwinder {
                 "failed to release a completed sampling stop after an unwind error"
             );
         }
+    }
+
+    /// Whether the controller still owns a stop on any thread.
+    #[must_use]
+    pub fn has_outstanding_stops(&self) -> bool {
+        self.controller.has_any_outstanding_stop()
+    }
+
+    /// Capture one thread now: bounded stop, native state copy, resume,
+    /// then unwind. `callback` sees the sample only when the native state
+    /// was captured.
+    pub(super) fn sample_thread_impl<F>(
+        &mut self,
+        tid: NativeThreadId,
+        callback: &mut F,
+    ) -> Result<bool>
+    where
+        F: FnMut(crate::CapturedThreadSample<'_>) -> Result<()>,
+    {
+        if self.drain_events() {
+            return Err(chronon_process::Error::ProcessNotFound { pid: self.pid }.into());
+        }
+        self.maybe_refresh_modules()?;
+        let capture = &self.capture;
+        let Some((captured, stop_id)) =
+            self.controller
+                .with_thread_stopped(tid, ON_DEMAND_STOP_WAIT, |_, stopped| {
+                    let captured = capture.capture_inner(CapturedThreadIdentity::Native(tid));
+                    (captured, stopped.stop_id())
+                })?
+        else {
+            return Ok(false);
+        };
+        let Ok(mut captured) = captured else {
+            return Ok(false);
+        };
+        let cpu_status = self.get_thread_cpu_status(tid);
+        let raw_result = self.native_unwinder.unwind_captured_raw(&mut captured);
+        self.capture.recycle(captured);
+        let (frame_list, raw_native) = match raw_result {
+            Ok(raw_stack) => {
+                split_processed_stack(self.native_unwinder.process_stack(raw_stack, None))
+            }
+            Err(_) => return Ok(false),
+        };
+        callback(captured_native_thread_sample(
+            tid,
+            &frame_list,
+            cpu_status,
+            raw_native,
+            ThreadStopState::Completed(stop_id),
+            None,
+        ))?;
+        Ok(true)
     }
 
     pub(super) fn sample_all_threads_impl<F>(&mut self, callback: &mut F) -> Result<()>

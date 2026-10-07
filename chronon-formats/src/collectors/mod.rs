@@ -12,6 +12,7 @@ mod flamegraph;
 mod frame_intern;
 mod frame_key;
 mod gecko;
+mod gpu_event;
 mod json;
 mod multiplex;
 mod opcode_labels;
@@ -33,6 +34,7 @@ pub use chrometrace::ChrometraceCollector;
 #[cfg(feature = "flamegraph")]
 pub use flamegraph::FlamegraphCollector;
 pub use gecko::{GeckoCollector, GeckoOptions};
+pub use gpu_event::{pseudo_thread_name, GpuEvent, GpuEventKind, LaunchStack};
 pub use multiplex::MultiplexCollector;
 pub use opcode_labels::{OpcodeLabels, OpcodeNameTable};
 pub use output_fs::sidecar_path;
@@ -167,7 +169,7 @@ use std::num::NonZeroU64;
 const DEFAULT_SAMPLE_INTERVAL_US: u64 = 1_000;
 pub type SampleInterval = Option<NonZeroU64>;
 
-fn effective_sample_interval_us(interval: SampleInterval) -> u64 {
+pub fn effective_sample_interval_us(interval: SampleInterval) -> u64 {
     interval.map_or(DEFAULT_SAMPLE_INTERVAL_US, NonZeroU64::get)
 }
 
@@ -246,6 +248,37 @@ pub trait Collector {
                 run.status,
             )?;
         }
+        Ok(())
+    }
+
+    /// Record one interval of GPU work. `stack` is the CPU stack that
+    /// launched it when attribution found one. `samples` is how many
+    /// sampling intervals the caller charges to this event, with
+    /// sub-interval kernels carried over so totals match GPU busy time.
+    /// Formats without a timeline render the event as that many samples.
+    ///
+    /// # Errors
+    /// Returns an I/O error if writing fails.
+    fn collect_gpu(
+        &mut self,
+        process_id: i32,
+        event: &GpuEvent,
+        stack: Option<&FrameList>,
+        samples: u64,
+    ) -> std::io::Result<()> {
+        gpu_event::collect_as_samples(self, process_id, event, stack, samples)
+    }
+
+    /// Record the stack captured on a thread when it launched GPU work, so
+    /// the kernel with the same correlation id can be charged to it.
+    ///
+    /// # Errors
+    /// Returns an I/O error if writing fails.
+    fn collect_launch(
+        &mut self,
+        _process_id: i32,
+        _launch: &LaunchStack<'_>,
+    ) -> std::io::Result<()> {
         Ok(())
     }
 

@@ -50,6 +50,7 @@ fn subprocess_config(format: OutputFormat) -> SubprocessConfig {
         startup_timeout: Duration::from_millis(500),
         bundle_dir: None,
         control_dir: None,
+        gpu_trace_dir: None,
     }
 }
 

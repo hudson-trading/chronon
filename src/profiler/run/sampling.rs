@@ -208,6 +208,93 @@ pub(crate) struct SampleLoopContext<'a, F> {
     pub(crate) defer_weighted_samples: bool,
     pub(crate) attach: chronon_process::ProcessAttachOptions,
     pub(crate) frontend: &'a mut F,
+    /// GPU launch notices to service between ticks (`--gpu`).
+    pub(crate) launch: Option<&'a mut chronon_gpu::LaunchHandler>,
+}
+
+/// Services one launch notice: captures the launching thread's stack in
+/// the way the active collector needs it and hands it over. Python-only
+/// sessions read the thread inline; native sessions take a raw capture
+/// that the pipeline symbolizes off-thread. A launching thread with no
+/// Python frames (PyTorch's autograd engine) falls back to the main
+/// thread, which is blocked in the call that started the work.
+fn service_launch(
+    handler: &mut chronon_gpu::LaunchHandler,
+    notice: chronon_gpu::Notice,
+    unwinder: &mut InitializedAnyUnwinder,
+    collector: &mut SamplingCollector,
+    process_id: i32,
+) {
+    let meta = handler.meta(notice);
+    let main_thread = handler.main_thread;
+    match collector {
+        SamplingCollector::Deferred(pipeline) => {
+            pipeline.capture_launch(unwinder, meta, main_thread);
+        }
+        SamplingCollector::Inline(collector) => {
+            let (frames, via_main_thread) = match python_stack(unwinder, meta.thread) {
+                Some(frames) => (Some(frames), false),
+                None if main_thread != meta.thread => (python_stack(unwinder, main_thread), true),
+                None => (None, false),
+            };
+            let Some(frames) = frames else {
+                return;
+            };
+            let launch = chronon_formats::collectors::LaunchStack {
+                correlation: meta.correlation,
+                thread: meta.thread,
+                launch_us: meta.launch_us,
+                capture_us: handler.now_us(),
+                frames: &frames,
+                via_main_thread,
+            };
+            let _ = collector.collect_launch(process_id, &launch);
+        }
+    }
+}
+
+fn python_stack(
+    unwinder: &mut InitializedAnyUnwinder,
+    thread_id: u64,
+) -> Option<chronon_unwind::FrameList> {
+    let tid = chronon_process::NativeThreadId::try_from(thread_id).ok()?;
+    unwinder.sample_thread_python(tid).ok().flatten()
+}
+
+/// Capture work done without yielding to the periodic sweep when there is
+/// no tick deadline (`-r max`).
+const LAUNCH_WORK_BUDGET: Duration = Duration::from_micros(500);
+
+fn wait_for_tick_or_launches(
+    deadline: Instant,
+    launch: &mut Option<&mut chronon_gpu::LaunchHandler>,
+    unwinder: &mut InitializedAnyUnwinder,
+    collector: &mut SamplingCollector,
+) {
+    let Some(handler) = launch.as_deref_mut() else {
+        wait_until_deadline(deadline);
+        return;
+    };
+    let process_id = unwinder.pid();
+    // Notices are serviced as they arrive, right up to the tick deadline: a
+    // late capture is a wrong stack, while a tick that starts one capture
+    // late is still a sample. When the loop is already behind schedule the
+    // deadline is in the past, so a work budget keeps draining a backlog
+    // before the sweep gets its turn.
+    let budget_end = Instant::now() + LAUNCH_WORK_BUDGET;
+    loop {
+        let now = Instant::now();
+        if now >= deadline && now >= budget_end {
+            return;
+        }
+        let Some(notice) = handler.wait_until(deadline.max(now)) else {
+            if Instant::now() >= deadline {
+                return;
+            }
+            continue;
+        };
+        service_launch(handler, notice, unwinder, collector, process_id);
+    }
 }
 
 fn collect_sample_iteration(
@@ -314,6 +401,7 @@ pub(crate) fn sample_loop<F: SamplingFrontend>(
         defer_weighted_samples,
         attach,
         frontend,
+        mut launch,
     } = ctx;
     let mut result = SampleLoopResult::default();
     let mut last_progress_update = Instant::now();
@@ -401,12 +489,13 @@ pub(crate) fn sample_loop<F: SamplingFrontend>(
             }
         }
 
+        let watched_pid = unwinder.pid();
         let mut check_authoritative_exit = |tag: &str| -> bool {
             if process_watch.poll_authoritative_exit() {
                 tracing::debug!(
                     target: "chronon::session",
                     "sample_loop exit [{tag}]: authoritative watcher confirmed process gone (pid={})",
-                    unwinder.pid()
+                    watched_pid
                 );
                 true
             } else {
@@ -418,11 +507,22 @@ pub(crate) fn sample_loop<F: SamplingFrontend>(
             break;
         }
         if let (Some(interval), Some(deadline)) = (timing.sample_interval, next_sample_deadline) {
-            wait_until_deadline(deadline);
+            wait_for_tick_or_launches(deadline, &mut launch, unwinder, collector);
             next_sample_deadline =
                 Some(advance_sample_deadline(deadline, Instant::now(), interval));
             if check_authoritative_exit("post-sleep") {
                 break;
+            }
+        } else if let Some(handler) = launch.as_deref_mut() {
+            // No tick interval (`-r max`): service what is queued, but give
+            // the sweep a turn after a budget of capture work.
+            let process_id = unwinder.pid();
+            let budget_end = Instant::now() + LAUNCH_WORK_BUDGET;
+            while let Some(notice) = handler.poll() {
+                service_launch(handler, notice, unwinder, collector, process_id);
+                if Instant::now() >= budget_end {
+                    break;
+                }
             }
         }
 

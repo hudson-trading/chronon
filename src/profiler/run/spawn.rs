@@ -39,6 +39,7 @@ impl SpawnStartup {
 }
 
 pub(crate) struct SpawnRequest {
+    environment: Vec<(std::ffi::OsString, std::ffi::OsString)>,
     executable: String,
     args: Vec<String>,
     launch_kind: ExecutableKind,
@@ -62,6 +63,7 @@ impl SpawnRequest {
             }
         };
         Self {
+            environment: Vec::new(),
             executable,
             args,
             launch_kind,
@@ -88,6 +90,7 @@ impl SpawnRequest {
     pub(crate) fn spawn(&self) -> std::io::Result<Child> {
         let mut command = Command::new(&self.executable);
         command
+            .envs(self.environment.iter().cloned())
             .args(&self.args)
             .stdin(Stdio::null())
             .stdout(Stdio::inherit())
@@ -99,6 +102,11 @@ impl SpawnRequest {
         }
 
         command.spawn()
+    }
+
+    /// Adds a variable to the child's environment on top of our own.
+    pub(crate) fn env(&mut self, name: &str, value: &std::ffi::OsStr) {
+        self.environment.push((name.into(), value.into()));
     }
 }
 

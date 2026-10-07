@@ -22,6 +22,9 @@ use crate::profiler::run::DeferredSamples;
 use crate::profiler::unwinder::InitializedAnyUnwinder;
 
 const QUEUE_CAPACITY: usize = 4_096;
+/// Queue slots a periodic sweep leaves free so launch captures (`--gpu`)
+/// always reach the worker under backlog.
+const LAUNCH_QUEUE_RESERVE: usize = 256;
 const DRAIN_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 enum WorkerMessage {
@@ -30,6 +33,12 @@ enum WorkerMessage {
         batch: CapturedSampleBatch,
         clear_deferred: bool,
         capture_succeeded: bool,
+    },
+    Launch {
+        batch: CapturedSampleBatch,
+        meta: chronon_gpu::LaunchMeta,
+        capture_us: u64,
+        via_main_thread: bool,
     },
     Barrier(Sender<NativePipelineStats>),
     Snapshot {
@@ -164,7 +173,7 @@ impl NativePipeline {
         unwinder: &mut InitializedAnyUnwinder,
         timestamp_us: u64,
     ) -> SampleCollection {
-        if self.filled.is_full() {
+        if self.filled.len() + LAUNCH_QUEUE_RESERVE >= QUEUE_CAPACITY {
             #[cfg(target_os = "linux")]
             let release_result = unwinder.release_outstanding_stops();
             #[cfg(not(target_os = "linux"))]
@@ -191,6 +200,30 @@ impl NativePipeline {
         }
         self.submitted_iterations = self.submitted_iterations.saturating_add(1);
         SampleCollection::Captured(capture_result, thread_count)
+    }
+
+    /// Raw capture of one GPU launch's thread, symbolized by the worker like
+    /// a sweep batch. Dropped silently when the queue is saturated.
+    pub(crate) fn capture_launch(
+        &mut self,
+        unwinder: &mut InitializedAnyUnwinder,
+        meta: chronon_gpu::LaunchMeta,
+        main_thread: u64,
+    ) {
+        if self.filled.is_full() {
+            return;
+        }
+        let Some(capture) =
+            chronon_gpu::capture_launch_raw(unwinder, &mut self.capture, meta, main_thread)
+        else {
+            return;
+        };
+        let _ = self.filled.try_send(WorkerMessage::Launch {
+            batch: capture.batch,
+            meta,
+            capture_us: capture.capture_us,
+            via_main_thread: capture.via_main_thread,
+        });
     }
 
     pub(crate) fn sample_count(&self) -> u64 {
@@ -434,6 +467,29 @@ fn run_worker(
                     Ok(()) | Err(TrySendError::Full(_)) => {}
                     Err(TrySendError::Disconnected(_)) => return Ok(()),
                 }
+            }
+            WorkerMessage::Launch {
+                batch,
+                meta,
+                capture_us,
+                via_main_thread,
+            } => {
+                processor.process_batch(batch, |sample| {
+                    if sample.frames.is_empty() {
+                        return Ok::<(), io::Error>(());
+                    }
+                    collector.collect_launch(
+                        process_id,
+                        &chronon_formats::collectors::LaunchStack {
+                            correlation: meta.correlation,
+                            thread: meta.thread,
+                            launch_us: meta.launch_us,
+                            capture_us,
+                            frames: sample.frames,
+                            via_main_thread,
+                        },
+                    )
+                })?;
             }
             WorkerMessage::Barrier(reply) => {
                 let _ = reply.send(NativePipelineStats {

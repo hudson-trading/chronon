@@ -1577,3 +1577,197 @@ fn test_native_unwinding_deleted_python_runtime() {
          deleted runtime regressed. Frames: {native_funcs:?}",
     );
 }
+
+/// On-demand single-thread capture (GPU launch attribution) must leave no
+/// thread stopped, on the hit path, the miss path and across repeats.
+#[test]
+#[cfg(target_os = "linux")]
+fn test_targeted_thread_sample_releases_every_stop() {
+    let (listener, port) = create_server_socket_ephemeral();
+    let script = native_scripts::SINGLE_THREAD.replace("{port}", &port.to_string());
+    let fixture = PythonFixture::spawn_script(&script);
+    let mut stream = accept_with_timeout(&listener).expect("accept");
+    wait_for_signal(&mut stream, b"ready").expect("ready signal");
+    let unwinder = retry_with_backoff(MAX_TRIES, || {
+        chronon::HybridUnwinder::attach_with_config(fixture.pid(), hybrid_config())
+            .map_err(|e| format!("Failed to create HybridUnwinder: {e}"))
+    })
+    .unwrap();
+    let mut unwinder = unwinder.init(chronon::ThreadSelection::AllThreads).unwrap();
+
+    // A regular sweep teaches the unwinder which thread states exist.
+    let tid = poll_with_backoff(MAX_TRIES, || {
+        let mut found = None;
+        unwinder
+            .for_each_thread_sample(|sample| {
+                if sample.frames.iter_all().count() > 0 {
+                    found = Some(sample.thread_id);
+                }
+                Ok(())
+            })
+            .ok()?;
+        unwinder.release_outstanding_stops().ok()?;
+        found
+    })
+    .expect("a sampled thread");
+    assert!(!unwinder.has_outstanding_stops());
+
+    for _ in 0..50 {
+        let frames = unwinder.sample_thread_python(tid).expect("targeted sample");
+        assert!(frames.is_some_and(|f| f.iter_all().count() > 0));
+        assert!(
+            !unwinder.has_outstanding_stops(),
+            "stop left behind after a hit"
+        );
+    }
+    let bogus = chronon_process::NativeThreadId::try_from(u64::MAX / 2).unwrap();
+    assert!(unwinder.sample_thread_python(bogus).unwrap().is_none());
+    assert!(
+        !unwinder.has_outstanding_stops(),
+        "stop left behind after a miss"
+    );
+    // The target is still running: it answers on the socket.
+    let state = std::fs::read_to_string(format!("/proc/{}/status", fixture.pid())).unwrap();
+    assert!(
+        state.contains("State:\tS") || state.contains("State:\tR"),
+        "{state}"
+    );
+}
+
+/// Hybrid on-demand capture for GPU launch attribution: the batch carries
+/// Python frames plus the raw native stack of exactly one thread, the
+/// processor turns it into a merged stack, and no stop is left behind.
+#[test]
+#[cfg(target_os = "linux")]
+fn test_targeted_deferred_capture_yields_hybrid_stack() {
+    let (listener, port) = create_server_socket_ephemeral();
+    let script = native_scripts::SINGLE_THREAD.replace("{port}", &port.to_string());
+    let fixture = PythonFixture::spawn_script(&script);
+    let mut stream = accept_with_timeout(&listener).expect("accept");
+    wait_for_signal(&mut stream, b"ready").expect("ready signal");
+    let unwinder = retry_with_backoff(MAX_TRIES, || {
+        chronon::HybridUnwinder::attach_deferred_with_config(fixture.pid(), hybrid_config())
+            .map_err(|e| format!("Failed to create HybridUnwinder: {e}"))
+    })
+    .unwrap();
+    let mut unwinder = unwinder.init(chronon::ThreadSelection::AllThreads).unwrap();
+    let setup = unwinder.deferred_native_setup().expect("deferred setup");
+    let (mut state, processor_setup) = setup.into_parts();
+    let mut processor = chronon_unwind::NativeSampleProcessor::new(processor_setup).unwrap();
+
+    // The launching thread is only known after a sweep has seen it.
+    let tid = poll_with_backoff(MAX_TRIES, || {
+        let (batch, count, result) = unwinder
+            .capture_deferred_batch(&mut state, chronon_unwind::CapturedSampleBatch::default());
+        result.ok()?;
+        let mut found = None;
+        processor
+            .process_batch(batch, |sample| {
+                if sample.frames.iter_all().count() > 0 {
+                    found = Some(sample.thread_id);
+                }
+                Ok::<(), ()>(())
+            })
+            .ok()?;
+        unwinder.release_outstanding_stops().ok()?;
+        (count > 0).then_some(found).flatten()
+    })
+    .expect("a sampled thread");
+
+    for _ in 0..20 {
+        let (batch, captured, result) = unwinder.capture_thread_deferred(
+            &mut state,
+            chronon_unwind::CapturedSampleBatch::default(),
+            tid,
+        );
+        result.expect("capture");
+        assert!(captured, "the known thread must be captured");
+        assert!(!unwinder.has_outstanding_stops(), "stop left behind");
+        let mut threads = 0;
+        let mut python = 0;
+        let mut native = 0;
+        processor
+            .process_batch(batch, |sample| {
+                threads += 1;
+                assert_eq!(sample.thread_id, tid);
+                for frame in sample.frames.iter_all() {
+                    match frame {
+                        chronon_unwind::FrameRef::Python(_) => python += 1,
+                        chronon_unwind::FrameRef::Native(_) => native += 1,
+                    }
+                }
+                Ok::<(), ()>(())
+            })
+            .unwrap();
+        assert_eq!(threads, 1, "exactly one thread per launch capture");
+        assert!(python > 0, "python frames");
+        assert!(native > 0, "native frames");
+    }
+    let bogus = chronon_process::NativeThreadId::try_from(u64::MAX / 2).unwrap();
+    let (_, captured, result) = unwinder.capture_thread_deferred(
+        &mut state,
+        chronon_unwind::CapturedSampleBatch::default(),
+        bogus,
+    );
+    result.unwrap();
+    assert!(!captured);
+    assert!(!unwinder.has_outstanding_stops());
+}
+
+/// Native-only on-demand capture: one thread of a non-Python process,
+/// unwound and symbolized through the deferred processor, stops released.
+#[test]
+#[cfg(target_os = "linux")]
+fn test_native_only_targeted_capture() {
+    let mut child = std::process::Command::new(python_path())
+        .args(["-c", "import time\nwhile True: time.sleep(0.01)"])
+        .spawn()
+        .expect("spawn python");
+    let pid = i32::try_from(child.id()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let mut unwinder = retry_with_backoff(MAX_TRIES, || {
+        chronon_unwind::NativeOnlyUnwinder::new_deferred(pid, hybrid_config())
+            .map_err(|e| format!("Failed to create NativeOnlyUnwinder: {e}"))
+    })
+    .unwrap();
+    unwinder.init().unwrap();
+    let setup = unwinder.deferred_native_setup();
+    let (mut state, processor_setup) = setup.into_parts();
+    let mut processor = chronon_unwind::NativeSampleProcessor::new(processor_setup).unwrap();
+    let main_thread = chronon_process::NativeThreadId::try_from(pid).unwrap();
+    // One sweep so the controller has seized the process's threads.
+    let (batch, _, result) =
+        unwinder.capture_deferred_batch(&mut state, chronon_unwind::CapturedSampleBatch::default());
+    result.unwrap();
+    processor
+        .process_batch(batch, |_| Ok::<(), ()>(()))
+        .unwrap();
+    unwinder.release_outstanding_stops().unwrap();
+
+    for _ in 0..20 {
+        let (batch, captured, result) = unwinder.capture_thread_deferred(
+            &mut state,
+            chronon_unwind::CapturedSampleBatch::default(),
+            main_thread,
+        );
+        result.expect("capture");
+        assert!(captured);
+        assert!(!unwinder.has_outstanding_stops(), "stop left behind");
+        let mut frames = 0;
+        processor
+            .process_batch(batch, |sample| {
+                assert_eq!(sample.thread_id, main_thread);
+                frames += sample.frames.iter_all().count();
+                Ok::<(), ()>(())
+            })
+            .unwrap();
+        assert!(frames > 0, "native frames");
+    }
+    let state_text = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+    assert!(
+        !state_text.contains("State:\tT"),
+        "target left stopped: {state_text}"
+    );
+    let _ = child.kill();
+    let _ = child.wait();
+}

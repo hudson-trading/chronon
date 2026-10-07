@@ -68,11 +68,15 @@ struct ProfileData {
     end_value_us: u64,
 }
 
+fn thread_label(thread_id: u64) -> String {
+    super::pseudo_thread_name(thread_id).unwrap_or_else(|| format!("Thread-{thread_id}"))
+}
+
 impl ProfileData {
     fn create(spool_dir: &SpoolDir, process_id: i32, thread_id: u64) -> io::Result<Self> {
         let key = ThreadKey::new(process_id, thread_id);
         Ok(Self {
-            name: format!("PID {process_id} / Thread-{thread_id}"),
+            name: format!("PID {process_id} / {}", thread_label(thread_id)),
             spool: spool_dir.create_spool(format!("{key}.runs"))?,
             end_value_us: 0,
         })
@@ -185,7 +189,7 @@ impl SpeedscopeCollector {
             std::collections::hash_map::Entry::Vacant(entry) => {
                 let mut profile = ProfileData::create(spool_dir, process_id, thread_id)?;
                 if let Some(name) = process_names.get(process_id) {
-                    profile.name = format!("{name} ({process_id}) / Thread-{thread_id}");
+                    profile.name = format!("{name} ({process_id}) / {}", thread_label(thread_id));
                 }
                 Ok(entry.insert(profile))
             }

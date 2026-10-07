@@ -168,6 +168,12 @@ py-coverage-html: py-env        ## Build and open an HTML Rust/PyO3 coverage rep
 
 py-coverage-open: py-coverage-html
 
+gpu-shim:                       ## Build the CUPTI injection shim for --gpu (needs CUDA headers)
+	$(CC) -O2 -fPIC -shared -Wall \
+		-I$${CUDA_HOME:-/usr/local/cuda}/include \
+		-I$${CUDA_HOME:-/usr/local/cuda}/extras/CUPTI/include \
+		-o chronon-gpu/shim/libchronon_cupti.so chronon-gpu/shim/chronon_cupti.c -ldl
+
 test:                           ## Run all tests (sudo on macOS for task_for_pid)
 ifeq ($(UNAME_S),Darwin)
 	sudo -E $(CARGO) test

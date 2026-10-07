@@ -2,6 +2,7 @@
 
 mod writer;
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io;
 use std::num::NonZeroUsize;
@@ -130,6 +131,8 @@ impl StackInterner {
 pub struct ChrometraceCollector {
     sample_interval_us: u64,
     sample_count: u64,
+    gpu_count: u64,
+    gpu_tracks: HashMap<(i32, u64), u64>,
     stacks: StackInterner,
     trace: TraceWriter,
     threads: LruCache<ThreadKey, ThreadTrack>,
@@ -161,6 +164,8 @@ impl ChrometraceCollector {
         Ok(Self {
             sample_interval_us: super::effective_sample_interval_us(sample_interval_us),
             sample_count: 0,
+            gpu_count: 0,
+            gpu_tracks: HashMap::new(),
             stacks: StackInterner::new(),
             trace,
             threads: LruCache::new(thread_capacity),
@@ -408,8 +413,37 @@ impl Collector for ChrometraceCollector {
         )
     }
 
+    fn collect_gpu(
+        &mut self,
+        process_id: i32,
+        event: &super::GpuEvent,
+        _stack: Option<&FrameList>,
+        _samples: u64,
+    ) -> io::Result<()> {
+        if !self.capture_metadata_written {
+            self.trace.write_capture_metadata(&self.capture_metadata)?;
+            self.capture_metadata_written = true;
+        }
+        let key = (process_id, event.pseudo_thread_id());
+        let track_uuid = match self.gpu_tracks.get(&key) {
+            Some(uuid) => *uuid,
+            None => {
+                let uuid = self.trace.describe_gpu_track(
+                    process_id,
+                    self.process_names.get(&process_id).map(String::as_str),
+                    &event.track_name(),
+                )?;
+                self.gpu_tracks.insert(key, uuid);
+                uuid
+            }
+        };
+        self.trace.write_gpu_slice(track_uuid, event)?;
+        self.gpu_count = self.gpu_count.saturating_add(1);
+        Ok(())
+    }
+
     fn finish(mut self: Box<Self>, _output: &str) -> io::Result<()> {
-        if self.sample_count == 0 {
+        if self.sample_count == 0 && self.gpu_count == 0 {
             return Ok(());
         }
 

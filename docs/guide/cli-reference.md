@@ -53,6 +53,7 @@ For practical guidance on choosing `wall`, `cpu`, `gil`, `all`, and
 | `--mode <MODE>` | `wall` | Sampling mode: `wall`, `cpu`, `gil`, `all`, `exception` |
 | `--blocking` | off | Suspend threads during each sample for consistent snapshots |
 | `--syscalls` | off | On Linux, add the current blocked syscall as a synthetic leaf frame, resolving resources and paths when possible |
+| `--gpu` | off | On Linux, trace CUDA kernels, memcpys and memsets in the spawned process and attribute them to the Python stack that launched them. Spawn only; see [GPU tracing](../internals/gpu-tracing.md) |
 
 !!! warning "High rate with `--blocking` can slow the target"
 
@@ -618,6 +619,8 @@ chronon replay profile.bin --format stackcollapse --opcodes -o profile.folded
 | `CHRONON_MEMORY_READER` | Linux process-memory reader: `process-vm-readv` (default) or `proc-mem`. See [below](#memory-reader) |
 | `CHRONON_PYROSCOPE_BASIC_AUTH` | Pyroscope credentials as `USER:PASSWORD` |
 | `CHRONON_PYROSCOPE_BEARER_TOKEN` | Pyroscope bearer token |
+| `CHRONON_CUPTI_SHIM` | Path to `libchronon_cupti.so` for `--gpu` when it is not next to the `chronon` binary |
+| `CHRONON_CUPTI_LIB` | `libcupti.so.13` the shim should load for `--gpu`, when the target does not ship its own and the CUDA toolkit is not under `CUDA_HOME` |
 
 ### Memory reader
 

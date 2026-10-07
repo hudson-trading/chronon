@@ -322,6 +322,36 @@ blanket default.
 
 ---
 
+## How to see GPU time next to Python code
+
+A training or inference loop looks idle on the CPU, yet wall time is high.
+The work is on the GPU, and a CPU profile only shows the thread blocked in
+`cudaStreamSynchronize`. On Linux, `--gpu` records every CUDA kernel,
+memcpy and memset the spawned process runs and charges its duration to the
+Python stack that launched it:
+
+```bash
+chronon run --gpu -f flamegraph -o train.svg -- python3 train.py
+chronon run --gpu -f chrometrace -o train.pftrace -- python3 train.py
+```
+
+Flamegraph and stack-based formats show GPU work as a pseudo thread per
+device and stream. Each kernel appears as a `[GPU] <kernel>` leaf below
+the Python function that launched it, weighted by how long it ran, so a
+`forward()` that launches a slow attention kernel grows by the kernel's
+duration. Work whose launch was not captured sits under a
+`<GPU n>` root instead. Chrometrace output adds one Perfetto track per
+stream with the kernel timeline, and each slice carries the launching
+thread id and correlation id.
+
+`--gpu` only works for processes chronon spawns, because the CUDA driver
+loads the tracing shim from `CUDA_INJECTION64_PATH` at initialization.
+Children of the spawned process inherit it, so `--gpu --subprocesses`
+covers engines that run the model in a worker process, such as vLLM.
+The shim ships as `libchronon_cupti.so` next to the `chronon` binary; a
+source checkout builds it with `make gpu-shim` against the CUDA toolkit.
+See [GPU tracing](../internals/gpu-tracing.md) for how the pieces fit.
+
 ## How to profile a non-Python binary
 
 You want to profile a compiled executable (C, C++, Rust, Go) that is

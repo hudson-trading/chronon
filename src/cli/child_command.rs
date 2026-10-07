@@ -51,6 +51,8 @@ pub(crate) struct SubprocessConfig {
     /// `(label name, target env var)` pairs.
     pub(crate) labels_from_env: Vec<LabelFromEnv>,
     pub(crate) pyroscope: PyroscopeOptions,
+    /// Trace directory of the parent's `--gpu` capture, when active.
+    pub(crate) gpu_trace_dir: Option<std::path::PathBuf>,
     /// Polling interval for subprocess discovery.
     pub(crate) poll_interval: Duration,
     /// Startup attach/probe timeout.
@@ -205,6 +207,9 @@ pub(crate) fn build_profiler_command(
     }
 
     cmd.env(INTERNAL_SUBPROCESS_PROFILER_ENV, "1");
+    if let Some(dir) = &config.gpu_trace_dir {
+        cmd.env(chronon_gpu::TRACE_DIR_HANDOFF_ENV, dir);
+    }
     match bundle_dir {
         Some(bundle_dir) => {
             cmd.env(MERGE_BUNDLE_DIR_ENV, bundle_dir);

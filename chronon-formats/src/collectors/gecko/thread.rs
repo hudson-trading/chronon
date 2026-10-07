@@ -185,7 +185,8 @@ impl ThreadData {
     #[must_use]
     pub(super) fn new(pid: i32, tid: u64, is_main: bool) -> Self {
         Self {
-            name: format!("Thread-{tid}"),
+            name: crate::collectors::pseudo_thread_name(tid)
+                .unwrap_or_else(|| format!("Thread-{tid}")),
             pid,
             tid,
             is_main,

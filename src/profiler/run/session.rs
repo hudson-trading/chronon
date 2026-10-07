@@ -145,6 +145,7 @@ pub(crate) fn prepare_run_collector<I>(
     primary_format: CollectorFormat,
     options: impl FnOnce() -> RunCollectorOptions,
     opcodes: bool,
+    gpu: Option<chronon_gpu::GpuCollectorHook>,
     on_warning: &mut impl FnMut(&str),
 ) -> Result<PreparedRunCollector, PrepareRunCollectorError>
 where
@@ -180,6 +181,7 @@ where
         options,
         opcode_format,
         opcodes,
+        gpu,
     };
     let collector = if let Some(setup) = unwinder.deferred_native_setup() {
         PreparedCollector::Deferred(Box::new((request, setup)))

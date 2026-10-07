@@ -9,6 +9,14 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ## [Unreleased]
 
+### Added
+
+- `chronon run --gpu` (Linux, spawned targets) traces CUDA kernels, memcpys
+  and memsets through a CUPTI injection shim and attributes each one to the
+  Python stack that launched it. Stack formats show GPU time as `[GPU]`
+  leaves on a per-stream pseudo thread; Chrometrace output gets one track
+  per stream.
+
 ## 0.14.1 - 2026-08-28
 
 ### Changed

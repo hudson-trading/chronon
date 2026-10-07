@@ -18,6 +18,10 @@ use super::{
     emit_nonempty_thread_sample, Initialized, RemoteUnwinder, SamplingThreadStop, ThreadSampleEvent,
 };
 
+/// How long an on-demand single-thread capture waits for the thread to stop.
+#[cfg(target_os = "linux")]
+const ON_DEMAND_STOP_WAIT: std::time::Duration = std::time::Duration::from_millis(2);
+
 impl<C: ThreadCapture> RemoteUnwinder<Process, C, Initialized> {
     pub(super) fn unwind_thread_complete(
         &mut self,
@@ -175,6 +179,156 @@ impl<C: ThreadCapture> RemoteUnwinder<Process, C, Initialized> {
         }
     }
 
+    /// Sample one OS thread's Python stack right now, without walking the
+    /// other threads. `None` when the thread has no Python frames or could
+    /// not be stopped in time.
+    ///
+    /// # Errors
+    /// Returns an error if reading thread/frame state fails.
+    pub fn sample_thread_python(
+        &mut self,
+        thread_id: chronon_process::NativeThreadId,
+    ) -> Result<Option<crate::types::FrameList>> {
+        self.with_thread_on_demand(thread_id, |sample| {
+            (!sample.thread_info.stack.is_empty()).then_some(sample.thread_info.stack)
+        })
+    }
+
+    /// Raw single-thread capture for the deferred native pipeline: Python
+    /// frames plus the raw native stack of `thread_id`, encoded into `reuse`
+    /// the same way a periodic sweep encodes a batch.
+    ///
+    /// Returns the batch, whether the thread was captured, and the result.
+    #[doc(hidden)]
+    pub fn capture_thread_deferred(
+        &mut self,
+        state: &mut crate::native::DeferredCaptureState,
+        reuse: crate::native::CapturedSampleBatch,
+        thread_id: chronon_process::NativeThreadId,
+    ) -> (crate::native::CapturedSampleBatch, bool, Result<()>) {
+        let mut batch = reuse;
+        let outcome = self.with_thread_on_demand(thread_id, |sample| {
+            if sample.thread_info.stack.is_empty() && sample.raw_native.is_none() {
+                return None;
+            }
+            push_deferred_sample(
+                state,
+                &mut batch,
+                sample,
+                crate::FatalNativeTruncation::KeepPartial,
+            );
+            Some(())
+        });
+        self.update_deferred_batch(state, &mut batch);
+        match outcome {
+            Ok(captured) => (batch, captured.is_some(), Ok(())),
+            Err(error) => (batch, false, Err(error)),
+        }
+    }
+
+    /// Runs a sweep restricted to one thread with the sampling-mode filter
+    /// off (an on-demand capture is always interesting, whatever the
+    /// thread's GIL or CPU state). When captures need the thread stopped it
+    /// is stopped first, which also seizes threads born since the last
+    /// discovery pass, and that stop is released on every path. `keep`
+    /// decides what to take from the thread's sample.
+    fn with_thread_on_demand<T>(
+        &mut self,
+        thread_id: chronon_process::NativeThreadId,
+        keep: impl FnMut(super::OwnedThreadSample) -> Option<T>,
+    ) -> Result<Option<T>> {
+        #[cfg(target_os = "linux")]
+        if self.needs_thread_suspension() {
+            let stopped = match self.core.process_controller.as_mut() {
+                Some(controller) => controller.stop_for_capture(thread_id, ON_DEMAND_STOP_WAIT)?,
+                None => None,
+            };
+            if stopped.is_none() {
+                return Ok(None);
+            }
+        }
+        let result = self.sweep_thread_on_demand(thread_id, keep);
+        // The sweep resumes what it stopped; this covers the stop when the
+        // sweep failed before reaching the thread.
+        #[cfg(target_os = "linux")]
+        let released = match self.core.process_controller.as_mut() {
+            Some(controller) => controller
+                .release_thread_stop(thread_id)
+                .map_err(crate::Error::Suspend),
+            None => Ok(()),
+        };
+        let kept = result?;
+        #[cfg(target_os = "linux")]
+        released?;
+        Ok(kept)
+    }
+
+    fn sweep_thread_on_demand<T>(
+        &mut self,
+        thread_id: chronon_process::NativeThreadId,
+        mut keep: impl FnMut(super::OwnedThreadSample) -> Option<T>,
+    ) -> Result<Option<T>> {
+        let Some(tstate) = self.tstate_for_thread(thread_id)? else {
+            return Ok(None);
+        };
+        let previous = (
+            self.core.tstate_addr,
+            self.core.profiling_config.skip_non_matching_threads,
+        );
+        self.core.tstate_addr = tstate;
+        self.core.profiling_config.skip_non_matching_threads = false;
+        let mut kept = None;
+        let result = self.sample_threads(false, &mut |event| {
+            if let ThreadSampleEvent::Thread(sample) = event {
+                if sample.thread_info.thread_id == thread_id {
+                    kept = keep(sample);
+                }
+            }
+            Ok(())
+        });
+        self.core.tstate_addr = previous.0;
+        self.core.profiling_config.skip_non_matching_threads = previous.1;
+        result.map(|()| kept)
+    }
+
+    /// Thread state address for an OS thread. Every sweep records the
+    /// threads it visits; a thread not seen yet (new, or a non-holder in
+    /// GIL mode) is found by one discovery sweep over all threads.
+    fn tstate_for_thread(
+        &mut self,
+        thread_id: chronon_process::NativeThreadId,
+    ) -> Result<Option<chronon_python_engine::ThreadStateAddr>> {
+        if let Some(tstate) = self.core.tid_to_tstate.get(&thread_id).copied() {
+            return Ok(Some(tstate));
+        }
+        let previous = (
+            self.core.thread_selection,
+            self.core.profiling_config.skip_non_matching_threads,
+        );
+        self.core.thread_selection = crate::ThreadSelection::AllThreads;
+        self.core.profiling_config.skip_non_matching_threads = false;
+        let result = self.sample_threads(false, &mut |_| Ok(()));
+        self.core.thread_selection = previous.0;
+        self.core.profiling_config.skip_non_matching_threads = previous.1;
+        // A discovery sweep has no next tick to complete deferred stops.
+        #[cfg(target_os = "linux")]
+        let released = self.release_outstanding_stops();
+        result?;
+        #[cfg(target_os = "linux")]
+        released?;
+        Ok(self.core.tid_to_tstate.get(&thread_id).copied())
+    }
+
+    /// Whether this unwinder still owns a stop on any target thread.
+    #[cfg(target_os = "linux")]
+    #[must_use]
+    pub fn has_outstanding_stops(&self) -> bool {
+        self.core
+            .process_controller
+            .as_ref()
+            .is_some_and(chronon_suspend::ProcessController::has_any_outstanding_stop)
+    }
+
     /// Stream non-empty thread samples without collecting `Vec<ThreadInfo>`.
     ///
     /// # Errors
@@ -202,44 +356,54 @@ impl<C: ThreadCapture> RemoteUnwinder<Process, C, Initialized> {
             let ThreadSampleEvent::Thread(sample) = event else {
                 return Ok(());
             };
-            let super::OwnedThreadSample {
-                interpreter_id,
-                thread_info,
-                stop_state,
-                raw_native,
-            } = sample;
-            if thread_info.stack.is_empty()
-                && raw_native.is_none()
-                && stop_state == crate::ThreadStopState::None
+            if sample.thread_info.stack.is_empty()
+                && sample.raw_native.is_none()
+                && sample.stop_state == crate::ThreadStopState::None
             {
                 return Ok(());
             }
-            state.push(
-                &mut batch,
-                crate::CapturedThreadSample {
-                    interpreter_id,
-                    thread_id: thread_info.thread_id,
-                    status: thread_info.status,
-                    frames: &thread_info.stack,
-                    raw_native,
-                    fatal_native_truncation: if interpreter_id.is_some() {
-                        crate::FatalNativeTruncation::FailSample
-                    } else {
-                        crate::FatalNativeTruncation::DiscardStack
-                    },
-                    incomplete_reason: thread_info.incomplete_reason.as_ref(),
-                    stop_state,
-                    #[cfg(target_os = "linux")]
-                    syscall_description: thread_info
-                        .syscall
-                        .as_ref()
-                        .and_then(|syscall| syscall.description.as_deref()),
-                },
-            );
+            let fatal_native_truncation = if sample.interpreter_id.is_some() {
+                crate::FatalNativeTruncation::FailSample
+            } else {
+                crate::FatalNativeTruncation::DiscardStack
+            };
+            push_deferred_sample(state, &mut batch, sample, fatal_native_truncation);
             Ok(())
         });
         self.update_deferred_batch(state, &mut batch);
         let thread_count = batch.thread_count();
         (batch, thread_count, outcome)
     }
+}
+
+fn push_deferred_sample(
+    state: &mut crate::native::DeferredCaptureState,
+    batch: &mut crate::native::CapturedSampleBatch,
+    sample: super::OwnedThreadSample,
+    fatal_native_truncation: crate::FatalNativeTruncation,
+) {
+    let super::OwnedThreadSample {
+        interpreter_id,
+        thread_info,
+        stop_state,
+        raw_native,
+    } = sample;
+    state.push(
+        batch,
+        crate::CapturedThreadSample {
+            interpreter_id,
+            thread_id: thread_info.thread_id,
+            status: thread_info.status,
+            frames: &thread_info.stack,
+            raw_native,
+            fatal_native_truncation,
+            incomplete_reason: thread_info.incomplete_reason.as_ref(),
+            stop_state,
+            #[cfg(target_os = "linux")]
+            syscall_description: thread_info
+                .syscall
+                .as_ref()
+                .and_then(|syscall| syscall.description.as_deref()),
+        },
+    );
 }

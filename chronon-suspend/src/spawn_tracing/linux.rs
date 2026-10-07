@@ -259,6 +259,18 @@ fn detach_tracee(pid: Pid, detach_stop_timeout: Duration) -> Result<Option<Proce
             return Err(SpawnTraceError::operation("ptrace detach", err));
         }
     }
+    if recovered_exit.is_none() {
+        // The forced stop was a kill(SIGSTOP): a group stop of every
+        // thread. The SIGCONT injected through PTRACE_DETACH is delivered
+        // to the leader alone and does not lift a group stop, so threads
+        // the startup trace never attached (any spawned after exec) would
+        // stay stopped forever. A real SIGCONT resumes the whole group.
+        if let Some(exit) =
+            super::signal_process(pid, libc::SIGCONT, "kill(SIGCONT) after trace detach")?
+        {
+            return Ok(Some(exit));
+        }
+    }
     Ok(recovered_exit)
 }
 

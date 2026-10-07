@@ -93,6 +93,7 @@ pub(super) fn start_subprocess_tracker(
     pid: i32,
     running: Arc<AtomicBool>,
     config: &RunConfig,
+    gpu_trace_dir: Option<&std::path::Path>,
 ) -> Option<TrackerGuard> {
     if let Some(bundle) = config.bundle.as_ref() {
         if let Err(err) = ensure_bundle_dir(bundle.bundle_dir()) {
@@ -157,6 +158,7 @@ pub(super) fn start_subprocess_tracker(
             .as_ref()
             .map(|bundle| bundle.bundle_dir().to_path_buf()),
         control_dir,
+        gpu_trace_dir: gpu_trace_dir.map(std::path::Path::to_path_buf),
     };
 
     if !internal_subprocess_profiler_active() {

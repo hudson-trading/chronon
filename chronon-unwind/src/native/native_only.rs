@@ -215,6 +215,29 @@ impl NativeOnlyUnwinder {
         (batch, thread_count, outcome)
     }
 
+    /// Raw single-thread capture for the deferred pipeline. Returns the
+    /// batch and whether the thread was captured.
+    #[doc(hidden)]
+    #[cfg(target_os = "linux")]
+    pub fn capture_thread_deferred(
+        &mut self,
+        state: &mut crate::native::DeferredCaptureState,
+        reuse: crate::native::CapturedSampleBatch,
+        thread_id: crate::NativeThreadId,
+    ) -> (crate::native::CapturedSampleBatch, bool, Result<()>) {
+        let mut batch = reuse;
+        let outcome = self.sample_thread_impl(thread_id, &mut |sample| {
+            state.push(&mut batch, sample);
+            Ok(())
+        });
+        self.native_unwinder
+            .update_deferred_batch(state, &mut batch);
+        match outcome {
+            Ok(captured) => (batch, captured, Ok(())),
+            Err(error) => (batch, false, Err(error)),
+        }
+    }
+
     #[doc(hidden)]
     pub fn record_deferred_symbolization(&mut self, stats: crate::NativeProcessorStats) {
         self.native_unwinder.record_deferred_symbolization(&stats);

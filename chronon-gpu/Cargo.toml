@@ -1,0 +1,20 @@
+[package]
+name = "chronon-gpu"
+description = "CUDA kernel activity ingestion for chronon via a CUPTI injection shim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+categories.workspace = true
+
+[dependencies]
+chronon-formats = { path = "../chronon-formats" }
+chronon-process = { path = "../chronon-process" }
+chronon-unwind = { path = "../chronon-unwind" }
+cpp_demangle = "0.5"
+libc = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

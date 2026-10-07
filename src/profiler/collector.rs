@@ -51,6 +51,7 @@ pub(crate) struct OwnedRunCollectorRequest {
     pub(crate) options: RunCollectorOptions,
     pub(crate) opcode_format: CollectorFormat,
     pub(crate) opcodes: bool,
+    pub(crate) gpu: Option<chronon_gpu::GpuCollectorHook>,
 }
 
 impl OwnedRunCollectorRequest {
@@ -69,6 +70,15 @@ impl OwnedRunCollectorRequest {
             &self.options,
             opcode_plan.labels,
         )?;
+        let collector = match self.gpu {
+            Some(hook) => Box::new(chronon_gpu::GpuAttributor::new(
+                collector,
+                hook.events,
+                chronon_formats::collectors::effective_sample_interval_us(self.sample_interval_us),
+                hook.stats,
+            )),
+            None => collector,
+        };
         Ok((collector, opcode_plan.warning))
     }
 }

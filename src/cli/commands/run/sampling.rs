@@ -41,6 +41,7 @@ pub(super) struct SampleLoopContext<'a> {
     pub(super) snapshot: SnapshotSink<'a>,
     pub(super) child_control_dir: Option<&'a std::path::Path>,
     pub(super) attach: chronon_process::ProcessAttachOptions,
+    pub(super) launch: Option<&'a mut chronon_gpu::LaunchHandler>,
 }
 
 /// Where a `snapshot` control command writes its output.
@@ -540,6 +541,7 @@ pub(super) fn sample_loop(
         snapshot,
         child_control_dir,
         attach,
+        launch,
     } = ctx;
     let mut frontend = CliSamplingFrontend {
         control,
@@ -560,6 +562,7 @@ pub(super) fn sample_loop(
             defer_weighted_samples,
             attach,
             frontend: &mut frontend,
+            launch,
         },
     )
     .map_err(sampling_error_diagnostic)

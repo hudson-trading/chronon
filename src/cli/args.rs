@@ -220,6 +220,15 @@ pub(crate) struct RunCaptureArgs {
     )]
     #[cfg_attr(not(target_os = "linux"), arg(skip))]
     pub syscalls: bool,
+
+    /// Trace CUDA kernels, memcpys and memsets in the spawned process and
+    /// attribute them to the Python stack that launched them (Linux, spawn only)
+    #[cfg_attr(
+        target_os = "linux",
+        arg(long, conflicts_with_all = ["pid", "perf"], help_heading = "GPU")
+    )]
+    #[cfg_attr(not(target_os = "linux"), arg(skip))]
+    pub gpu: bool,
 }
 
 #[derive(Args)]
@@ -808,6 +817,7 @@ impl RunArgs {
         } else {
             None
         };
+        let gpu = self.capture.gpu;
         let capture = CaptureOptions::for_run(self.mode, self.capture);
         let pyroscope_enabled = formats.contains(&OutputFormat::Pyroscope);
         let pyroscope = (*self.pyroscope).into_options(pyroscope_enabled);
@@ -822,6 +832,7 @@ impl RunArgs {
             subprocesses: self.subprocesses,
             poll_interval: self.poll_interval,
             opts: commands::run::RunOptions {
+                gpu,
                 capture,
                 binary_compression: self.binary_compression,
                 gecko_skip_idle: self.gecko_skip_idle,

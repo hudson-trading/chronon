@@ -7,7 +7,7 @@ use perfetto_protos::track_event::track_event::Type;
 use crate::chrometrace_trace::{
     bool_annotation, event_category, event_name, int_annotation, metadata_json, process_descriptor,
     read_chrometrace_trace, string_annotation, thread_descriptor, thread_event_count,
-    thread_events, uint_annotation,
+    thread_events, track_descriptors, uint_annotation,
 };
 use crate::collector_common::*;
 
@@ -742,4 +742,87 @@ fn test_chrometrace_finish_rename_failure_preserves_dir_and_cleans_up() {
     assert_finish_onto_directory_is_clean(|output_path| {
         Box::new(new_chrometrace_collector(output_path))
     });
+}
+
+#[test]
+fn test_chrometrace_gpu_events_get_a_named_track_per_stream() {
+    use chronon_formats::collectors::{GpuEvent, GpuEventKind};
+    use perfetto_protos::trace_packet::trace_packet;
+
+    let (_temp, output_path) = temp_output_path();
+    let mut collector = new_chrometrace_collector(&output_path);
+    let event = |stream: u32, start_us: u64| GpuEvent {
+        kind: GpuEventKind::Kernel,
+        device: 0,
+        context: 1,
+        stream,
+        name: std::sync::Arc::from("sgemm"),
+        start_us,
+        end_us: start_us + 2_500,
+        bytes: 0,
+        correlation: 9,
+        launch_thread: Some(10),
+        launch_start_us: Some(start_us - 100),
+        launch_end_us: Some(start_us - 90),
+    };
+    collector
+        .collect_gpu(0, &event(7, 1_001_000), None, 2)
+        .unwrap();
+    collector
+        .collect_gpu(0, &event(7, 1_004_000), None, 2)
+        .unwrap();
+    collector
+        .collect_gpu(0, &event(8, 1_002_000), None, 0)
+        .unwrap();
+    Box::new(collector).finish(&output_path).unwrap();
+
+    let trace = read_chrometrace_trace(&output_path);
+    let process = process_descriptor(&trace, 0).expect("process track");
+    let gpu_tracks: Vec<_> = track_descriptors(&trace)
+        .filter(|d| d.thread.is_none() && d.parent_uuid == process.uuid)
+        .collect();
+    let mut names: Vec<_> = gpu_tracks.iter().map(|d| d.name().to_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["GPU 0 ctx 1 stream 7", "GPU 0 ctx 1 stream 8"]);
+
+    let stream7 = gpu_tracks
+        .iter()
+        .find(|d| d.name() == "GPU 0 ctx 1 stream 7")
+        .and_then(|d| d.uuid);
+    let events: Vec<_> = trace
+        .packet
+        .iter()
+        .filter_map(|packet| match &packet.data {
+            Some(trace_packet::Data::TrackEvent(event)) if event.track_uuid == stream7 => {
+                Some((packet.timestamp(), event))
+            }
+            _ => None,
+        })
+        .collect();
+    let kinds: Vec<_> = events.iter().map(|(_, e)| e.type_()).collect();
+    assert_eq!(
+        kinds,
+        [
+            Type::TYPE_SLICE_BEGIN,
+            Type::TYPE_SLICE_END,
+            Type::TYPE_SLICE_BEGIN,
+            Type::TYPE_SLICE_END
+        ]
+    );
+    // Relative to the 1_000_000 us trace start, in nanoseconds.
+    assert_eq!(events[0].0, 1_000_000);
+    assert_eq!(events[1].0, 3_500_000);
+    let begin = events[0].1;
+    assert_eq!(begin.name(), "sgemm");
+    assert_eq!(event_category(&trace, begin), Some("gpu"));
+    let inline = |name: &str| {
+        begin
+            .debug_annotations
+            .iter()
+            .find(|a| a.name() == name)
+            .map(|a| a.uint_value())
+    };
+    assert_eq!(inline("stream"), Some(7));
+    assert_eq!(inline("launch_tid"), Some(10));
+    assert_eq!(inline("correlation_id"), Some(9));
 }

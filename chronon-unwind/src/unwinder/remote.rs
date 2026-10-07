@@ -60,6 +60,10 @@ pub(crate) struct UnwinderCore<P: ProcessMemory, C: ThreadCapture> {
     pub(crate) caches: PythonCaches,
 
     pub(crate) seen_interpreters: FxHashSet<InterpreterStateAddr>,
+    /// Thread state address last seen for each OS thread, so one thread can
+    /// be sampled on demand without walking the whole thread list.
+    pub(crate) tid_to_tstate:
+        rustc_hash::FxHashMap<chronon_process::NativeThreadId, ThreadStateAddr>,
     pub(crate) interpreter_walk: InterpreterStateWalk,
     pub(crate) thread_walk: ThreadStateWalk,
 
@@ -172,6 +176,7 @@ impl<P: ProcessMemory, C: ThreadCapture> UnwinderCore<P, C> {
             tstate_addr: ThreadStateAddr::NULL,
             caches,
             seen_interpreters: FxHashSet::default(),
+            tid_to_tstate: rustc_hash::FxHashMap::default(),
             interpreter_walk: InterpreterStateWalk::default(),
             thread_walk: ThreadStateWalk::default(),
             runtime,
