@@ -34,9 +34,10 @@ GitHub release.
 Rehearsals also build a non-PGO baseline with the same release toolchain and
 cargo-dist settings. The performance comparison extracts both binaries from
 their archives. It uses five alternating pairs on workloads outside the PGO
-training set. It measures maximum sample rates, profiler CPU cost at 1,000 Hz,
-and replay CPU time. The Python workload's CPU time is excluded. Replay reads
-the same input for both builds and requires identical output bytes.
+training set. It measures maximum sample rates, profiler CPU cost at a requested
+1,000 Hz, achieved capture rates, and replay CPU time. The Python workload's CPU
+time is excluded. Replay reads the same input for both builds and requires
+identical output bytes.
 
 Read the job summaries and the `release-performance-<target>` artifacts.
 They include the archive and binary hashes, raw measurements, paired changes,
@@ -60,6 +61,7 @@ Each target builds an instrumented binary, trains it on its native runner, then
 rebuilds the release archive with the resulting PGO profile. Both passes use
 cargo-dist, the `dist` Cargo profile, and cargo-auditable. The profile is generated
 from the release source with the pinned Rust toolchain and its `llvm-profdata`.
+Training uses Python 3.15 and requires observed frame-cache reuse.
 
 Training covers shallow, deep, and changing Python stacks; multiple threads;
 cached and uncached sampling; blocking, CPU, GIL, and wall modes; hybrid and
@@ -71,7 +73,7 @@ the build. Training summaries and logs are saved in the
 `release-pgo-<target>` workflow artifacts.
 
 To run the same build locally, install the release tools, the target's build
-dependencies, Python 3.12 or newer, and `llvm-tools-preview` for the active Rust
+dependencies, Python 3.15 or newer, and `llvm-tools-preview` for the active Rust
 toolchain. Then run, for example:
 
 ```bash

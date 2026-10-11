@@ -56,12 +56,14 @@ def run(binary: Path, directory: Path, name: str, arguments: list[str]) -> str:
     return output
 
 
-def collected_records(stderr: str) -> int:
+def capture_statistics(stderr: str) -> tuple[int, int]:
     for line in stderr.splitlines():
         if line.startswith("{"):
             stats = json.loads(line)
             if "sampling_stats_summary" in stats:
-                return stats["sampling_stats_summary"]["basic_statistics"]["collected_records"]
+                records = stats["sampling_stats_summary"]["basic_statistics"]["collected_records"]
+                cache = stats.get("unwinder_stats_summary", {}).get("frame_cache", {})
+                return records, cache.get("frames_from_cache", 0)
     raise RuntimeError("training capture did not report sampling statistics")
 
 
@@ -115,8 +117,8 @@ def main() -> None:
     parser.add_argument("binary", type=Path)
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
-    if sys.version_info < (3, 12):
-        parser.error("training requires Python 3.12 or newer")
+    if sys.version_info < (3, 15):
+        parser.error("training requires Python 3.15 or newer for frame-cache support")
     binary = args.binary.resolve(strict=True)
     directory = args.directory.resolve()
     directory.mkdir(parents=True, exist_ok=False)
@@ -131,13 +133,17 @@ def main() -> None:
             "--show-stats", "--stats-format", "json", "--startup-timeout", "5s",
             *flags, "--", sys.executable, str(workload), kind,
         ])
-        records = collected_records(stderr)
+        records, cached_frames = capture_statistics(stderr)
         if records == 0:
             raise RuntimeError(f"{name} collected no samples")
         check_output(output, format)
-        results.append({"case": name, "records": records, "format": format, "rate": rate})
+        results.append({"case": name, "records": records, "cached_frames": cached_frames,
+                        "format": format, "rate": rate})
         if format == "binary":
             corpora.append(output)
+
+    if not any(result["cached_frames"] for result in results):
+        raise RuntimeError("PGO training did not exercise the Python frame cache")
 
     for corpus in corpora:
         for format in OUTPUT_EXTENSIONS:

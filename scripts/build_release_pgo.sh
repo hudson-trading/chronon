@@ -6,7 +6,7 @@ shift
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 # cargo-dist sets RUSTFLAGS itself. Encoded flags would silently override them.
-if [[ -n "${CARGO_ENCODED_RUSTFLAGS:-}" ]]; then
+if [[ -n "${CARGO_ENCODED_RUSTFLAGS+x}" ]]; then
   echo "unset CARGO_ENCODED_RUSTFLAGS before building a PGO release" >&2
   exit 1
 fi
@@ -28,20 +28,17 @@ if [[ "$pgo_run" == *[[:space:]]* ]]; then
   exit 1
 fi
 
-# Use the same cargo-dist command for both passes, including its target flags,
-# dist profile and cargo-auditable wrapper. Separate the Cargo build directories;
-# cargo-dist replaces its archives in target/distrib during the final pass.
-# The compiler flags stay stable for caching. LLVM_PROFILE_FILE selects fresh
-# profiles for each run, including any invocations made by cargo-dist itself.
+# Keep compiler flags stable for caching, but collect fresh profiles each run.
+# cargo-dist replaces target/distrib archives, even with a different target dir.
+profile_file="$pgo_run/raw/%m-%p.profraw"
 RUSTFLAGS="${RUSTFLAGS:-} -Cprofile-generate=$pgo_root/raw" \
-  LLVM_PROFILE_FILE="$pgo_run/raw/%m-%p.profraw" \
+  LLVM_PROFILE_FILE="$profile_file" \
   CARGO_TARGET_DIR="$pgo_root/instrumented" \
   dist build --artifacts=local --target="$target" "$@" \
   > "$pgo_run/instrumented-manifest.json"
 
 binary="$pgo_root/instrumented/$target/dist/chronon"
 training=("$python" scripts/train_release_pgo.py "$binary" "$pgo_run/training")
-profile_file="$pgo_run/raw/%m-%p.profraw"
 if [[ "$host" == *-apple-darwin ]]; then
   # Match the macOS test jobs: the Python target has get-task-allow, and root
   # can inspect it without adding restricted entitlements to the profiler.
@@ -54,6 +51,5 @@ fi
 "$llvm_profdata" show "$pgo_run/merged.profdata" > "$pgo_run/profile-summary.txt"
 cat "$pgo_run/profile-summary.txt" >&2
 
-# Only this successful second pass supplies the release manifest on stdout.
 RUSTFLAGS="${RUSTFLAGS:-} -Cprofile-use=$pgo_run/merged.profdata -Cllvm-args=-pgo-warn-missing-function" \
   dist build --artifacts=local --target="$target" "$@"

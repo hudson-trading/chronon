@@ -141,7 +141,7 @@ jobs:
         run: |
           scripts/install_release_tool.sh rustup
           echo "${CARGO_HOME:-$HOME/.cargo}/bin" >> "$GITHUB_PATH"
-          echo "/opt/python/cp313-cp313/bin" >> "$GITHUB_PATH"
+          echo "/opt/python/cp315-cp315/bin" >> "$GITHUB_PATH"
 
       - name: Install pinned Rust toolchain
         run: |
@@ -152,7 +152,7 @@ jobs:
         if: ${{ !contains(matrix.targets[0], 'linux-gnu') }}
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
-          python-version: "3.13"
+          python-version: "3.15"
 
       - name: Allow debugging the training Python on macOS
         if: ${{ runner.os == 'macOS' }}

@@ -36,7 +36,8 @@ REPLAY_FORMATS = ("stackcollapse", "speedscope", "gecko", "chrometrace")
 
 
 def sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def extract_binary(archive: Path, destination: Path) -> dict:
@@ -131,17 +132,21 @@ def write_report(directory: Path, metadata: dict, summary: list[dict]) -> None:
         "Release PGO performance comparison", "",
         f"Target: {metadata['target']}. Python: {metadata['python'].splitlines()[0]}.",
         "Percentages are medians of paired changes. Ranges show all pairs.",
-        "Capture CPU excludes the Python workload. Maximum rate is records per second.",
-        "Fixed-rate CPU is microseconds per record. Replay CPU is seconds per invocation.", "",
+        "Capture CPU excludes the Python workload. Rates count records across all sampled threads.",
+        "Fixed-rate cases request 1,000 Hz; achieved rates are reported alongside CPU microseconds per record.",
+        "Replay CPU is seconds per invocation.", "",
         "| Case | Metric | Baseline | PGO | Change | Pair range |",
         "|---|---|---:|---:|---:|---:|",
     ]
     for row in summary:
         case, metric = row["case"], row["metric"]
-        expected = "records_per_second" if case.startswith("max-") else "cpu_us_per_record"
         if case.startswith("replay-"):
-            expected = "cpu_seconds"
-        if metric != expected:
+            expected = ("cpu_seconds",)
+        elif case.startswith("max-"):
+            expected = ("records_per_second",)
+        else:
+            expected = ("records_per_second", "cpu_us_per_record")
+        if metric not in expected:
             continue
         changes = row["paired_changes_percent"]
         lines.append(f"| {case} | {metric} | {row['baseline_median']:.4f} | {row['candidate_median']:.4f} | {row['paired_change_percent']:+.1f}% | {min(changes):+.1f}% to {max(changes):+.1f}% |")
@@ -223,6 +228,7 @@ def main() -> None:
             order = ("baseline", "candidate") if repeat % 2 == 0 else ("candidate", "baseline")
             for variant in order:
                 output = directory / "replay.out"
+                output.unlink(missing_ok=True)
                 row = execute(binaries[variant], ["replay", str(corpus), "--format", format, "--output", str(output)], directory / f"{repeat}-replay-{format}-{variant}.log")
                 digest = sha256(output)
                 if not output.stat().st_size or (expected_hash is not None and digest != expected_hash):
