@@ -11,13 +11,6 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ## 0.16.0 - 2026-10-14
 
-### Upgrade note
-
-- This version cannot open binary profiles from earlier Chronon releases.
-  Before you upgrade, use your previous version to export saved profiles to
-  a viewer format such as Gecko or Speedscope. Earlier Chronon versions also
-  cannot open new binary profiles.
-
 ### Added
 
 - Save profiles for `go tool pprof` and other pprof-compatible tools with
