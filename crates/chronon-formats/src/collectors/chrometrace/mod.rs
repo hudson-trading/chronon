@@ -145,7 +145,6 @@ pub struct ChrometraceCollector {
     sample_interval_us: u64,
     sample_count: u64,
     start_timestamp_us: u64,
-    average_ns: Option<f64>,
     ticks: FxHashMap<ThreadKey, u64>,
     stacks: StackInterner,
     trace: TraceWriter,
@@ -182,7 +181,6 @@ impl ChrometraceCollector {
             sample_interval_us: super::effective_sample_interval_us(sample_interval_us),
             sample_count: 0,
             start_timestamp_us,
-            average_ns: None,
             ticks: FxHashMap::default(),
             stacks: StackInterner::new(),
             trace,
@@ -220,7 +218,7 @@ impl ChrometraceCollector {
     }
 
     fn sample_timestamp(&mut self, key: ThreadKey, timestamp: u64, count: u64) -> u64 {
-        let Some(average) = self.average_ns else {
+        let Some(average) = self.trace.average_ns else {
             return timestamp;
         };
         if count != 0 {
@@ -511,7 +509,7 @@ impl Collector for ChrometraceCollector {
 
         // Add synthetic end events to the copy only. The live track stacks stay
         // open so later samples can continue them.
-        self.trace.update_clock(self.average_ns)?;
+        self.trace.update_clock()?;
         write_atomic(
             Path::new(output),
             "snap.tmp",
@@ -536,7 +534,7 @@ impl Collector for ChrometraceCollector {
         for (_, track) in self.threads.iter() {
             self.trace.close_track(track, self.sample_interval_us)?;
         }
-        self.trace.update_clock(self.average_ns)?;
+        self.trace.update_clock()?;
 
         let Self { guard, .. } = *self;
         guard.persist()
@@ -544,9 +542,8 @@ impl Collector for ChrometraceCollector {
 
     fn set_sample_interval_ns(&mut self, interval: f64) {
         if interval.is_finite() && interval > 0.0 {
-            self.average_ns = Some(interval);
+            self.trace.average_ns = Some(interval);
             self.sample_interval_us = 1;
-            self.trace.count_clock = true;
         }
     }
 

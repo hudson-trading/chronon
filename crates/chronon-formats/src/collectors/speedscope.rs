@@ -342,11 +342,8 @@ impl SpeedscopeCollector {
             write!(writer, r#"","#)?;
             write!(writer, r#""unit":"microseconds","#)?;
             write!(writer, r#""startValue":0,"#)?;
-            write!(
-                writer,
-                r#""endValue":{},"#,
-                profile.end_value_us as f64 * weight_scale
-            )?;
+            let end_value_us = profile.end_value_us as f64 * weight_scale;
+            write!(writer, r#""endValue":{end_value_us},"#)?;
 
             write!(writer, r#""samples":["#)?;
             let mut run_sep = Separator::default();
