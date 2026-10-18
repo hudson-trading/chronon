@@ -138,7 +138,7 @@ pub(super) struct TraceWriter {
     emitted_frames: Vec<bool>,
     described_processes: LruCache<i32, ()>,
     full_filenames: bool,
-    pub(super) count_clock: bool,
+    pub(super) average_ns: Option<f64>,
     pub(super) first_sample_us: Option<u64>,
 }
 
@@ -154,7 +154,7 @@ impl TraceWriter {
             emitted_frames: Vec::new(),
             described_processes: LruCache::new(process_capacity),
             full_filenames: false,
-            count_clock: false,
+            average_ns: None,
             first_sample_us: None,
         };
         writer
@@ -309,7 +309,7 @@ impl TraceWriter {
             &mut self.stream,
             track,
             timestamp_us,
-            self.count_clock,
+            self.average_ns.is_some(),
         )
     }
 
@@ -323,7 +323,7 @@ impl TraceWriter {
             &mut self.stream,
             track,
             timestamp_us,
-            self.count_clock,
+            self.average_ns.is_some(),
         )?;
         track.stack.clear();
         track.last_sample_us = timestamp_us;
@@ -355,15 +355,15 @@ impl TraceWriter {
                 &mut stream,
                 track,
                 timestamp_us,
-                self.count_clock,
+                self.average_ns.is_some(),
             )?;
         }
         stream.flush()
     }
 
-    pub(super) fn update_clock(&mut self, average_ns: Option<f64>) -> io::Result<()> {
+    pub(super) fn update_clock(&mut self) -> io::Result<()> {
         self.stream.flush()?;
-        if let Some(average) = average_ns {
+        if let Some(average) = self.average_ns {
             let file = self.stream.output.get_mut();
             file.rewind()?;
             let result = file.write_all(&clock_packet(
@@ -523,7 +523,7 @@ impl TraceWriter {
             timestamp_us,
             event,
             interned_data,
-            self.count_clock,
+            self.average_ns.is_some(),
         ))
     }
 
