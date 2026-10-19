@@ -673,7 +673,7 @@ fn deferred_stop_reuses_the_queued_interrupt() {
 }
 
 #[test]
-fn queued_stop_returns_without_waiting_for_the_stop() {
+fn queued_stop_preserves_generation_until_ready() {
     let _serial = test_serial_guard();
     if !can_ptrace() {
         return;
@@ -683,7 +683,7 @@ fn queued_stop_returns_without_waiting_for_the_stop() {
     let pid = fixture.pid();
     let mut controller = ProcessController::new(pid);
     controller.seize_all_threads().expect("seize child");
-    controller.set_pending_stop_delay_for_test(pid, Duration::from_micros(500));
+    controller.test_stop_delay.insert(pid, None);
 
     assert!(matches!(
         controller.queue_thread_stop(native_tid(pid)),
