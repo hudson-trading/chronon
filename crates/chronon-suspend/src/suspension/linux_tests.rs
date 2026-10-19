@@ -254,13 +254,11 @@ fn thread_exit_fixture() {
         libc::SIG_ERR
     );
 
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let worker = std::thread::spawn(move || {
-        sender.send(nix::unistd::gettid().as_raw()).unwrap();
+    let worker = std::thread::spawn(|| {
+        println!("CHRONON_WORKER_TID={}", nix::unistd::gettid().as_raw());
+        std::io::stdout().flush().unwrap();
         std::io::stdin().read_exact(&mut [0]).unwrap();
     });
-    println!("CHRONON_WORKER_TID={}", receiver.recv().unwrap());
-    std::io::stdout().flush().unwrap();
     worker.join().unwrap();
     std::io::stdin().read_exact(&mut [0]).unwrap();
     std::process::exit(0);
@@ -321,6 +319,20 @@ impl ZombieWorkerFixture {
             worker,
         }
     }
+
+    fn reap_worker(&mut self) {
+        let worker = self.worker;
+        self.controller.test_stop_delay.remove(&worker);
+        self.controller.drain_events().expect("reap zombie worker");
+        assert!(!self.controller.threads.contains_key(&worker));
+        assert_eq!(
+            waitpid_tid_only(
+                Pid::from_raw(worker),
+                Some(WaitPidFlag::__WALL | WaitPidFlag::WNOHANG)
+            ),
+            Err(nix::errno::Errno::ECHILD)
+        );
+    }
 }
 
 impl Drop for ZombieWorkerFixture {
@@ -348,19 +360,7 @@ fn timed_out_zombie_worker_remains_owned_until_reaped() {
     ));
     assert!(fixture.controller.has_outstanding_stop(native_tid(worker)));
 
-    fixture.controller.test_stop_delay.remove(&worker);
-    fixture
-        .controller
-        .drain_events()
-        .expect("reap zombie worker");
-    assert!(!fixture.controller.threads.contains_key(&worker));
-    assert_eq!(
-        waitpid_tid_only(
-            Pid::from_raw(worker),
-            Some(WaitPidFlag::__WALL | WaitPidFlag::WNOHANG)
-        ),
-        Err(nix::errno::Errno::ECHILD)
-    );
+    fixture.reap_worker();
 }
 
 #[test]
@@ -377,19 +377,7 @@ fn detach_esrch_keeps_zombie_worker_until_reaped() {
     assert!(!fixture.controller.detach_single_thread(worker));
     assert!(fixture.controller.has_outstanding_stop(native_tid(worker)));
 
-    fixture.controller.test_stop_delay.remove(&worker);
-    fixture
-        .controller
-        .drain_events()
-        .expect("reap zombie worker");
-    assert!(!fixture.controller.threads.contains_key(&worker));
-    assert_eq!(
-        waitpid_tid_only(
-            Pid::from_raw(worker),
-            Some(WaitPidFlag::__WALL | WaitPidFlag::WNOHANG)
-        ),
-        Err(nix::errno::Errno::ECHILD)
-    );
+    fixture.reap_worker();
 }
 
 #[test]
