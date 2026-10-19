@@ -685,13 +685,12 @@ fn queued_stop_preserves_generation_until_ready() {
     controller.seize_all_threads().expect("seize child");
     controller.test_stop_delay.insert(pid, None);
 
-    assert!(matches!(
-        controller.queue_thread_stop(native_tid(pid)),
-        Ok(DeferredThreadStop::Pending(1))
-    ));
-    assert_eq!(controller.next_stop_generation, 2);
-
+    let queued = controller.queue_thread_stop(native_tid(pid));
+    let next_generation = controller.next_stop_generation;
     controller.test_stop_delay.remove(&pid);
+    assert!(matches!(queued, Ok(DeferredThreadStop::Pending(1))));
+    assert_eq!(next_generation, 2);
+
     let stopped = controller
         .stop_thread(native_tid(pid))
         .expect("queued stop should become ready");
