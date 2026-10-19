@@ -1,5 +1,6 @@
 use super::*;
-use std::process::{Child, Command};
+use std::io::{BufRead, Read, Write};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 static TEST_SERIAL_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -228,6 +229,224 @@ impl Drop for ChildGuard {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+#[test]
+#[ignore]
+fn thread_exit_fixture() {
+    if std::env::var_os("CHRONON_THREAD_EXIT_FIXTURE").is_none() {
+        return;
+    }
+
+    extern "C" fn exit_thread(_: libc::c_int) {
+        // SAFETY: SYS_exit terminates only the signal-receiving thread. The
+        // fixture uses it to leave its workers alive after the leader exits.
+        unsafe { libc::syscall(libc::SYS_exit, 0) };
+    }
+    // SAFETY: this handler is installed only in the dedicated fixture process.
+    assert_ne!(
+        unsafe {
+            libc::signal(
+                libc::SIGUSR1,
+                exit_thread as *const () as libc::sighandler_t,
+            )
+        },
+        libc::SIG_ERR
+    );
+
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        sender.send(nix::unistd::gettid().as_raw()).unwrap();
+        std::io::stdin().read_exact(&mut [0]).unwrap();
+    });
+    println!("CHRONON_WORKER_TID={}", receiver.recv().unwrap());
+    std::io::stdout().flush().unwrap();
+    worker.join().unwrap();
+    std::io::stdin().read_exact(&mut [0]).unwrap();
+    std::process::exit(0);
+}
+
+fn spawn_thread_exit_fixture() -> (ChildGuard, i32) {
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "suspension::linux::tests::thread_exit_fixture",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("CHRONON_THREAD_EXIT_FIXTURE", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn thread-exit fixture");
+    let mut fixture = ChildGuard { child };
+    let output = fixture.child.stdout.take().unwrap();
+    let worker = std::io::BufReader::new(output)
+        .lines()
+        .find_map(|line| {
+            line.unwrap()
+                .split_once("CHRONON_WORKER_TID=")
+                .map(|(_, tid)| tid.parse().unwrap())
+        })
+        .expect("fixture should report its worker TID");
+    (fixture, worker)
+}
+
+struct ZombieWorkerFixture {
+    controller: ProcessController,
+    _child: ChildGuard,
+    worker: i32,
+}
+
+impl ZombieWorkerFixture {
+    fn new() -> Self {
+        let (mut child, worker) = spawn_thread_exit_fixture();
+        let mut controller = ProcessController::new(child.pid());
+        controller
+            .seize_all_threads()
+            .expect("seize fixture threads");
+        child.child.stdin.as_mut().unwrap().write_all(b"x").unwrap();
+        wait_for_task_state(worker, b'Z');
+
+        // Hide the terminal wait while procfs reports Z. This deterministically
+        // recreates the race after a nonblocking wait returns StillAlive.
+        controller.test_stop_delay.insert(worker, None);
+        controller
+            .threads
+            .insert(worker, ThreadState::PendingStop { generation: 7 });
+        Self {
+            controller,
+            _child: child,
+            worker,
+        }
+    }
+}
+
+impl Drop for ZombieWorkerFixture {
+    fn drop(&mut self) {
+        self.controller.test_stop_delay.remove(&self.worker);
+        // Reap even a worker forgotten by a regressed controller, so a failed
+        // assertion cannot leave its leader waiting for tracer cleanup.
+        let _ = waitpid_tid_only(Pid::from_raw(self.worker), Some(WaitPidFlag::__WALL));
+    }
+}
+
+#[test]
+fn timed_out_zombie_worker_remains_owned_until_reaped() {
+    let _serial = test_serial_guard();
+    if !can_ptrace() {
+        return;
+    }
+    let mut fixture = ZombieWorkerFixture::new();
+    let worker = fixture.worker;
+    assert!(matches!(
+        fixture
+            .controller
+            .wait_for_owned_stop(worker, 7, DEFERRED_STOP_WAIT_TIMEOUT),
+        Ok(DeferredThreadStop::Pending(7))
+    ));
+    assert!(fixture.controller.has_outstanding_stop(native_tid(worker)));
+
+    fixture.controller.test_stop_delay.remove(&worker);
+    fixture
+        .controller
+        .drain_events()
+        .expect("reap zombie worker");
+    assert!(!fixture.controller.threads.contains_key(&worker));
+    assert_eq!(
+        waitpid_tid_only(
+            Pid::from_raw(worker),
+            Some(WaitPidFlag::__WALL | WaitPidFlag::WNOHANG)
+        ),
+        Err(nix::errno::Errno::ECHILD)
+    );
+}
+
+#[test]
+fn detach_esrch_keeps_zombie_worker_until_reaped() {
+    let _serial = test_serial_guard();
+    if !can_ptrace() {
+        return;
+    }
+    let mut fixture = ZombieWorkerFixture::new();
+    let worker = fixture.worker;
+    fixture
+        .controller
+        .set_detach_errno_for_test(worker, nix::errno::Errno::ESRCH);
+    assert!(!fixture.controller.detach_single_thread(worker));
+    assert!(fixture.controller.has_outstanding_stop(native_tid(worker)));
+
+    fixture.controller.test_stop_delay.remove(&worker);
+    fixture
+        .controller
+        .drain_events()
+        .expect("reap zombie worker");
+    assert!(!fixture.controller.threads.contains_key(&worker));
+    assert_eq!(
+        waitpid_tid_only(
+            Pid::from_raw(worker),
+            Some(WaitPidFlag::__WALL | WaitPidFlag::WNOHANG)
+        ),
+        Err(nix::errno::Errno::ECHILD)
+    );
+}
+
+#[test]
+fn zombie_leader_does_not_prevent_sampling_or_reaping_workers() {
+    let _serial = test_serial_guard();
+    if !can_ptrace() {
+        return;
+    }
+    let (mut fixture, worker) = spawn_thread_exit_fixture();
+    let pid = fixture.pid();
+    let mut controller = ProcessController::new(pid);
+    controller
+        .seize_all_threads()
+        .expect("seize fixture threads");
+    // SAFETY: pid names our live child. Target its leader so the fixture's
+    // signal handler exits that thread without terminating the workers.
+    assert_eq!(
+        unsafe { libc::syscall(libc::SYS_tgkill, pid, pid, libc::SIGUSR1) },
+        0
+    );
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while !thread_is_zombie(pid, pid) {
+        controller
+            .drain_events()
+            .expect("deliver leader exit signal");
+        assert!(Instant::now() < deadline, "leader did not exit");
+        std::thread::yield_now();
+    }
+    controller
+        .threads
+        .insert(pid, ThreadState::PendingStop { generation: 7 });
+    assert!(matches!(
+        controller.wait_for_owned_stop(pid, 7, DEFERRED_STOP_WAIT_TIMEOUT),
+        Err(Error::ThreadNotFound { .. })
+    ));
+    assert!(!controller.threads.contains_key(&pid));
+    let stopped = controller
+        .stop_thread(native_tid(worker))
+        .expect("stop live worker");
+    controller
+        .continue_thread(stopped, None)
+        .expect("resume live worker");
+
+    fixture
+        .child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"xy")
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while !controller.threads.is_empty() || controller.root_process_exit.is_none() {
+        controller.drain_events().expect("reap fixture threads");
+        assert!(Instant::now() < deadline, "fixture was not reaped");
+        std::thread::yield_now();
+    }
+    assert_eq!(controller.root_process_exit, Some(ProcessExit::Exited(0)));
 }
 
 fn tracer_pid(pid: i32) -> i32 {
