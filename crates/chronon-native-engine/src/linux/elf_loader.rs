@@ -911,7 +911,10 @@ mod tests {
         for container in [Container::Little, Container::Big] {
             for endian in [Endian::Little, Endian::Big] {
                 let ctx = Ctx::new(container, endian);
-                let mut bytes = MmapMut::map_anon(3 * page_size).unwrap();
+                let file = tempfile::NamedTempFile::new().unwrap();
+                file.as_file().set_len((3 * page_size) as u64).unwrap();
+                // SAFETY: this test owns the file and does not resize it while mapped.
+                let mut bytes = unsafe { MmapMut::map_mut(file.as_file()) }.unwrap();
                 let mut header = Header::new(ctx);
                 header.e_phoff = phdr_offset as u64;
                 header.e_phnum = 4;
@@ -987,9 +990,13 @@ mod tests {
                 assert_eq!(image.elf.program_headers, headers);
                 assert_eq!(image.base_svma, base_svma);
                 assert_eq!(image.load_bias, header_avma.wrapping_sub(base_svma));
-                let build_id = load_build_id_from_memory(&process, header_avma).unwrap();
-                assert_eq!(build_id.bytes, b"test");
-                assert_eq!(build_id.little_endian, endian == Endian::Little);
+                let linked = load_build_id_from_memory(&process, header_avma).unwrap();
+                assert_eq!(linked.bytes, b"test");
+                assert_eq!(linked.little_endian, endian == Endian::Little);
+                file.close().unwrap();
+                let unlinked = load_build_id_from_memory(&process, header_avma).unwrap();
+                assert_eq!(unlinked.bytes, linked.bytes);
+                assert_eq!(unlinked.little_endian, linked.little_endian);
             }
         }
     }
@@ -1100,57 +1107,6 @@ mod tests {
         note[12..16].copy_from_slice(b"GNU\0");
         note[16..20].copy_from_slice(b"test");
         note
-    }
-
-    #[test]
-    fn mapped_build_id_remains_available_after_unlink() {
-        use goblin::elf::header::Header;
-        use goblin::elf::program_header::{PF_R, PT_NOTE};
-        use scroll::{ctx::IntoCtx, Pwrite};
-        use std::io::Write;
-
-        let ctx = Ctx::new(Container::Big, Endian::Little);
-        let mut header = Header::new(ctx);
-        header.e_phoff = 64;
-        header.e_phnum = 2;
-        let note_offset = 64 + 2 * ProgramHeader::size(ctx);
-        let mut bytes = vec![0; note_offset + 20];
-        header.into_ctx(&mut bytes[..64], ctx);
-        let load = ProgramHeader {
-            p_type: PT_LOAD,
-            p_flags: PF_R,
-            p_filesz: bytes.len() as u64,
-            p_memsz: bytes.len() as u64,
-            ..ProgramHeader::default()
-        };
-        let note = ProgramHeader {
-            p_type: PT_NOTE,
-            p_flags: PF_R,
-            p_offset: note_offset as u64,
-            p_vaddr: note_offset as u64,
-            p_filesz: 20,
-            p_memsz: 20,
-            ..ProgramHeader::default()
-        };
-        bytes.pwrite_with(load, 64, ctx).unwrap();
-        bytes
-            .pwrite_with(note, 64 + ProgramHeader::size(ctx), ctx)
-            .unwrap();
-        bytes[note_offset..].copy_from_slice(&build_id_note(Endian::Little));
-        let mut file = tempfile::NamedTempFile::new().unwrap();
-        file.write_all(&bytes).unwrap();
-        // SAFETY: the file contents remain unchanged until the map is dropped.
-        let image = unsafe { Mmap::map(file.as_file()) }.unwrap();
-        let process =
-            chronon_process::LinuxProcess::new(i32::try_from(std::process::id()).unwrap()).unwrap();
-        let header_avma = image.as_ptr() as u64;
-
-        let linked = load_build_id_from_memory(&process, header_avma).unwrap();
-        file.close().unwrap();
-        let unlinked = load_build_id_from_memory(&process, header_avma).unwrap();
-        assert_eq!(linked.bytes, b"test");
-        assert_eq!(unlinked.bytes, linked.bytes);
-        assert!(linked.little_endian && unlinked.little_endian);
     }
 
     #[test]
