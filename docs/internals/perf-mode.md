@@ -1,27 +1,24 @@
 # Sampling with `--perf`
 
-Every other page here describes the same profiler: the one that reads another
-process's memory. Chronon picks a moment, walks CPython's structures inside the
-target, writes down what it saw. The target never agrees to any of this and
-mostly never notices.
+Chronon by default will try to gather native information from the application
+by stopping it and reading its memory. This works quite well but unfortunately
+it has a bit of overhead especially at high frequencies.
 
-`--perf` runs the other way round. The kernel takes the samples; Chronon reads
-what comes out.
+That's where the `--perf` option comes around. In this mode it is the kernel that
+takes the samples from the process instead of Chronon reading directly from the
+process memory.
 
-The consequences are bigger than that sentence makes them sound. Sampling
-becomes CPU-time sampling, because the thing driving it is a counter that only
-moves while a thread is on a core. Kernel stacks come into reach. A process tree
-can be followed without attaching to each child separately. Chronon stops being
-in the path of any individual sample.
+This may seem like a small detail but the consequences of this are much much bigger
+than they sound at face value. One of the consequences for example is that since it is
+the kernel the one taking the samples, Chronon can only measure CPU time because the
+kernel only takes samples when the CPU is running the target program. On the other hand
+Chronon can now access kernel stacks as well as userspace stacks. There is of course a
+nontrivial complexity that comes into place since reading kernel information
+is normally behind a bunch of permissions, performance budgets and other controls.
 
-What you take on in return is the kernel's rulebook: permissions, a
-locked-memory budget smaller than you would guess, buffer sizes fixed at open
-time, and a firm policy of throwing samples away when the reader falls behind.
-Most of the ways perf mode disappoints people trace back to one of those four.
-
-The rest of this page works from the bottom up. What a performance counter is,
-then `perf_event_open(2)`, then the shared ring buffer, and finally one sample
-followed from a counter overflow to a Python function name in a flamegraph.
+This page explains everything required to understand how Chronon `--perf` works, from
+`perf_event_open(2)` and all the data structures associated with that syscall to the
+shared ring buffer and how the Python integration works.
 
 !!! note "Scope"
     Perf mode is Linux only, and `chronon run --perf` selects a whole
@@ -32,35 +29,19 @@ followed from a counter overflow to a Python function name in a flamegraph.
 
 ---
 
-## Two ways to take a sample
+### How perf mode works
 
-A sampling profiler has to answer one question before it can answer any other:
-**what wakes it up?** Chronon has two completely different answers, and almost
-every other difference between the two engines follows from this one.
-
-### The default engine pulls
-
-Chronon's own sampler runs a loop. It sleeps for `1/rate` seconds, wakes up,
-walks the target's thread list, reads the frames it finds, and goes back to
-sleep. The target is a passive participant. It is not stopped, not signalled,
-and not told anything; its memory is simply read out from underneath it with
-`process_vm_readv(2)`.
-
-Because Chronon's own timer decides when a sample happens, a sample happens
-whether or not the target is doing anything. A thread blocked in `read(2)` for
-four seconds shows up in four seconds' worth of samples, sitting in `read`.
-That is exactly what you want for latency work, and it is why the default mode
-is called wall-clock mode.
-
-### Perf mode gets pushed
-
-In perf mode Chronon opens a set of kernel *performance events* against the
-target and then stops driving anything. The kernel counts CPU cycles as the
-target's threads run. Every time one of those counters overflows, the kernel
-interrupts the thread that caused the overflow, records where it was, and
-appends a record to a buffer that Chronon has mapped into its own address
-space. Chronon's loop is now a consumer: it waits for the buffer to fill past a
-watermark, drains whatever is there, and processes it.
+Perf mode is fundamentally based on the `perf_event_open(2)` system call. Using
+this syscall, Chronon asks the kernel for a set of *performance events* that are
+taken from the target. All these events are delivered by the kernel so Chronon
+doesn't need to get most of them by hand. It's essentially a push model.
+Essentially the kernel counts how many CPU cycles the application under
+profiling runs and every time they reach a given high watermark the kernel
+records some information from the application (essentially the registers and a
+bit of the stack) and appends a record to a ring buffer that Chronon has mapped
+in its own address space. The profiling loop that Chronon runs then just waits
+for the buffer to fill past a given marker, drains whatever is there and
+processes it.
 
 <figure class="chr-fig">
 <svg viewBox="0 0 760 300" role="img" aria-labelledby="f1-title f1-desc">
@@ -105,17 +86,20 @@ watermark, drains whatever is there, and processes it.
   <text class="t-sm" x="386" y="270" text-anchor="middle">one record per sample</text>
   <text class="t-sm" x="570" y="270" text-anchor="middle">counter overflow</text>
 </svg>
-<figcaption>The arrow reverses. In the default engine Chronon reaches into the target; in perf mode the kernel hands work to Chronon.</figcaption>
+<figcaption>In the default engine Chronon reaches into the target; in perf mode the kernel hands work to Chronon.</figcaption>
 </figure>
 
-Reversing that arrow has a consequence that surprises people the first time
-they see it: **a thread that is not running cannot produce samples.** The
-counter that drives sampling only advances while the thread is executing on a
-core. A thread sleeping in `read(2)` burns no cycles, so it overflows no
-counters, so the kernel writes no records for it. That makes perf mode a
-CPU-time profiler at the hardware level, before any filtering happens. If your
-target spends its life blocked and you profile it with `--perf`, you will get an
-empty profile, and Chronon will tell you so.
+This model also implies that, because the samples are taken from the CPU cores
+themselves so to speak, **a thread that is not running cannot
+produce samples.** The performance counters in the PMU only advance while the
+thread is executing code on a core so if the thread is waiting for I/O (for
+example under some blocking system call) and burns no cycles it means that the
+kernel will write no records for it.
+
+This makes `--perf` mode essentially a CPU-time profiler at its very core (as
+opposed to Chronon's own `--mode cpu` where Chronon essentially filters out
+sleeping threads out of all the samples). If your program spends a lot of its
+time blocked and you use `--perf` you will essentially get an empty profile.
 
 | | Default engine | `--perf` |
 |---|---|---|
@@ -129,47 +113,48 @@ empty profile, and Chronon will tell you so.
 
 ---
 
-## What a performance counter is
+## Performance counters
 
-Every modern CPU contains a small block of hardware called the **Performance
-Monitoring Unit**, or PMU. It exists to answer questions the CPU is uniquely
-positioned to answer: how many instructions have retired, how many branches
-were mispredicted, how many cache lines were missed, how many cycles have
-elapsed. The PMU keeps a handful of registers that count these events with no
-software involvement at all. Counting is free; the hardware was going to do the
-work anyway.
+All modern CPUs have a small module in the hardware called the **Performance
+Monitoring Unit** (PMU). This piece of hardware exists for profilers and
+debuggers to answer questions about what's going on on the CPU like "how many
+instructions have been retired" or "how many branches have been mispredicted" or
+"how many cache lines were missed"... The PMU keeps a bunch of registers that
+count these events directly in hardware which makes it really efficient and low
+overhead.
 
-Linux exposes the PMU (and a set of software-simulated counters alongside it)
-through one system call, `perf_event_open(2)`. That call is the entire public
-interface. `perf`, `bpftrace`'s profile probes, Java's async-profiler, and
-Chronon's perf mode all knock on that same door.
+Linux exposes the PMU information through `perf_event_open(2)`. The call is all
+there is, which makes it a very complicated system call. `perf`, `bpftrace`,
+Java's async-profiler, and Chronon's perf mode all use this system call to do
+their job.
 
 ### Counting versus sampling
 
-A counter on its own only counts. To profile with one you need it to
-periodically stop and tell you where the program was, which is what the
-**sampling** configuration does. You give the counter a threshold. Each time it
-crosses that threshold it *overflows*, and an overflow raises an interrupt. The
-kernel's interrupt handler runs on the very core that was executing the thread,
-while the thread's state is still live, and writes down a record describing that
-moment.
+A counter on its own only counts. You need some extra technology to make a profiler
+out of it. To use counters to profile we need to periodically stop and record what
+the program we are analyzing is doing and the state it is in. To decide when to stop
+we give a set of counters a threshold and every time the counter crosses the threshold
+it activates (or *overflows* in the kernel lingo) and this raises an interrupt. The kernel's
+interrupt handler runs on the core that was executing the thread that caused the counter
+to overflow while the thread is still running and writes down a record describing what
+was going on at that time.
 
-There are two ways to set the threshold, and the difference matters:
+There are two ways to set the threshold:
 
-- **By period.** "Interrupt every 1,000,000 cycles." Simple and predictable,
-  but the meaning of the resulting sample rate depends on the clock speed. A
-  core running at 800 MHz and one running at 4.8 GHz produce samples at
-  rates six times apart.
-- **By frequency.** "Interrupt about 100 times per second." The kernel picks a
-  period, watches how fast the counter is actually advancing, and adjusts the
-  period as it goes to hold the rate near the target.
+- **By period.** "Interrupt every 1,000,000 cycles." This is the simpler way
+  and is easy to understand but the meaning of the resulting sample rate depends
+  on the clock speed, which may not be what you want. For instance, a core running
+  at 800 MHz and one running at 4.8 GHz produce samples at rates six times apart.
+- **By frequency.** "Interrupt about 100 times per second." In this mode the kernel
+  automatically figures out the period by watching how fast the counter is actually
+  advancing and adjusts the period as it goes to hold the rate near the target.
 
-Chronon asks by frequency, because `--rate` is expressed in samples per second
-and should mean the same thing on every machine. The rate applies to each
-event, and an event is opened per thread, so `--rate 100` means roughly 100
-samples per second *for each thread that is actually running*. Two busy threads
-produce roughly 200 samples per second between them; a thread that is on a core
-half the time produces roughly 50.
+Chronon uses the latter because `--rate` is essentially expressed in samples per second
+and this must mean the same thing on every machine. The rate only applies to each event
+and since every event is assigned to every single thread that means that `--rate 100` roughly
+means 100 samples per second *for every thread that is running on a CPU core*. If your
+application has two busy threads, these will produce approximately 200 samples per second
+together but if a thread is on a core half of the time then it will produce only 50.
 
 !!! info "The kernel has an opinion about your rate"
     `/proc/sys/kernel/perf_event_max_sample_rate` caps the frequency any
@@ -179,33 +164,28 @@ half the time produces roughly 50.
     you what it actually used. `--rate 0` and `--rate max` mean "whatever the
     cap currently is".
 
-### Which event Chronon counts
-
-Chronon asks for the hardware `cpu-cycles` event first. Cycles are the closest
-hardware proxy for "this thread was using a core", they are available on every
-CPU that has a PMU at all, and they cost nothing to count.
-
-That request can fail. Virtual machines frequently do not expose a PMU to
-guests, some hypervisors expose one that refuses to be programmed, and
-containers can be configured without access. When the hardware event cannot be
-opened, Chronon falls back to the software `cpu-clock` event: a high-resolution
-timer that the kernel arms per task and which only advances while that task is
-on a core. It measures the same thing with worse resolution and no hardware
-help, and it works everywhere.
-
-Either way the property that defines perf mode holds. Both events advance only
-while the thread runs, so both produce a CPU-time profile.
+There are many counters to choose from but Chronon mostly uses the `cpu-cycles` event
+as cycles are the closest proxy for what we want (the thread is burning CPU time
+on a given core) and this event is available on every CPU that has a PMU and
+they are extremely cheap. This doesn't mean the request cannot fail as there
+are many reasons this event is not available (VMs that don't expose the PMU,
+permissions, containers, seccomp...). If this event is not available Chronon
+falls back to the software version of the event (`cpu-clock`) which provides a
+high resolution timer that the kernel schedules for every process that only
+advances while the task is running on a core. It measures essentially the same
+thing but with worse resolution and costs a bit more.
 
 ---
 
 ## Opening the events
 
-`perf_event_open(2)` takes a large struct describing what to count and how, a
-target, and a set of flags, and hands back a file descriptor. The file
-descriptor *is* the event: you configure it before opening, control it with
-`ioctl`, read counts from it, and, for sampling, map its buffer with `mmap(2)`.
+The `perf_event_open(2)` syscall takes a big struct as an argument that describes
+what you want to count and how, a target to profile and a bunch of flags and gives
+you back a file descriptor. This file descriptor then acts as a handle that you
+can configure and control with `ioctl` and that you can then use to read counts from.
+If you want to sample you need to map its buffer with `mmap(2)`.
 
-The target is the interesting part. It is a pair:
+The target is identified as a PID-CPU pair:
 
 ```
 perf_event_open(&attr, pid, cpu, group_fd, flags)
@@ -219,16 +199,16 @@ perf_event_open(&attr, pid, cpu, group_fd, flags)
   the scheduler puts it", and a specific core means "count only what happens
   here".
 
-Following the task with `cpu = -1` sounds like the obvious choice, and it is
-what you would reach for if you were counting rather than sampling. It has one
-property that rules it out: an event opened that way gets its own buffer, so
-*N* threads means *N* buffers. Naming a specific core instead lets every thread
-share one buffer per core, which is the topology `perf record` uses and the
-reason Chronon names both.
+There are a bunch of special values you can set. For example you can set `cpu =
+-1` to reach all CPUs. This option makes sense if you only want to get the raw
+values of the counters and not to do any sampling.
 
-That means one event per thread per CPU. On a 16-core machine profiling a
-process with three threads, that is 48 file descriptors before anything has
-been sampled.
+To do sampling we need one buffer per CPU since different threads can be
+executed on different cores and we need to treat them and sample them
+individually. If we do the naive thing we would be naming all pairs of
+thread-cpu by hand. This means that on a 16-core machine profiling a process
+with three threads, that is 48 file descriptors before anything has been
+sampled.
 
 <figure class="chr-fig">
 <svg viewBox="0 0 760 360" role="img" aria-labelledby="f2-title f2-desc">
@@ -322,18 +302,17 @@ been sampled.
 <figcaption>Events multiply with threads, but buffers do not. Memory is pinned per ring, so Chronon keeps exactly one ring per CPU no matter how many threads the target has.</figcaption>
 </figure>
 
-Forty-eight events do not mean forty-eight buffers. A perf event's buffer is
-locked memory, and locked memory is a scarce, per-user resource. So Chronon
-follows the same topology `perf record` uses: the first sampling event opened on
-a given CPU allocates that CPU's ring buffer, and every subsequent event on the
-same CPU is redirected into it with the `PERF_EVENT_IOC_SET_OUTPUT` ioctl. Sixteen cores means sixteen rings, whether the target has three threads or
-three hundred.
+Having 48 events does not mean that we need 48 buffers. A buffer consumes memory
+and having that many buffers would be crazy for a profiler so Chronon follows
+the same architecture as many other profilers which implies that the first
+sampling event that it opens on a given CPU allocates that CPU's ring buffer and
+all the subsequent events Chronon sees on the same CPU are redirected into it
+with the `PERF_EVENT_IOC_SET_OUTPUT` ioctl. With this, sixteen cores means
+sixteen rings, whether the target has three threads or three hundred.
 
-### Following new threads and processes
-
-A profiler that enumerated threads once at attach time would miss every thread
-created afterwards. The kernel solves this with the `inherit` flag: when an
-event has `inherit` set, any task cloned from a task the event is attached to
+There is also another problem: how do we 'register' future threads? The way the
+kernel solves this problem is by allowing us to set a special `inherit` flag. When
+an event has this flag any task (thread) cloned from a task the event is attached to
 automatically gets its own copy of the event, wired to the same buffer.
 
 Chronon sets `inherit` in one of two ways:
@@ -344,29 +323,30 @@ Chronon sets `inherit` in one of two ways:
   how a whole process tree lands in one recording instead of one output file
   per child.
 
-Some kernels refuse thread-only inheritance. When the open fails with `EINVAL`,
-`ENOSYS`, or `EOPNOTSUPP`, Chronon retries without it and falls back to
-noticing new threads from the lifecycle records described further down.
+Of course things are not that easy and some kernels refuse to allow inheritance only
+for threads. When Chronon fails to configure this (when the configuration call
+fails with `EINVAL`, `ENOSYS`, or `EOPNOTSUPP`) it retries without it and falls
+back to noticing new threads from the lifecycle records described further down.
 
-### The module snapshot at attach
+### First things first
 
-Before the first sample arrives, Chronon needs a coherent snapshot of the
-target's memory map: which file is mapped where, so that an instruction pointer
-can later be turned into "offset 0x1a40 in `libssl.so.3`". That snapshot comes
-from `/proc/<pid>/maps`, and reading it while the target is calling `mmap` and
-`dlopen` gives you a torn answer.
+Before the first sample arrives, Chronon needs to do a bunch of bureaucracy and prepare
+a snapshot of what's mapped in the target's memory space so we can symbolize later. Chronon
+essentially records what file is mapped where so that an instruction pointer
+can later be turned into "offset 0x1a40 in `libssl.so.3`".
 
-The two entry points solve this differently:
+Depending on how you run Chronon we solve this differently:
 
 **`chronon run --perf -- <command>`.** Chronon forks a child that blocks on a
 pipe before calling `execve`. That gives Chronon a real pid for a process that
-has not run a single instruction of your program yet. It opens every event with
-`enable_on_exec` set, so counting begins precisely at the `execve` boundary, then
-releases the pipe. Nothing is missed and nothing needs to be stopped, because
-there was nothing to stop.
+has not run any instruction yet. It opens every event with `enable_on_exec` set
+so counting begins when the program finishes the `execve` and then it releases the
+pipe. Nothing is missed and nothing needs to be stopped, because there was nothing
+to stop.
 
-**`chronon run --perf --pid <pid>`.** The process is already running and there
-is no equivalent trick, so Chronon stops it. The sequence is:
+**`chronon run --perf --pid <pid>`.** Since here the process is already running and
+there is no equivalent trick Chronon can do, we need to stop the process to do our
+accounting. The summary of the sequence is:
 
 1. Send `SIGSTOP` (through the target's pidfd when one is available, otherwise
    `kill(2)`), and skip this entirely if the process is already fully stopped.
@@ -378,15 +358,14 @@ is no equivalent trick, so Chronon stops it. The sequence is:
 4. Read `/proc/<pid>/maps` and record the initial module set.
 5. Enable every counter, then send `SIGCONT`.
 
-The stop covers steps 2 through 4, which is what makes the module snapshot
-coherent: no `mmap`, `munmap`, `dlopen`, or `execve` can land between the read
-of `/proc/<pid>/maps` and the first sample that needs it. It is not
+The application is stopped from steps 2 to 4 since that makes the snapshot
+consistent, as no `mmap`, `munmap`, `dlopen`, or `execve` can land between the
+read of `/proc/<pid>/maps` and the first sample that needs it. It is not
 instantaneous, and it grows with thread count and core count because step 3
 opens one file descriptor per pair. It is also the only moment in a perf-mode
-recording where the target is deliberately paused; once sampling begins nothing
-stops it again.
+recording where the target is deliberately paused.
 
-### What Chronon asks the kernel for
+### Other counters Chronon uses
 
 | Attribute | Value | Why |
 |---|---|---|
@@ -406,14 +385,15 @@ stops it again.
 
 ## The ring buffer
 
-A sample record is produced inside an interrupt handler on the CPU that took the
-interrupt. It cannot be written to a file there, it cannot allocate, and it
-cannot block. What it can do is append bytes to a buffer that the kernel and the
-profiler both have mapped, and that is exactly what perf does.
-
-Calling `mmap(2)` on a perf event file descriptor gives you that buffer. The
-mapping has a fixed shape: **one metadata page, followed by a power-of-two number
-of data pages**.
+The samples that the kernel makes are produced inside an interrupt handler on
+the CPU that took the interrupt because one of the counters overflowed. The
+kernel is very restricted about what it can and cannot do at that time and it
+cannot write to a file, allocate or block. What it can do is append bytes to a
+buffer that the kernel has preallocated and shared with the profiler. This is
+why the profiler needs to call `mmap(2)` on a perf event file descriptor to get
+a buffer. This is the buffer that the kernel will send data to. The mapping has
+a very specific shape: **one metadata page, followed by a power-of-two number of
+data pages**.
 
 <figure class="chr-fig">
 <svg viewBox="0 0 760 480" role="img" aria-labelledby="f3-title f3-desc">
@@ -493,14 +473,15 @@ The metadata page holds a struct called `perf_event_mmap_page`. Two fields in it
 carry the entire producer/consumer protocol:
 
 - **`data_head`** is written by the kernel and read by Chronon. It is a
-  monotonically increasing byte count: "this much data has ever been produced".
+  monotonically increasing byte count. It basically means "this much data has ever
+  been produced".
 - **`data_tail`** is written by Chronon and read by the kernel. It is the
   matching "this much data has ever been consumed".
 
-Neither is an index into the buffer. They are absolute positions that never
-wrap, which is why they can be compared without ambiguity. The actual byte
-offset is recovered by masking, and masking is correct only because the data
-area is a power of two in size:
+It's important to notice that neither of these is an index into the buffer. They are absolute
+positions that never wrap, which is why you can compare them without ambiguity (remember
+this is a ring buffer). The actual byte offset is recovered by masking, and
+masking is correct only because the data area is a power of two in size:
 
 ```
 offset = position & (data_size - 1)
@@ -512,11 +493,13 @@ starts discarding.
 
 ### Memory barriers
 
+Of course dragons start to appear since now we are dealing with ring buffers.
 The kernel writes record bytes and then advances `data_head`. Chronon reads
-`data_head` and then reads the record bytes. On a weakly ordered CPU those two
-pairs can be observed out of order, and a reader that sees a new head before it
-sees the bytes behind it will parse garbage. Two barriers make the handshake
-safe:
+`data_head` and then reads the record bytes. But these are two different
+uncoordinated actors in this game. This means that if we are on a CPU with weak
+memory ordering, these two things can be observed out of order: a reader could see a
+new head before it sees the actual data behind it and therefore will parse
+garbage. To avoid this we need to use memory barriers to make all this dance safe:
 
 1. After reading `data_head`, Chronon issues an **acquire** fence before
    touching any record bytes. This pairs with the kernel's release of those
@@ -532,40 +515,46 @@ it. The tail is therefore not advanced when a record is *parsed*, but when it is
 coalesced and the tail is only pushed forward across a contiguous prefix. A
 record still in flight holds the tail behind it, exactly as it should.
 
-### The wrap
+### Wrapping the ring
 
-Records are appended back to back with no padding, so sooner or later one lands
-across the end of the data area: some of its bytes are at the top of the buffer
-and the rest are at the bottom. There is no way to hand out a contiguous slice
-for that record, so Chronon copies those two pieces into an aligned scratch
-buffer (drawn from a small pool, to keep this off the allocator) and parses the
-copy. This is the only case where a record is copied at all.
+The kernel appends records back to back with no padding so at some point one of
+these records will land across the end of the data area. In this situation we
+will have some of the bytes of the event at the start of the buffer and the rest
+will be at the end. There is no sane way to hand out a contiguous slice for this
+record so we need to essentially copy the data into an aligned scratch space and
+parse the copy. This is the only case where data is actually copied and not just
+borrowed.
+
+Readers may know that there is a cute trick using mmap to avoid this but unfortunately
+the kernel makes the trick impossible to do because it keeps the internal buffer
+mapping private.
 
 ### Sizing the ring
 
-Ring capacity is the one tuning decision with real consequences, because the
-memory is pinned. Chronon sizes each ring to hold **32 samples' worth of stack
-snapshot**:
+The capacity of the ring is a tunable the profiler can set and has some fun consequences
+since memory associated with it is pinned. Chronon sizes each ring to hold **32
+samples' worth of stack snapshot**:
 
 ```
 capacity = max(stack_size, page_size) × 32,   rounded up to a power of two,
                                               floored at 64 KiB
 ```
 
-With perf mode's default 64 KiB stack snapshot on a 4 KiB-page host, that is
-**2 MiB per CPU**. On a 64-core machine, 128 MiB of locked memory. That number
-is why unprivileged perf mode so often fails for reasons that have nothing to do
-with `perf_event_paranoid`. The per-user budget starts from
-`/proc/sys/kernel/perf_event_mlock_kb`, which defaults to 516, and the kernel
-scales it linearly with the number of online CPUs. That works out to roughly
-516 KiB per CPU against a request of 2 MiB per CPU, about four times over.
+This is because the samples contain part of the application stack (for DWARF unwinding) and
+we ask for as much of the stack as the kernel can provide, which currently is 64 KiB
+on a 4 KiB-page host. This is why unprivileged perf mode so often fails for
+reasons that have nothing to do with `perf_event_paranoid`. The per-user budget
+starts from `/proc/sys/kernel/perf_event_mlock_kb`, which defaults to 516, and
+the kernel scales it linearly with the number of online CPUs. That works out to
+roughly 516 KiB per CPU against a request of 2 MiB per CPU, about four times
+over.
 
-Chronon does not simply fail there. When `mmap` returns `EPERM` or `ENOMEM`, it
-halves the page count and tries again, repeating down to the smallest ring that
-can still hold one complete record. Recording continues with a smaller buffer
-and a higher chance of dropping events, which the statistics will tell you about
-afterwards. Rings are also capped at 256 MiB per CPU and share a 1 GiB budget
-across the whole recording.
+To avoid failing because we are too ambitious, when `mmap` fails because of this
+Chronon halves the page count and tries again, repeating down to the smallest ring
+that can still hold one complete record. Recording continues with a smaller buffer and a higher
+chance of dropping events, which the statistics will tell you about afterwards.
+Rings are also capped at 256 MiB per CPU and share a 1 GiB budget across the
+whole recording.
 
 Lowering `--native-stack-size` shrinks the ring proportionally and is usually
 the fastest way out of a memory-lock failure.
@@ -660,11 +649,11 @@ mode produces usable native stacks at all.
 
 ### Why the kernel copies raw stack bytes
 
-The interrupt handler runs in a context where almost nothing is allowed. It
-cannot take page faults, cannot sleep, cannot allocate, and certainly cannot
-parse the `.eh_frame` section of a shared library to work out where a return
-address lives. So it cannot unwind a modern user-space stack, which on x86-64
-usually has no frame pointers at all.
+When the kernel triggers the interrupt handler, it essentially runs in a context
+where almost nothing is allowed. It cannot take page faults, cannot sleep,
+cannot allocate, and certainly cannot parse the `.eh_frame` section of a shared
+library to work out where a return address lives. So it cannot unwind a modern
+user-space stack, which on x86-64 usually has no frame pointers at all.
 
 What it *can* do is copy bytes. `PERF_SAMPLE_STACK_USER` asks the kernel to
 memcpy a window of the user stack, starting at the stack pointer and running
@@ -679,8 +668,6 @@ describes for `--native`, with the roles rearranged. There, Chronon stops the
 thread with `ptrace` and does the copying itself. Here the thread is already
 stopped, by an interrupt, and the kernel does the copying. Neither can unwind
 while the thread is running, and both defer the unwind.
-
-### The 64 KiB ceiling
 
 A perf record's `size` field is 16 bits, so no record can exceed 65,535 bytes,
 and the stack copy has to fit inside one alongside everything else. The kernel
