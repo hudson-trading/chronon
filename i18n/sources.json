@@ -1,0 +1,16 @@
+{
+  "es": {
+    "docs/guide/cli-reference.md": "5475d28f8dfbb64af97c7751b7f21f5d32d4f4fb",
+    "docs/guide/concepts.md": "0a943f15f74fa72d50f11e3072e18dae1fafdbff",
+    "docs/guide/how-to.md": "2074dcfa4a52c3aef6701b3b57ba6ac7ffc32221",
+    "docs/guide/index.md": "78fe66fdc55dd7fd6651c7d109faf0e9fc8674bf",
+    "docs/guide/tutorial.md": "3ea82e1ecb1b7a070f7c529e6e534446708805c3"
+  },
+  "zh": {
+    "docs/guide/cli-reference.md": "5475d28f8dfbb64af97c7751b7f21f5d32d4f4fb",
+    "docs/guide/concepts.md": "0a943f15f74fa72d50f11e3072e18dae1fafdbff",
+    "docs/guide/how-to.md": "2074dcfa4a52c3aef6701b3b57ba6ac7ffc32221",
+    "docs/guide/index.md": "78fe66fdc55dd7fd6651c7d109faf0e9fc8674bf",
+    "docs/guide/tutorial.md": "3ea82e1ecb1b7a070f7c529e6e534446708805c3"
+  }
+}

@@ -186,6 +186,11 @@ jobs:
       - name: Lint Python
         run: uvx --from ruff==0.16.1 ruff check python scripts
 
+      - name: Test docs translation scripts
+        run: >-
+          uvx --python 3.13 --from pytest==9.1.1 --with openai --with pyyaml
+          pytest -p no:cacheprovider scripts/test_translate_*.py
+
       - name: Type-check Python
         run: >-
           uvx --from ty==0.0.65

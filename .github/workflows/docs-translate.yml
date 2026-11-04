@@ -1,0 +1,89 @@
+name: Translate docs
+
+# On every push that changes English pages under docs/, translates the changed
+# pages into each locale and pushes the result back to the same branch. Pushes
+# that only change translations under i18n/ are corrections and start nothing.
+# See scripts/translate_changed.py for how repeated work is skipped.
+on:
+  push:
+    branches: ["**"]
+    paths: ["docs/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push supersedes a running translation. The next run catches up on
+# everything the cancelled one did not commit.
+concurrency:
+  group: docs-translate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  translate:
+    # Forks have no translation secrets.
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    steps:
+      # A push made with GITHUB_TOKEN starts no workflows. The automation bot's push
+      # does, so the Test workflow builds the docs on the bot's commit too.
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.HRT_BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.HRT_BOT_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.11.26"
+          enable-cache: true
+
+      - name: Build English docs for heading ids
+        run: uv run --isolated --no-project --with zensical python -m zensical build
+
+      - name: Translate pages whose English changed
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          uv run --isolated --no-project --with openai --with pyyaml scripts/translate_changed.py \
+            --before "$BEFORE" --after "$AFTER" --default-branch "$DEFAULT_BRANCH" || {
+            rc=$?
+            [[ $rc -eq 3 ]] || exit $rc
+            echo "::warning::Some pages failed validation and keep their previous translation."
+          }
+
+      - name: Build all locales
+        run: scripts/docs_i18n.sh
+
+      - name: Commit translations
+        env:
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          git add i18n/
+          if git diff --cached --quiet; then
+            echo "No translation changes."
+            exit 0
+          fi
+          pages=$(git diff --cached --name-only -- 'i18n/*/docs' | sort -u | tr '\n' ' ')
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "docs(i18n): Translate changes from ${SHA::10}" -m "Files: $pages"
+          # Someone may have pushed while we translated; replay our commit on top.
+          for attempt in 1 2 3; do
+            git pull --rebase origin "$BRANCH" && git push origin "HEAD:$BRANCH" && exit 0
+            git rebase --abort 2>/dev/null || true
+            sleep $((attempt * 5))
+          done
+          echo "::error::Could not push translations to $BRANCH."
+          exit 1
