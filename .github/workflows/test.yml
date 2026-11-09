@@ -157,7 +157,14 @@ jobs:
           enable-cache: true
 
       - name: Build documentation site
-        run: uv run --isolated --no-project --with zensical python -m zensical build
+        run: scripts/docs_i18n.sh
+
+      - name: Upload documentation site
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: docs-site
+          path: site/
+          retention-days: 14
 
   python-quality:
     runs-on: ubuntu-latest
@@ -178,6 +185,11 @@ jobs:
 
       - name: Lint Python
         run: uvx --from ruff==0.16.1 ruff check python scripts
+
+      - name: Test docs translation scripts
+        run: >-
+          uvx --python 3.13 --from pytest==9.1.1 --with openai --with pyyaml
+          pytest -p no:cacheprovider scripts/test_translate_*.py
 
       - name: Type-check Python
         run: >-

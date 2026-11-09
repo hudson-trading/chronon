@@ -1,0 +1,7 @@
+# Built by scripts/docs_i18n.sh.
+INHERIT: mkdocs.yml
+docs_dir: build/i18n/es/docs
+site_dir: site/es
+site_url: https://hudson-trading.github.io/chronon/es/
+theme:
+  language: es

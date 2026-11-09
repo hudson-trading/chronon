@@ -1,0 +1,162 @@
+# Shared terminology for every translation run. scripts/translate_docs.py adds it
+# to the system prompt and rejects output that uses an `avoid` term.
+# Seeded from the CPython zh_CN and es translations, then adjusted by reviewers.
+
+# Anti-glossary: keep these exactly as written in every language, unless that
+# language's `translate` section gives a translation.
+keep:
+  - Chronon
+  - Python
+  - CPython
+  - Rust
+  - Linux
+  - macOS
+  - Firefox Profiler
+  - speedscope
+  - py-spy
+  - flamegraph
+  - flame graph
+  - profile          # as a noun: "a profile", "the profile file"
+  - worker
+  - pipeline
+  - free-threaded
+  - GIL
+  - sampling profiler
+  - PID
+  - trampoline
+
+# Extra terms kept in English for one language only.
+keep_locale:
+  es: [script, socket, kernel, bytecode, traceback]   # CPython es keeps these
+
+# Glossary: the preferred translation of a term, per locale.
+translate:
+  zh:
+    profiling: 性能分析
+    profiler: 性能分析器
+    sample: 样本
+    sampling: 采样
+    call stack: 调用栈
+    stack frame: 栈帧
+    frame: 帧
+    frame object: 帧对象
+    frame pointer: 帧指针
+    stack trace: 栈回溯
+    traceback: 回溯
+    stack dump: 栈转储
+    unwind: 展开          # "native stack unwinding" is 原生栈展开
+    thread: 线程
+    thread ID: 线程 ID
+    thread state: 线程状态
+    process: 进程
+    process ID: 进程 ID
+    subprocess: 子进程
+    child process: 子进程
+    parent process: 父进程
+    interpreter: 解释器
+    global interpreter lock: 全局解释器锁
+    free-threaded: 自由线程   # "free-threaded build" is 自由线程构建版
+    signal: 信号
+    coroutine: 协程
+    generator: 生成器
+    event loop: 事件循环
+    bytecode: 字节码
+    native: 原生           # "native code" is 原生代码
+    C extension: C 扩展
+    extension module: 扩展模块
+    wall-clock time: 挂钟时间   # CPython uses 时钟时间; 挂钟时间 is the profiler term
+    CPU time: CPU 时间
+    overhead: 开销
+    latency: 延迟
+    snapshot: 快照
+    core dump: 核心转储
+    socket: 套接字
+    named pipe: 命名管道
+    file descriptor: 文件描述符
+    environment variable: 环境变量
+    context manager: 上下文管理器
+    module: 模块
+    package: 包
+    standard library: 标准库
+    lock: 锁
+    iterator: 迭代器
+    callback: 回调
+    local variable: 局部变量
+    line number: 行号
+    timestamp: 时间戳
+    exception: 异常
+    object: 对象
+    attribute: 属性
+    argument: 参数
+    debugger: 调试器
+    attach: 附加        # "attach to this process" is 附加到该进程, as in debuggers
+    control channel: 控制通道
+    fire-and-forget: 即发即弃
+    walkthrough: 教程
+  es:
+    profiling: perfilado
+    profiler: perfilador
+    profile: perfil              # noun; conflicts with shared keep, needs a per-locale override
+    sample: muestra
+    sampling: muestreo
+    call stack: pila de llamadas
+    stack: pila
+    stack frame: marco de pila
+    frame: marco
+    frame pointer: puntero de marco
+    stack trace: traza de pila
+    stack dump: volcado de pila  # prose only; literal CLI output stays verbatim
+    unwind: desenrollar
+    thread: hilo                 # never "subproceso", which means subprocess
+    process: proceso
+    subprocess: subproceso
+    child process: proceso hijo
+    process ID: ID de proceso
+    interpreter: intérprete
+    interpreter shutdown: apagado del intérprete
+    global interpreter lock: bloqueo global del intérprete
+    lock: bloqueo
+    attach: conectarse a         # CPython es has no precedent; "adjuntar" reads as an email attachment
+    detach: desconectarse
+    control channel: canal de control
+    signal: señal
+    signal handler: manejador de señales
+    coroutine: corrutina
+    event loop: bucle de eventos
+    garbage collection: recolección de basura
+    garbage collector: recolector de basura
+    C extension: extensión de C
+    extension module: módulo de extensión
+    shared library: biblioteca compartida
+    debug symbols: símbolos de depuración
+    symbol: símbolo
+    debugger: depurador
+    native: nativo
+    wall-clock time: tiempo real
+    CPU time: tiempo de CPU
+    overhead: sobrecarga
+    snapshot: instantánea
+    core dump: volcado de memoria
+    heap: montículo
+    memory allocator: asignador de memoria
+    named pipe: tubería con nombre
+    pipe: tubería
+    file descriptor: descriptor de archivo
+    environment variable: variable de entorno
+    runtime: tiempo de ejecución   # "at runtime"; keep "runtime de Python" for the libpython component
+    timeout: tiempo de espera
+    timestamp: marca de tiempo
+    buffer: búfer
+    callback: retrollamada
+    context manager: gestor de contexto
+    trampoline: trampolín
+
+# Translations to reject, per locale, because a reviewer flagged them.
+avoid:
+  zh:
+    - 火焰图     # keep "flamegraph"
+    - 发出即不管 # use 即发即弃
+    - 演练       # use 教程 for "walkthrough"
+    - 时钟时间   # use 挂钟时间 for "wall-clock time"
+  es:
+    - adjuntar   # reads as an email attachment; use "conectarse a" for "attach"

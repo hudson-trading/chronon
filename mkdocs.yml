@@ -55,6 +55,19 @@ theme:
 
 extra:
   generator: false
+  # Links are relative so the site works under any path. scripts/docs_i18n.sh
+  # overrides them for locale builds. English uses index.html because the theme
+  # looks for sitemap.xml next to the link target.
+  alternate:
+    - name: English
+      link: !ENV [I18N_LINK_EN, "index.html"]
+      lang: en
+    - name: 简体中文
+      link: !ENV [I18N_LINK_ZH, "zh/"]
+      lang: zh
+    - name: Español
+      link: !ENV [I18N_LINK_ES, "es/"]
+      lang: es
 
 extra_css:
   - stylesheets/extra.css
