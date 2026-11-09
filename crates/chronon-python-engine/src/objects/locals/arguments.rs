@@ -25,23 +25,36 @@ impl LocalsReader {
         let flags = code.locals_flags()?;
         let count = nonnegative(code.argcount()?)?
             .checked_add(nonnegative(code.kwonlyargcount()?)?)
-            .and_then(|count| count.checked_add(
-                usize::from(flags & super::CO_VARARGS != 0)
-                    + usize::from(flags & super::CO_VARKEYWORDS != 0),
-            ))
+            .and_then(|count| {
+                count.checked_add(
+                    usize::from(flags & super::CO_VARARGS != 0)
+                        + usize::from(flags & super::CO_VARKEYWORDS != 0),
+                )
+            })
             .ok_or_else(|| crate::Error::InvalidData("code argument count overflow".into()))?;
         if count > MAX_LOCALS {
-            return Err(crate::Error::InvalidData("excessive code argument count".into()));
+            return Err(crate::Error::InvalidData(
+                "excessive code argument count".into(),
+            ));
         }
         if count == 0 {
             ensure_frame_code(handle, offsets, frame_addr, code_addr)?;
             return Ok(FrameVariables::default());
         }
-        let limits = CaptureLimits { work: 1 << 20, storage: 1 << 20, occurrences: 4096 };
+        let limits = CaptureLimits {
+            work: 1 << 20,
+            storage: 1 << 20,
+            occurrences: 4096,
+        };
         let budget = CaptureBudget::new(limits);
         let memory = CaptureMemory::new(handle, &budget);
         let variables = Self::default().capture_frame(
-            &memory, offsets, &frame, frame_addr, ValuePolicy::for_arguments(), &budget,
+            &memory,
+            offsets,
+            &frame,
+            frame_addr,
+            ValuePolicy::for_arguments(),
+            &budget,
         )?;
         ensure_frame_code(handle, offsets, frame_addr, code_addr)?;
         Ok(variables)

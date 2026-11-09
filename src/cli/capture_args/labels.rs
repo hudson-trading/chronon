@@ -3,7 +3,7 @@
 use chronon_python_engine::FrameInfo;
 use chronon_unwind::FrameLocals;
 
-use super::value_render::{render_plain_name, render_plain_preview};
+use super::value_render::Formatter;
 
 /// Append bounded, uncolored argument previews to a sampled function name.
 ///
@@ -15,19 +15,24 @@ pub(super) fn format_argument_label(frame: &FrameInfo, arguments: &FrameLocals) 
     let mut out = frame.func_name.to_string();
     out.push('(');
     let mut remaining = ARGUMENT_BUDGET;
+    let mut formatter = Formatter::new(false, 64 * 1024, 64 * 1024);
     let mut has_rendered_binding = false;
     let mut omitted = arguments.truncated();
-    for (i, binding) in arguments.bindings.iter().enumerate() {
+    for (i, binding) in arguments.variables().iter().enumerate() {
         let separator = if has_rendered_binding { ", " } else { "" };
-        let name = render_plain_name(&binding.name, 64);
-        let more = i + 1 < arguments.bindings.len() || arguments.truncated();
+        let name = formatter.name(binding.name(), 64).styled;
+        let more = i + 1 < arguments.variables().len() || arguments.truncated();
         let omitted_suffix = if more { ", ...".len() } else { 0 };
         let fixed_width = separator.len() + name.chars().count() + 1;
         if fixed_width + omitted_suffix > remaining {
             omitted = true;
             break;
         }
-        let value = render_plain_preview(&binding.value, VALUE_BUDGET);
+        let value = formatter.value(binding.value(), VALUE_BUDGET).styled;
+        if formatter.exhausted() {
+            omitted = true;
+            break;
+        }
         let required = fixed_width + value.chars().count();
         if required + omitted_suffix > remaining {
             omitted = true;
@@ -53,54 +58,48 @@ pub(super) fn format_argument_label(frame: &FrameInfo, arguments: &FrameLocals) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chronon_python_engine::preview::{Bounded, Preview, ScalarPreview};
-    use chronon_python_engine::{LocalBinding, NodeKind};
+    use chronon_python_engine::preview::{CapturedPart, CapturedValue, MissingData, SimpleValue};
+    use chronon_python_engine::Variable;
 
-    fn binding(name: impl Into<String>, value: Preview) -> LocalBinding {
-        LocalBinding {
-            name: Bounded::complete(name.into()),
-            value,
-            kind: NodeKind::Generic,
-            is_argument: true,
-        }
+    fn binding(name: impl Into<String>, value: SimpleValue) -> Variable {
+        Variable::new(
+            CapturedPart::complete(name.into().into()),
+            CapturedValue::simple(value),
+            true,
+        )
     }
 
     #[test]
     fn argument_labels_escape_controls_and_preserve_separators() {
-        let mut arguments = FrameLocals::default();
-        arguments.bindings.push(binding(
+        let variables = vec![binding(
             "key;part",
-            Preview::Scalar(ScalarPreview::Addr {
-                type_name: "Type\n\r\t;name\x1b[31m".into(),
+            SimpleValue::Addr {
+                type_name: CapturedPart::complete(b"Type\n\r\t;name\x1b[31m".to_vec()),
                 addr: 0x1234,
-            }),
-        ));
+            },
+        )];
+        let arguments = FrameLocals::new(false, MissingData::None, variables);
         let label = format_argument_label(&FrameInfo::synthetic("worker"), &arguments);
         assert_eq!(
             label,
-            r"worker(key;part=<Type\n\r\t;name\u{1b}[31m at 0x1234>)"
+            r"worker(key;part=<Type\n\r\t;name\x1b[31m at 0x1234>)"
         );
     }
 
     #[test]
     fn argument_label_budget_includes_control_escapes() {
-        let mut arguments = FrameLocals::default();
+        let mut variables = Vec::new();
         for _ in 0..5 {
-            arguments.bindings.push(binding(
+            variables.push(binding(
                 "argument".repeat(8),
-                Preview::Scalar(ScalarPreview::Addr {
-                    type_name: "\x1b".repeat(200),
+                SimpleValue::Addr {
+                    type_name: CapturedPart::complete(vec![0x1b; 200]),
                     addr: 1,
-                }),
+                },
             ));
         }
-        arguments.bindings.push(binding(
-            "x",
-            Preview::Scalar(ScalarPreview::Atom {
-                text: "1".into(),
-                kind: chronon_python_engine::preview::AtomKind::Number,
-            }),
-        ));
+        variables.push(binding("x", SimpleValue::Int(1)));
+        let arguments = FrameLocals::new(false, MissingData::None, variables);
         let label = format_argument_label(&FrameInfo::synthetic("worker"), &arguments);
         assert!(
             label.chars().count() <= "worker()".len() + 1024,
@@ -112,13 +111,14 @@ mod tests {
 
     #[test]
     fn argument_labels_bound_large_values_without_color() {
-        let mut arguments = FrameLocals::default();
+        let mut variables = Vec::new();
         for i in 0..100 {
-            arguments.bindings.push(binding(
+            variables.push(binding(
                 format!("value_{i}"),
-                Preview::Scalar(ScalarPreview::Str(Bounded::complete("x".repeat(10000)))),
+                SimpleValue::Str(CapturedPart::complete("x".repeat(10000).into())),
             ));
         }
+        let arguments = FrameLocals::new(false, MissingData::None, variables);
         let label = format_argument_label(&FrameInfo::synthetic("worker"), &arguments);
         assert!(label.len() < 1200, "label has {} bytes", label.len());
         assert!(label.ends_with(", ...)"), "{label}");

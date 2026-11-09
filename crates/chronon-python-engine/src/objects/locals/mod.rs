@@ -169,13 +169,15 @@ impl LocalsReader {
         let mut coverage = layout.coverage;
         for (index, (name, raw)) in layout.names.iter().zip(slots.iter().copied()).enumerate() {
             let kind = layout.kinds[index];
-            if raw.is_null() || kind & CO_FAST_HIDDEN != 0 {
+            if (raw.is_null() && !policy.arguments_only) || kind & CO_FAST_HIDDEN != 0 {
                 continue;
             }
             if kind & (CO_FAST_LOCAL | CO_FAST_CELL | CO_FAST_FREE) == 0 {
                 continue;
             }
-            let address = if kind & (CO_FAST_CELL | CO_FAST_FREE) != 0 {
+            let address = if raw.is_null() {
+                Ok(None)
+            } else if kind & (CO_FAST_CELL | CO_FAST_FREE) != 0 {
                 match layout
                     .cell_setup
                     .as_ref()
@@ -194,6 +196,7 @@ impl LocalsReader {
                 Ok(Some(raw))
             };
             let result = match address {
+                Ok(None) if policy.arguments_only => capture_unknown(budget),
                 Ok(None) => continue,
                 Ok(Some(address)) => reader.capture(address),
                 Err(_) => capture_unknown(budget),
@@ -280,7 +283,11 @@ fn read_locals_layout<P: ProcessMemory>(
             "argument slots exceed local names".into(),
         ));
     }
-    let requested = if policy.arguments_only { arguments } else { total };
+    let requested = if policy.arguments_only {
+        arguments
+    } else {
+        total
+    };
     let count = requested.min(MAX_LOCALS);
     let mut names = Vec::new();
     reserve_storage(

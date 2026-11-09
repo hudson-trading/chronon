@@ -535,8 +535,35 @@ impl PythonObjectReader<'_> {
         }
 
         let type_info = TypeInfo::read_type(handle, self.offsets, type_addr)?;
-        let (kind, type_name) =
+        let (mut kind, mut type_name) =
             classify_type_from_info(handle, self.offsets, type_info, self.budget)?;
+        if self.policy.arguments_only {
+            type_name = read_type_name(
+                handle,
+                self.offsets,
+                type_addr,
+                MAX_TYPE_NAME_CHARS,
+                self.budget,
+            )?;
+            let exact_builtin = type_info.flags & PY_TPFLAGS_HEAPTYPE == 0
+                && type_name.omitted == MissingData::None
+                && matches!(
+                    (kind, type_name.value.as_slice()),
+                    (ValueKind::None, b"NoneType")
+                        | (ValueKind::Bool, b"bool")
+                        | (ValueKind::Int, b"int")
+                        | (ValueKind::Float, b"float")
+                        | (ValueKind::String, b"str")
+                        | (ValueKind::Bytes, b"bytes")
+                        | (ValueKind::List, b"list")
+                        | (ValueKind::Tuple, b"tuple")
+                        | (ValueKind::Dict, b"dict")
+                        | (ValueKind::Set, b"set" | b"frozenset")
+                );
+            if !exact_builtin {
+                kind = ValueKind::Generic;
+            }
+        }
         let metadata = CachedTypeMetadata {
             kind,
             type_name,
@@ -633,7 +660,7 @@ impl<'a, P: ProcessMemory> ObjectReader<P> for PythonObjectReader<'a> {
                     )
                     .unwrap_or(type_name);
                 }
-                self.path_flavor_for(handle, addr)?.is_none()
+                !self.policy.arguments_only && self.path_flavor_for(handle, addr)?.is_none()
             }
             _ => false,
         };
@@ -703,7 +730,7 @@ impl<'a, P: ProcessMemory> ObjectReader<P> for PythonObjectReader<'a> {
                 read_py_bytes_preview(handle, self.offsets, addr, max_units).map(SimpleValue::Bytes)
             }
             _ => {
-                if info.kind == ValueKind::Generic {
+                if info.kind == ValueKind::Generic && !self.policy.arguments_only {
                     if let Some(value) =
                         self.capture_path(handle, addr, &info.type_name, max_units)?
                     {
