@@ -14,15 +14,13 @@ fn base_frame_skips_reads_but_preserves_gc_and_entry_frames() {
     let base = addr(0x4000);
     for gc in [false, true] {
         for gc_frame in [FrameAddr::NULL, base] {
-            let offsets = chronon_python_engine::offsets::test_support::debug_offsets();
+            let offsets = chronon_python_engine::offsets::test_support::thread_debug_offsets();
             let mock = chronon_test_support::MockProcess::new(1);
             let emit_gc = gc && gc_frame == base;
             if emit_gc {
-                // A null-code sentinel is enough to emit the GC marker.
-                mock.set_memory(
-                    base.as_usize(),
-                    &[0; chronon_python_engine::constants::SIZEOF_INTERP_FRAME],
-                );
+                let mut sentinel = [0; chronon_python_engine::constants::SIZEOF_INTERP_FRAME];
+                sentinel[24] = FRAME_OWNED_BY_INTERPRETER;
+                mock.set_memory(base.as_usize(), &sentinel);
             }
             // Otherwise leave the sentinel unmapped: any read must fail.
             let mut unwinder =
@@ -400,6 +398,11 @@ fn test_validate_frame_result_reports_the_offending_owner_byte() {
             Err(FrameSkipReason::InterpreterOwned),
         ),
         (
+            CodeObjectAddr::NULL,
+            FRAME_OWNED_BY_INTERPRETER,
+            Err(FrameSkipReason::InterpreterOwned),
+        ),
+        (
             code,
             FRAME_OWNED_BY_FRAME_OBJECT,
             Err(FrameSkipReason::FrameObjectOwned),
@@ -428,7 +431,67 @@ fn test_validate_frame_result_reports_the_offending_owner_byte() {
 }
 
 #[test]
+fn cleared_chunk_frames_cannot_leave_gaps_or_trigger_live_reads() {
+    use chronon_python_engine::constants::SIZEOF_INTERP_FRAME;
+
+    let frame_addr = addr(0x8100);
+    let base = addr(0x9000);
+    for owner in [
+        FRAME_OWNED_BY_THREAD,
+        FRAME_OWNED_BY_GENERATOR,
+        FRAME_OWNED_BY_INTERPRETER,
+    ] {
+        let offsets = chronon_python_engine::offsets::test_support::thread_debug_offsets();
+        let mut chunk = create_test_chunk(0x8000, 0x100 + SIZEOF_INTERP_FRAME);
+        let frame = &mut chunk.local_copy[0x100..];
+        // thread_debug_offsets places previous at +8 and owner at +24.
+        frame[8..16].copy_from_slice(&base.as_usize().to_ne_bytes());
+        frame[24] = owner;
+        let mock = chronon_test_support::MockProcess::new(1);
+        let mut unwinder = crate::unwinder::RemoteUnwinder::new_for_test(mock, offsets).unwrap();
+        unwinder.state.collect_stats = true;
+        let ctx = FrameWalkContext {
+            track_entry_frames: false,
+            initial_frame: frame_addr,
+            base_frame: base,
+            gc_frame: FrameAddr::NULL,
+            thread_id: NativeThreadId::try_from(1u64).unwrap(),
+        };
+        let mut walker =
+            chain::FrameWalker::new(&mut unwinder.state, ctx, ThreadStateAddr::NULL, None);
+        walker.chunks.push(chunk);
+        let result = walker.continue_from(frame_addr, FrameAddr::NULL);
+        if owner == FRAME_OWNED_BY_INTERPRETER {
+            assert!(matches!(result, Ok(chain::WalkOutcome::ReachedStackBase)));
+        } else {
+            let error = result
+                .err()
+                .expect("a cleared user frame must fail the walk");
+            assert!(chronon_process::error_chain(&error).any(|source| matches!(
+                source.downcast_ref::<FrameStructureError>(),
+                Some(FrameStructureError::ChangedDuringRead)
+            )));
+        }
+        assert_eq!(walker.state.stats.memory_reads, 0);
+    }
+}
+
+#[test]
 fn returned_top_cannot_publish_a_stack_from_a_newer_chunk() {
+    check_returned_top(FrameAddr::NULL, FrameAddr::NULL);
+}
+
+#[test]
+fn returned_top_can_publish_a_full_walk_to_a_known_base() {
+    check_returned_top(addr(0x2000), addr(0x3200));
+}
+
+#[test]
+fn returned_top_cannot_publish_a_walk_that_misses_the_known_base() {
+    check_returned_top(addr(0x2000), FrameAddr::NULL);
+}
+
+fn check_returned_top(base: FrameAddr, caller_after_return: FrameAddr) {
     use crate::cache::{FrameBookmark, PythonCaches};
     use crate::python::stack::bookmark::BookmarkOffsets;
     use chronon_process::{ProcessMemory, StructOffset};
@@ -449,6 +512,7 @@ fn returned_top_cannot_publish_a_stack_from_a_newer_chunk() {
     struct ReturningFrame {
         memory: MockProcess,
         return_on_chunk_read: Cell<bool>,
+        caller_after_return: FrameAddr,
     }
     impl ProcessMemory for ReturningFrame {
         fn read(&self, addr: RemoteAddress, buf: &mut [u8]) -> chronon_process::Result<()> {
@@ -456,8 +520,13 @@ fn returned_top_cannot_publish_a_stack_from_a_newer_chunk() {
                 // Model the captured leaf and its caller returning: the bookmark
                 // advances twice. A later call has a different top; the retired
                 // leaf slot can retain its code but lose its caller link.
+                self.memory.write(
+                    RemoteAddress::new(NEW_LEAF + 8),
+                    &self.caller_after_return.as_usize().to_ne_bytes(),
+                )?;
+                // A full fallback must read this caller, not reuse the old tail.
                 self.memory
-                    .write(RemoteAddress::new(NEW_LEAF + 8), &0usize.to_ne_bytes())?;
+                    .write(RemoteAddress::new(MIDDLE), &0xb000usize.to_ne_bytes())?;
                 self.memory
                     .set_value(TSTATE, [LEAF, 0, 42, CHUNK, 0x2000, OUTER, 10]);
             }
@@ -486,7 +555,7 @@ fn returned_top_cannot_publish_a_stack_from_a_newer_chunk() {
     for (frame, code, caller) in [
         (LEAF, 0x8000usize, MIDDLE),
         (MIDDLE, 0x9000, OUTER),
-        (OUTER, 0xa000, 0),
+        (OUTER, 0xa000, base.as_usize()),
         (NEW_LEAF, 0x8000, MIDDLE),
     ] {
         let index = frame - CHUNK;
@@ -498,6 +567,7 @@ fn returned_top_cannot_publish_a_stack_from_a_newer_chunk() {
         ReturningFrame {
             memory,
             return_on_chunk_read: Cell::new(false),
+            caller_after_return,
         },
         offsets,
     )
@@ -505,7 +575,12 @@ fn returned_top_cannot_publish_a_stack_from_a_newer_chunk() {
     let state = &mut unwinder.state;
     state.caches = PythonCaches::new(state.runtime, Some(Default::default()));
     let (interner, code_table) = state.caches.intern_state_mut();
-    for (code, name) in [(0x8000, "leaf"), (0x9000, "middle"), (0xa000, "outer")] {
+    for (code, name) in [
+        (0x8000, "leaf"),
+        (0x9000, "middle"),
+        (0xa000, "outer"),
+        (0xb000, "new_middle"),
+    ] {
         let meta = CodeMeta {
             func_name: interner.intern(name).unwrap(),
             file_name: interner.intern("race.py").unwrap(),
@@ -523,7 +598,7 @@ fn returned_top_cannot_publish_a_stack_from_a_newer_chunk() {
             FrameWalkContext {
                 track_entry_frames: false,
                 initial_frame: addr(snapshot[0]),
-                base_frame: FrameAddr::NULL,
+                base_frame: base,
                 gc_frame: FrameAddr::NULL,
                 thread_id: NativeThreadId::try_from(42u64).unwrap(),
             },
@@ -559,9 +634,9 @@ fn returned_top_cannot_publish_a_stack_from_a_newer_chunk() {
         .set_value(TSTATE, [NEW_LEAF, 0, 42, CHUNK, 0x2000, MIDDLE, 8]);
     state.handle.return_on_chunk_read.set(true);
     let raced = collect(state);
-    match raced {
-        Ok(frames) => panic!("published frames from a returned top: {:?}", names(frames)),
-        Err(error) => assert!(
+    if base.is_null() {
+        let error = raced.err().expect("a returned top needs a known base");
+        assert!(
             chronon_process::error_chain(&error).any(|source| {
                 matches!(
                     source.downcast_ref::<FrameStructureError>(),
@@ -569,8 +644,30 @@ fn returned_top_cannot_publish_a_stack_from_a_newer_chunk() {
                 )
             }),
             "unexpected read failure: {error}"
-        ),
+        );
+    } else if caller_after_return.is_null() {
+        let CollectedFrames::Incomplete { frames, reason } = raced.unwrap() else {
+            panic!("a severed caller must not produce a complete stack")
+        };
+        assert!(frames.is_empty());
+        assert_eq!(reason.expected_base, base.as_usize());
+        assert_eq!(reason.actual, NEW_LEAF);
+    } else {
+        assert_eq!(names(raced.unwrap()), ["leaf", "new_middle", "outer"]);
     }
     assert!(!state.handle.return_on_chunk_read.get());
-    assert_eq!(names(collect(state).unwrap()), ["leaf", "middle", "outer"]);
+    assert!(matches!(
+        state.caches.frame_cache_mut().unwrap().lookup_cached_tail(
+            ThreadStateAddr::new(TSTATE),
+            FrameBookmark {
+                frame: addr(OUTER),
+                sequence: 10,
+            },
+        ),
+        crate::cache::CacheLookup::Miss { .. }
+    ));
+    assert_eq!(
+        names(collect(state).unwrap()),
+        ["leaf", "new_middle", "outer"]
+    );
 }
