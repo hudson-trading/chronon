@@ -207,21 +207,11 @@ impl<'a, P: ProcessMemory> FrameWalker<'a, P> {
             next_frame_addr,
             localsplus0,
         } = parsed;
-        if matches!(&frame_result, Err(FrameSkipReason::NullCodeObject)) {
-            // CPython clears user frames after they return. Skipping one can
-            // leave a gap in an otherwise complete chain. Reject the copy
-            // here so the live-read fallback cannot replace only this frame.
-            self.state
-                .record_sample_error(SampleErrorKind::FrameStackChanged);
-            return Err(invalid_frame_structure(
-                FrameStructureError::ChangedDuringRead,
-            ));
-        }
         if self.buffer.frames.is_empty()
             && matches!(&frame_result, Err(FrameSkipReason::FrameObjectOwned))
         {
-            // Interpreter-owned frames can be skipped through `previous`;
-            // a frame-object-owned initial frame cannot be parsed.
+            // Null-code and interpreter-owned frames can be skipped through
+            // `previous`; a frame-object-owned initial frame cannot be parsed.
             self.state
                 .record_sample_error(SampleErrorKind::FrameInitialFrameObjectOwned);
             return Err(invalid_frame_structure(

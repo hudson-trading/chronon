@@ -320,9 +320,8 @@ impl<'a, P: ProcessMemory> FrameWalker<'a, P> {
         self.snapshot_chunks_if_needed();
         match self.validate_bookmark_and_top(expected, site, false) {
             Ok(()) => Ok(None),
-            Err(MissCause::AnchorRaced) if self.ctx.base_frame.is_null() => {
-                // Without a known base, a returned top with a cleared caller
-                // can look like a complete stack.
+            Err(MissCause::AnchorRaced) => {
+                // Returned frames can leave an old top pointer in a newer stack copy.
                 self.frame_cache()?.record_miss(MissCause::AnchorRaced);
                 self.state
                     .record_sample_error(SampleErrorKind::FrameStackChanged);
@@ -330,9 +329,6 @@ impl<'a, P: ProcessMemory> FrameWalker<'a, P> {
                     FrameStructureError::ChangedDuringRead,
                 ))
             }
-            // A changed bookmark rules out cached callers. A full fresh walk
-            // can still reach the known base without requiring its top to
-            // remain live for the entire copy.
             Err(cause) => Ok(Some(cause)),
         }
     }

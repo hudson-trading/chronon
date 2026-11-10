@@ -63,7 +63,7 @@ pub(super) fn validate_frame_result(
         owner
     );
 
-    if code_object_addr.is_null() && owner != FRAME_OWNED_BY_INTERPRETER {
+    if code_object_addr.is_null() {
         debug_log!(
             "Frame invalid null code",
             "validate_frame: invalid - code_object_addr is null"
