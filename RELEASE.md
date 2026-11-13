@@ -6,6 +6,37 @@ defined in the root `Cargo.toml`; the Python distribution inherits it through
 
 ## Prepare the release
 
+Dependency updates also require updated license notices:
+
+```bash
+scripts/install_release_tool.sh cargo-about
+python3 scripts/generate_licenses.py
+python3 scripts/check_license_bundle.py
+```
+
+The generator uses cargo-about 0.9.3 and the locked source packages.
+`about.toml` defines the accepted license terms and release targets.
+`scripts/license_clarifications.json` records reviewed exceptions for packages
+without complete license texts. Each exception identifies an exact package
+version, source URL, local text, and SHA-256 checksum.
+
+Review the notice changes before release. New CDDL or MPL dependencies need
+source-access instructions. Updates to Inferno, colored, or option-ext also
+require updates to `THIRD_PARTY_NOTICES.txt` and `docs/licenses.md`.
+The notices cover a superset of the dependencies in each artifact.
+
+Release packages also include notices from the active Rust standard library.
+After a release toolchain update, install its `rust-docs` component and run:
+
+```bash
+RUSTUP_TOOLCHAIN=1.97.0 python3 scripts/prepare_runtime_licenses.py
+```
+
+Use the version from `RUST_TOOLCHAIN` in the release workflow. Commit the
+updated `LICENSES/Rust-stdlib.html` with the toolchain change. Wheel jobs copy
+the notices from their active toolchain before each build.
+Check the musl copyright file when the static toolchain changes.
+
 1. Set `workspace.package.version` in `Cargo.toml` to `X.Y.Z` and update
    `Cargo.lock` if Cargo changes it.
 2. Move the release notes out of `Unreleased` into a section named:

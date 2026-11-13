@@ -8,6 +8,9 @@ venv="$RUNNER_TEMP/chronon-wheel-venv"
 
 mkdir -p "$wheel_dir"
 "$python" --version
+rustup component add rust-docs
+python3 scripts/prepare_runtime_licenses.py
+python3 scripts/check_license_bundle.py
 uvx --from 'maturin>=1.9.4,<2' maturin build \
   --locked \
   --release \
@@ -20,6 +23,7 @@ if [[ $# -ne 1 || ! -f "$1" ]]; then
   exit 1
 fi
 wheel=$1
+python3 scripts/check_license_bundle.py --archive "$wheel"
 
 venv_python="$python"
 if [[ "${OSTYPE:-}" == linux* && "$(uname -m)" == x86_64 ]] && \

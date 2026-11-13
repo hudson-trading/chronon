@@ -4,6 +4,8 @@ set -euo pipefail
 target="${1:?usage: build_release_pgo.sh <target> [dist build arguments...]}"
 shift
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+python3 scripts/prepare_runtime_licenses.py
+python3 scripts/check_license_bundle.py
 
 # cargo-dist sets RUSTFLAGS itself. Encoded flags would silently override them.
 if [[ -n "${CARGO_ENCODED_RUSTFLAGS+x}" ]]; then

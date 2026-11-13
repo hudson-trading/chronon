@@ -12,6 +12,8 @@ import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
 
+from check_license_bundle import verify_archive
+
 REQUIRED_FILES = {"CHANGELOG.md", "LICENSE", "README.md", "chronon"}
 GLIBC_VERSION = re.compile(r"GLIBC_(\d+(?:\.\d+)*)")
 
@@ -55,6 +57,8 @@ def main() -> None:
     actual_checksum = sha256(arguments.archive)
     if actual_checksum != expected_checksum:
         raise SystemExit(f"checksum mismatch for {arguments.archive.name}")
+
+    verify_archive(arguments.archive)
 
     with tarfile.open(arguments.archive, "r:gz") as archive:
         members = safe_members(archive)

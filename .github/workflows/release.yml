@@ -10,6 +10,9 @@ on:
       - "**/Cargo.toml"
       - CHANGELOG.md
       - LICENSE
+      - LICENSES/**
+      - THIRD_PARTY_NOTICES.txt
+      - about.toml
       - README.md
       - RELEASE.md
       - .cargo/config.toml
@@ -25,6 +28,10 @@ on:
       - scripts/release_benchmark_workload.py
       - scripts/train_release_pgo.py
       - scripts/verify_release_archive.py
+      - scripts/generate_licenses.py
+      - scripts/license_clarifications.json
+      - scripts/check_license_bundle.py
+      - scripts/prepare_runtime_licenses.py
   push:
     branches:
       - release-ci-test/**
@@ -75,7 +82,12 @@ jobs:
           rustup default "$RUST_TOOLCHAIN"
 
       - name: Install checksum-verified cargo-dist
-        run: scripts/install_release_tool.sh dist
+        run: |
+          scripts/install_release_tool.sh dist
+          scripts/install_release_tool.sh cargo-about
+
+      - name: Check dependency license notices
+        run: python3 scripts/generate_licenses.py --check
 
       - id: mode
         name: Validate release contracts
@@ -145,7 +157,7 @@ jobs:
 
       - name: Install pinned Rust toolchain
         run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target "$TARGET" --component llvm-tools-preview
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target "$TARGET" --component llvm-tools-preview,rust-docs
           rustup default "$RUST_TOOLCHAIN"
 
       - name: Set up training Python

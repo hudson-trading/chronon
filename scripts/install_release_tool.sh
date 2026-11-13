@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-tool="${1:?usage: install_release_tool.sh <dist|cargo-auditable|cargo-cyclonedx|rustup>}"
+tool="${1:?usage: install_release_tool.sh <dist|cargo-about|cargo-auditable|cargo-cyclonedx|rustup>}"
 
 case "$(uname -s):$(uname -m)" in
   Darwin:arm64) target=aarch64-apple-darwin ;;
@@ -15,6 +15,9 @@ case "$(uname -s):$(uname -m)" in
 esac
 
 case "$tool:$target" in
+  cargo-about:aarch64-apple-darwin) checksum=45520df8680978a6e7c4023ace0e3f311c73efc208cd68e5a7f4ed4822fa0349 ;;
+  cargo-about:aarch64-unknown-linux-gnu) checksum=eb4d9ff6ebd2518152a8308729431a04b3836e71d2bd5ead7aea69f91a71162e ;;
+  cargo-about:x86_64-unknown-linux-gnu) checksum=3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4 ;;
   dist:aarch64-apple-darwin) checksum=aa343b2ff78ec2981f17a65140250c5ad6062c74072163f68c5c2686d94763a7 ;;
   dist:aarch64-unknown-linux-gnu) checksum=d29bcffeb3f8b0c517b4ce0dd2470926ed5cb0bb29d78c6bdd5f88d76ee14a6a ;;
   dist:x86_64-apple-darwin) checksum=6243464a8389e006b9256ee548bc795638f1a17113c1b6669c0e05ce89fd05c5 ;;
@@ -36,6 +39,12 @@ case "$tool:$target" in
 esac
 
 case "$tool" in
+  cargo-about)
+    repository=EmbarkStudios/cargo-about
+    tag=0.9.3
+    archive="cargo-about-$tag-${target/-unknown-linux-gnu/-unknown-linux-musl}.tar.gz"
+    binary=cargo-about
+    ;;
   dist)
     repository=axodotdev/cargo-dist
     tag=v0.32.0
@@ -109,10 +118,13 @@ if [[ "$tool" == "rustup" ]]; then
   exit 0
 fi
 
-tar -xJf "$archive_path" -C "$temporary_directory"
-install -m 0755 "$temporary_directory/${archive%.tar.xz}/$binary" "$install_directory/$binary"
+tar -xf "$archive_path" -C "$temporary_directory"
+archive_directory="${archive%.tar.xz}"
+archive_directory="${archive_directory%.tar.gz}"
+install -m 0755 "$temporary_directory/$archive_directory/$binary" "$install_directory/$binary"
 case "$tool" in
   dist) "$install_directory/$binary" --version ;;
+  cargo-about) "$install_directory/$binary" --version ;;
   cargo-auditable) echo "installed checksum-verified cargo-auditable 0.7.4" ;;
   cargo-cyclonedx) PATH="$install_directory:$PATH" cargo cyclonedx --version ;;
 esac

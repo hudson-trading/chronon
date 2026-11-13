@@ -11,6 +11,7 @@ import tarfile
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 
+from check_license_bundle import verify_archive
 from release_contract import EXPECTED_TARGETS
 
 
@@ -37,6 +38,7 @@ def verify_checksum(asset: Path, checksum: Path) -> None:
 
 
 def verify_source_archive(path: Path) -> None:
+    verify_archive(path)
     required = {"Cargo.toml", "Cargo.lock", "LICENSE", "pyproject.toml"}
     found: set[str] = set()
     python_package = False
@@ -103,6 +105,7 @@ def main() -> None:
             f"platform archive set mismatch: {sorted(archive_names ^ expected_archives)}"
         )
     for archive_name in sorted(archive_names):
+        verify_archive(arguments.output / archive_name)
         verify_checksum(
             arguments.output / archive_name, arguments.output / f"{archive_name}.sha256"
         )
