@@ -866,7 +866,9 @@ fn dyld_image_bases(process: &chronon_process::Process) -> Option<Vec<u64>> {
         {
             return Some(
                 images
-                    .chunks_exact(24)
+                    .as_chunks::<24>()
+                    .0
+                    .iter()
                     .map(|image| u64::from_le_bytes(image[..8].try_into().unwrap()))
                     .collect(),
             );
