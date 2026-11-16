@@ -14,7 +14,6 @@ same documents:
 - [Third-party notices](https://hudson-trading.github.io/chronon/THIRD_PARTY_NOTICES.txt)
 - [Dependency licenses and source downloads](https://hudson-trading.github.io/chronon/LICENSES/dependencies.txt)
 - [CPython license](https://hudson-trading.github.io/chronon/LICENSES/CPython.txt)
-- [Inferno CDDL license](https://hudson-trading.github.io/chronon/LICENSES/Inferno.txt)
 - [Rust standard-library notices](https://hudson-trading.github.io/chronon/LICENSES/Rust-stdlib.html)
 - [musl notices](https://hudson-trading.github.io/chronon/LICENSES/musl.txt)
 
@@ -24,18 +23,10 @@ inside its archive. The website follows the current `main` branch.
 
 ## Source access
 
-The CLI includes three dependencies with source-access requirements:
-
-| Component | License | Exact source archive |
-| --- | --- | --- |
-| Inferno 0.12.6 | CDDL-1.0 | [Download source](https://static.crates.io/crates/inferno/inferno-0.12.6.crate) |
-| colored 2.2.0 | MPL-2.0 | [Download source](https://static.crates.io/crates/colored/colored-2.2.0.crate) |
-| option-ext 0.2.0 | MPL-2.0 | [Download source](https://static.crates.io/crates/option-ext/option-ext-0.2.0.crate) |
-
-The Python extension includes `option-ext`. Chronon uses these packages
-without source modifications. Each source download is a gzip-compressed tar
-archive with the original license. The dependency inventory links to source
-archives for the other packages.
+The [third-party notices](https://hudson-trading.github.io/chronon/THIRD_PARTY_NOTICES.txt)
+list the CDDL and MPL components, exact source downloads, and applicable license terms.
+The CLI includes Inferno, colored, and option-ext. The Python extension includes
+option-ext. Chronon uses these packages without source modifications.
 
 The CDDL and MPL terms apply to the covered components. They do not require
 all of Chronon's own code to use the same license.
