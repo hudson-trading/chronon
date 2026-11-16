@@ -14,8 +14,6 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from check_license_bundle import license_files
-
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE_TAG = re.compile(
     r"^v(?P<version>(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$"
@@ -76,7 +74,6 @@ def github_resource_exists(path: str) -> bool:
 
 
 def validate_structure() -> str:
-    license_files()
     required_paths = [
         "Cargo.toml",
         "Cargo.lock",

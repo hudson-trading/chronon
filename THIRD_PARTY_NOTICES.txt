@@ -71,7 +71,7 @@ Copyright 2020 The Android Open Source Project.
 Reference: https://docs.rs/crate/perfetto_protos/0.51.1/source/protos/perfetto/
 
 These schema references use Apache-2.0. The license text is in
-LICENSES/upstream/Apache-2.0.txt. The local Rust adaptations omit unused
+LICENSES/Apache-2.0.txt. The local Rust adaptations omit unused
 fields and services, use prost derives, and simplify some oneof fields.
 The references identify the schemas used for the notice review. They do not
 assert that each local adaptation originated at that exact upstream commit.
@@ -81,7 +81,7 @@ Native code and runtime
 LICENSES/dependencies.txt also includes the bundled Zstandard, mimalloc,
 and ring notices. These notices supplement the Rust wrapper licenses.
 LICENSES/Rust-stdlib.html contains the standard-library notices from the
-Rust toolchain used for the package build.
+Rust 1.97.0 release toolchain.
 
 Static Linux packages include musl. LICENSES/musl.txt contains its copyright
 and license notices from the musl 1.2.5 source distribution:

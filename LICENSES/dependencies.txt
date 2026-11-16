@@ -2,7 +2,7 @@ Dependency licenses
 ===================
 
 Cargo.lock SHA-256: cf330b0b6556aaea4477bf1a2c910b60c65962180c311ec737f27607d838b00c
-Generator: cargo-about 0.9.3; scripts/generate_licenses.py
+Inventory tool: cargo-about 0.9.3. Reviewed license texts supplement its output.
 
 This inventory covers the workspace with all features for the release targets.
 It includes build dependencies. Individual binaries can contain fewer packages.

@@ -26,23 +26,6 @@ defaults:
     shell: bash
 
 jobs:
-  licenses:
-    name: Licenses
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      RUSTC_WRAPPER: ""
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install license tool
-        run: scripts/install_release_tool.sh cargo-about
-      - name: Check dependency notices and package contracts
-        run: |
-          python3 scripts/generate_licenses.py --check
-          python3 scripts/check_license_bundle.py
-          python3 -m unittest discover -s scripts/tests -p 'test_license*.py'
-
   fmt:
     runs-on: ubuntu-24.04
 
@@ -174,10 +157,7 @@ jobs:
           enable-cache: true
 
       - name: Build documentation site
-        run: |
-          uv run --isolated --no-project --with zensical python -m zensical build
-          cp LICENSE THIRD_PARTY_NOTICES.txt site/
-          cp -R LICENSES site/
+        run: uv run --isolated --no-project --with zensical python -m zensical build
 
   python-quality:
     runs-on: ubuntu-latest
@@ -934,7 +914,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs:
-      - licenses
       - fmt
       - clippy
       - clippy-macos

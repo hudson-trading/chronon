@@ -6,36 +6,30 @@ defined in the root `Cargo.toml`; the Python distribution inherits it through
 
 ## Prepare the release
 
-Dependency updates also require updated license notices:
+After dependency changes, review the licenses with [cargo-about](https://embarkstudios.github.io/cargo-about/):
 
 ```bash
-scripts/install_release_tool.sh cargo-about
-python3 scripts/generate_licenses.py
-python3 scripts/check_license_bundle.py
+cargo install cargo-about --version 0.9.3 --locked
+cargo about generate --locked --offline --workspace --all-features --fail \
+  --format json -o /tmp/chronon-licenses.json
 ```
 
-The generator uses cargo-about 0.9.3 and the locked source packages.
-`about.toml` defines the accepted license terms and release targets.
-`scripts/license_clarifications.json` records reviewed exceptions for packages
-without complete license texts. Each exception identifies an exact package
-version, source URL, local text, and SHA-256 checksum.
+Run `cargo fetch --locked` first if the dependency sources are absent.
+`about.toml` selects the release targets and accepted licenses.
+Use the report to update `LICENSES/dependencies.txt` and its Cargo.lock SHA-256.
 
-Review the notice changes before release. New CDDL or MPL dependencies need
-source-access instructions. Updates to Inferno, colored, or option-ext also
-require updates to `THIRD_PARTY_NOTICES.txt` and `docs/licenses.md`.
-The notices cover a superset of the dependencies in each artifact.
+Review any warnings. A license with no `source_path` can lack the upstream copyright notice.
+Keep the full upstream notices and exact source links in the committed file.
+The file also contains native-code notices for ring, Zstandard, and mimalloc.
+Do not replace it with the raw report.
 
-Release packages also include notices from the active Rust standard library.
-After a release toolchain update, install its `rust-docs` component and run:
-
-```bash
-RUSTUP_TOOLCHAIN=1.97.0 python3 scripts/prepare_runtime_licenses.py
-```
-
-Use the version from `RUST_TOOLCHAIN` in the release workflow. Commit the
-updated `LICENSES/Rust-stdlib.html` with the toolchain change. Wheel jobs copy
-the notices from their active toolchain before each build.
-Check the musl copyright file when the static toolchain changes.
+Keep the source versions in `THIRD_PARTY_NOTICES.txt` and `docs/licenses.md` current.
+Include source-access instructions for any new CDDL or MPL dependency.
+After a release toolchain change, copy its `share/doc/rust/COPYRIGHT-library.html`
+to `LICENSES/Rust-stdlib.html` from the sysroot that `rustc --print sysroot` reports.
+Install the toolchain's `rust-docs` component if that file is absent.
+Update the toolchain version in `THIRD_PARTY_NOTICES.txt`.
+Review `LICENSES/musl.txt` when the static Linux toolchain changes.
 
 1. Set `workspace.package.version` in `Cargo.toml` to `X.Y.Z` and update
    `Cargo.lock` if Cargo changes it.
