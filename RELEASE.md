@@ -10,11 +10,11 @@ After dependency changes, review the licenses with [cargo-about](https://embarks
 
 ```bash
 cargo install cargo-about --version 0.9.3 --locked
-cargo about generate --locked --offline --workspace --all-features --fail \
-  --format json -o /tmp/chronon-licenses.json
+make licenses
 ```
 
-Run `cargo fetch --locked` first if the dependency sources are absent.
+Install `cargo-about` once. The target fetches locked dependencies and writes
+the review report to `target/licenses.json`.
 `about.toml` selects the release targets and accepted licenses.
 Use the report to update `LICENSES/dependencies.txt` and its Cargo.lock SHA-256.
 
