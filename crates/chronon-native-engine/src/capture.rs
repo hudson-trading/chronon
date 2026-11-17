@@ -31,15 +31,19 @@ mod linux_live {
         instruction_mask: u64,
     }
 
+    const MAX_RECYCLED_STACK_BUFFERS: usize = 32;
+    const MAX_RECYCLED_STACK_BYTES: usize = 4 * 1024 * 1024;
+
     /// Live Linux process capture via ptrace.
     /// Captures one stopped Linux thread into reusable owned storage.
     ///
-    /// Capture calls are sequential. The stack allocation can be returned
-    /// through [`ThreadCapture::recycle`] for the next sample.
+    /// A native-only sample retains the snapshots until all selected threads
+    /// resume. Keep a bounded pool so the next sample can reuse those buffers.
     pub struct LinuxLiveCapture {
         stack_size: usize,
         capture_syscalls: bool,
-        stack_buffer: RefCell<Vec<u8>>,
+        stack_buffers: RefCell<Vec<Vec<u8>>>,
+        stack_buffer_limit: usize,
         #[cfg(target_arch = "aarch64")]
         code_pointer_mask: OnceCell<u64>,
         process: LinuxProcess,
@@ -56,7 +60,11 @@ mod linux_live {
             Self {
                 stack_size: stack_size.get(),
                 capture_syscalls: false,
-                stack_buffer: RefCell::new(Vec::new()),
+                stack_buffers: RefCell::new(Vec::new()),
+                // Retain one buffer even when a configured window exceeds the
+                // byte budget, as the single-buffer cache did before.
+                stack_buffer_limit: (MAX_RECYCLED_STACK_BYTES / stack_size.get())
+                    .clamp(1, MAX_RECYCLED_STACK_BUFFERS),
                 #[cfg(target_arch = "aarch64")]
                 code_pointer_mask: OnceCell::new(),
                 process,
@@ -71,10 +79,11 @@ mod linux_live {
         }
 
         fn take_stack_buffer(&self) -> Vec<u8> {
-            let mut buffer = std::mem::take(&mut *self.stack_buffer.borrow_mut());
-            if buffer.capacity() < self.stack_size {
-                buffer = Vec::with_capacity(self.stack_size);
-            }
+            let mut buffer = self
+                .stack_buffers
+                .borrow_mut()
+                .pop()
+                .unwrap_or_else(|| Vec::with_capacity(self.stack_size));
             buffer.resize(self.stack_size, 0);
             buffer
         }
@@ -212,8 +221,71 @@ mod linux_live {
                 StackAccess::BoundedBuffer { data, .. } => data,
                 _ => return,
             };
-            if data.capacity() >= self.stack_size {
-                *self.stack_buffer.borrow_mut() = data;
+            // Exact-capacity buffers make the count limit a byte limit too.
+            if data.capacity() == self.stack_size {
+                let mut buffers = self.stack_buffers.borrow_mut();
+                if buffers.len() < self.stack_buffer_limit {
+                    buffers.push(data);
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn snapshot(data: Vec<u8>, valid_len: usize) -> CapturedState {
+            CapturedState {
+                regs: CapturedRegs::Aarch64(chronon_process::Aarch64Regs::new(0, 0, 0, 0)),
+                syscall: chronon_process::syscall::SyscallCapture::Unavailable,
+                stack: StackAccess::BoundedBuffer {
+                    data,
+                    base: 0x1000,
+                    valid_len,
+                },
+            }
+        }
+
+        #[test]
+        fn batch_buffers_remain_distinct_and_hide_stale_bytes() {
+            for stack_size in [1, 7, 16] {
+                let capture = LinuxLiveCapture::new(0, NonZeroUsize::new(stack_size).unwrap());
+                let mut first = capture.take_stack_buffer();
+                let mut second = capture.take_stack_buffer();
+                first.fill(0xaa);
+                second.fill(0xbb);
+                let pointers = [first.as_ptr(), second.as_ptr()];
+                assert_ne!(pointers[0], pointers[1]);
+                capture.recycle(snapshot(first, stack_size));
+                capture.recycle(snapshot(second, stack_size));
+
+                let reused = [capture.take_stack_buffer(), capture.take_stack_buffer()];
+                assert_ne!(reused[0].as_ptr(), reused[1].as_ptr());
+                for data in reused {
+                    assert!(pointers.contains(&data.as_ptr()));
+                    assert!(data.iter().all(|byte| *byte == data[0]));
+                    let mut captured = snapshot(data, stack_size.min(8));
+                    assert_eq!(captured.stack.read_u64(0x1000).is_some(), stack_size >= 8);
+                    assert!(captured.stack.read_u64(0x1008).is_none());
+                }
+            }
+        }
+
+        #[test]
+        fn recycled_stack_storage_has_byte_and_count_limits() {
+            for stack_size in [16, 128 * 1024, 3 * 1024 * 1024, 8 * 1024 * 1024] {
+                let capture = LinuxLiveCapture::new(0, NonZeroUsize::new(stack_size).unwrap());
+                let count = if stack_size < 1024 * 1024 { 40 } else { 3 };
+                let buffers: Vec<_> = (0..count).map(|_| capture.take_stack_buffer()).collect();
+                for data in buffers {
+                    capture.recycle(snapshot(data, stack_size));
+                    let retained = capture.stack_buffers.borrow();
+                    let bytes: usize = retained.iter().map(Vec::capacity).sum();
+                    assert!(bytes <= (4 * 1024 * 1024).max(stack_size));
+                    assert!(retained.len() <= 32);
+                    assert!(!retained.is_empty());
+                }
             }
         }
     }
