@@ -145,8 +145,6 @@ mod linux_live {
             tid: i32,
             sp: u64,
         ) -> chronon_process::Result<(Vec<u8>, usize)> {
-            // Copy the configured window at every stop. A complete unwind can
-            // end at a metadata gap. It does not bound later stack reads.
             let mut buffer = self.take_stack_buffer();
             match self.process.read_partial_with_live_tid(
                 tid,
@@ -276,6 +274,8 @@ mod linux_live {
         fn recycled_stack_storage_has_byte_and_count_limits() {
             for stack_size in [16, 128 * 1024, 3 * 1024 * 1024, 8 * 1024 * 1024] {
                 let capture = LinuxLiveCapture::new(0, NonZeroUsize::new(stack_size).unwrap());
+                capture.recycle(snapshot(Vec::with_capacity(stack_size + 1), 0));
+                assert!(capture.stack_buffers.borrow().is_empty());
                 let count = if stack_size < 1024 * 1024 { 40 } else { 3 };
                 let buffers: Vec<_> = (0..count).map(|_| capture.take_stack_buffer()).collect();
                 for data in buffers {
