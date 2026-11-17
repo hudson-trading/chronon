@@ -9,7 +9,7 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ## [Unreleased]
 
-## 0.17.0 - 2026-11-16
+## 0.17.0 - 2026-11-17
 
 ### Added
 
