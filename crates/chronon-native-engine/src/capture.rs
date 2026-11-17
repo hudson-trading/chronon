@@ -63,7 +63,7 @@ mod linux_live {
                 stack_buffers: RefCell::new(Vec::new()),
                 // Retain one buffer even when a configured window exceeds the
                 // byte budget, as the single-buffer cache did before.
-                stack_buffer_limit: (MAX_RECYCLED_STACK_BYTES / stack_size.get())
+                stack_buffer_limit: (MAX_RECYCLED_STACK_BYTES / stack_size)
                     .clamp(1, MAX_RECYCLED_STACK_BUFFERS),
                 #[cfg(target_arch = "aarch64")]
                 code_pointer_mask: OnceCell::new(),
