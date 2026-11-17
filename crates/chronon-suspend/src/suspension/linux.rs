@@ -145,8 +145,6 @@ pub struct ProcessController {
     test_seize_errno: BTreeMap<i32, nix::errno::Errno>,
     #[cfg(test)]
     test_task_read_errno: Option<i32>,
-    #[cfg(test)]
-    test_before_task_scan: Option<Box<dyn FnOnce()>>,
     _not_send: PhantomData<Rc<()>>,
 }
 
@@ -173,8 +171,6 @@ impl ProcessController {
             test_seize_errno: BTreeMap::new(),
             #[cfg(test)]
             test_task_read_errno: None,
-            #[cfg(test)]
-            test_before_task_scan: None,
             _not_send: PhantomData,
         }
     }
@@ -424,10 +420,6 @@ impl ProcessController {
     }
 
     fn seize_untracked_threads(&mut self, scan: ThreadScan) -> Result<()> {
-        #[cfg(test)]
-        if let Some(before_scan) = self.test_before_task_scan.take() {
-            before_scan();
-        }
         let fail_on_error = matches!(scan, ThreadScan::Initial);
         let path = format!("/proc/{}/task", self.pid);
         let entries =
@@ -470,10 +462,7 @@ impl ProcessController {
                 scan_error = Some(error);
             }
         }
-        match scan_error {
-            Some(error) => Err(error),
-            None => Ok(()),
-        }
+        scan_error.map_or(Ok(()), Err)
     }
 
     fn discover_new_threads(&mut self) -> Result<()> {
