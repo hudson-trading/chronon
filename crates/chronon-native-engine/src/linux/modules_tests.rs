@@ -990,3 +990,43 @@ fn replaced_mapping_invalidates_its_path() {
         );
     }
 }
+
+#[test]
+fn periodic_maps_refresh_without_linker_reader_detects_equal_size_replacement() {
+    use std::os::fd::AsRawFd;
+
+    let old = tempfile::NamedTempFile::new().unwrap();
+    let new = tempfile::NamedTempFile::new().unwrap();
+    old.as_file().set_len(4096).unwrap();
+    new.as_file().set_len(4096).unwrap();
+    // SAFETY: the file remains open and unchanged while the mapping is live.
+    let mapping = unsafe { memmap2::MmapOptions::new().map_exec(old.as_file()) }.unwrap();
+    let address = mapping.as_ptr() as u64;
+    let mut mgr = ModuleManager::new(
+        LinuxProcess::without_liveness_check(std::process::id() as i32),
+        None,
+    );
+    mgr.refresh().unwrap();
+    assert_eq!(mgr.find_module(address).unwrap().path, old.path());
+
+    // SAFETY: replace only the range owned by mapping, with the same length.
+    // No references to its contents exist, and its drop still unmaps this range.
+    let replaced = unsafe {
+        libc::mmap(
+            mapping.as_ptr() as *mut libc::c_void,
+            mapping.len(),
+            libc::PROT_READ | libc::PROT_EXEC,
+            libc::MAP_PRIVATE | libc::MAP_FIXED,
+            new.as_file().as_raw_fd(),
+            0,
+        )
+    };
+    assert_eq!(replaced, mapping.as_ptr() as *mut libc::c_void);
+
+    assert!(!mgr.check_for_changes::<LinuxProcess>(None));
+    mgr.last_maps_refresh = Instant::now() - MAPS_REVALIDATION_INTERVAL;
+    assert!(mgr.check_for_changes::<LinuxProcess>(None));
+    let stale = mgr.refresh().unwrap();
+    assert!(stale.contains(old.path()));
+    assert_eq!(mgr.find_module(address).unwrap().path, new.path());
+}

@@ -1184,3 +1184,171 @@ fn detach_all_removes_threads_reaped_during_initial_drain() {
         .expect("initial drain should reap the exiting tracee");
     assert_eq!(controller.threads.len(), 0);
 }
+
+#[test]
+fn thread_discovery_retries_a_transient_attach_failure_at_the_next_scan() {
+    let _serial = test_serial_guard();
+    if !can_ptrace() {
+        return;
+    }
+    let (fixture, worker) = spawn_thread_exit_fixture();
+    let mut controller = ProcessController::new(fixture.pid());
+    controller.seize_one_thread(fixture.pid()).unwrap();
+    controller.next_thread_discovery = Some(Instant::now());
+    controller
+        .test_seize_errno
+        .insert(worker, nix::errno::Errno::EPERM);
+
+    // Partial discovery must not interrupt samples of the attached leader.
+    controller.drain_events().unwrap();
+    assert!(controller.threads.contains_key(&fixture.pid()));
+    assert!(!controller.threads.contains_key(&worker));
+    controller.next_thread_discovery = Some(Instant::now());
+    controller.drain_events().unwrap();
+    assert!(controller.threads.contains_key(&worker));
+    controller.detach().unwrap();
+}
+
+#[test]
+fn task_scan_reports_directory_errors_and_refresh_continues_to_later_tasks() {
+    let _serial = test_serial_guard();
+    if !can_ptrace() {
+        return;
+    }
+    for scan in [ThreadScan::Initial, ThreadScan::Refresh] {
+        let (fixture, worker) = spawn_thread_exit_fixture();
+        let mut controller = ProcessController::new(fixture.pid());
+        controller.seize_one_thread(fixture.pid()).unwrap();
+        // Inject the error before the real entries. A refresh must still try
+        // later tasks, while the initial attach must report an incomplete scan.
+        controller.test_task_read_errno = Some(libc::EIO);
+        let continues_after_error = matches!(scan, ThreadScan::Refresh);
+        assert!(controller.seize_untracked_threads(scan).is_err());
+        assert_eq!(
+            controller.threads.contains_key(&worker),
+            continues_after_error
+        );
+        controller
+            .seize_untracked_threads(ThreadScan::Refresh)
+            .unwrap();
+        assert!(controller.threads.contains_key(&worker));
+        controller.detach().unwrap();
+    }
+}
+
+#[test]
+#[ignore]
+fn thread_replacement_fixture() {
+    if std::env::var_os("CHRONON_THREAD_REPLACEMENT_FIXTURE").is_none() {
+        return;
+    }
+    let mut worker: Option<(std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>)> = None;
+    println!("CHRONON_REPLACE=ready");
+    std::io::stdout().flush().unwrap();
+    loop {
+        let mut command = [0];
+        std::io::stdin().read_exact(&mut command).unwrap();
+        match command[0] {
+            b'n' => {
+                assert!(worker.is_none());
+                let (stop, stopped) = std::sync::mpsc::channel();
+                let (tid, tids) = std::sync::mpsc::channel();
+                let handle = std::thread::spawn(move || {
+                    tid.send(nix::unistd::gettid().as_raw()).unwrap();
+                    stopped.recv().unwrap();
+                });
+                println!("CHRONON_REPLACE={}", tids.recv().unwrap());
+                worker = Some((stop, handle));
+            }
+            b'x' => {
+                let (stop, handle) = worker.take().unwrap();
+                stop.send(()).unwrap();
+                handle.join().unwrap();
+                println!("CHRONON_REPLACE=stopped");
+            }
+            _ => panic!("unexpected fixture command"),
+        }
+        std::io::stdout().flush().unwrap();
+    }
+}
+
+#[test]
+fn thread_discovery_finds_a_replacement_after_an_untracked_worker_disappears() {
+    let _serial = test_serial_guard();
+    if !can_ptrace() {
+        return;
+    }
+    struct FixtureIo {
+        input: std::process::ChildStdin,
+        output: std::io::BufReader<std::process::ChildStdout>,
+    }
+    impl FixtureIo {
+        fn reply(&mut self) -> String {
+            loop {
+                let mut line = String::new();
+                assert_ne!(self.output.read_line(&mut line).unwrap(), 0);
+                if let Some((_, reply)) = line.trim().split_once("CHRONON_REPLACE=") {
+                    return reply.to_owned();
+                }
+            }
+        }
+        fn command(&mut self, command: u8) -> String {
+            self.input.write_all(&[command]).unwrap();
+            self.reply()
+        }
+    }
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "suspension::linux::tests::thread_replacement_fixture",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("CHRONON_THREAD_REPLACEMENT_FIXTURE", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut fixture = ChildGuard { child };
+    let io = Rc::new(std::cell::RefCell::new(FixtureIo {
+        input: fixture.child.stdin.take().unwrap(),
+        output: std::io::BufReader::new(fixture.child.stdout.take().unwrap()),
+    }));
+    assert_eq!(io.borrow_mut().reply(), "ready");
+    let mut controller = ProcessController::new(fixture.pid());
+    controller.seize_all_threads().unwrap();
+    let old: i32 = io.borrow_mut().command(b'n').parse().unwrap();
+    assert!(!controller.threads.contains_key(&old));
+    let task_count = || {
+        std::fs::read_dir(format!("/proc/{}/task", fixture.pid()))
+            .unwrap()
+            .count()
+    };
+    let before = task_count();
+
+    // A count shortcut reads metadata before this hook. The untracked task
+    // then exits before enumeration, so a successful scan cannot prove that
+    // the old task count describes the final set of tracked threads.
+    let stop_io = Rc::clone(&io);
+    controller.test_before_task_scan = Some(Box::new(move || {
+        assert_eq!(stop_io.borrow_mut().command(b'x'), "stopped");
+    }));
+    controller.discover_new_threads().unwrap();
+    assert!(!controller.threads.contains_key(&old));
+    let replacement: i32 = io.borrow_mut().command(b'n').parse().unwrap();
+    assert_ne!(replacement, old);
+    assert_eq!(
+        task_count(),
+        before,
+        "replacement preserves the task population"
+    );
+
+    controller.discover_new_threads().unwrap();
+    assert!(
+        controller.threads.contains_key(&replacement),
+        "the next scan must find the new identity despite the unchanged population"
+    );
+    controller.detach().unwrap();
+    assert_eq!(io.borrow_mut().command(b'x'), "stopped");
+}

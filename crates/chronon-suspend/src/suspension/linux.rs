@@ -141,6 +141,12 @@ pub struct ProcessController {
     test_continue_calls: Vec<(i32, Option<Signal>)>,
     #[cfg(test)]
     test_stop_delay: BTreeMap<i32, Option<Instant>>,
+    #[cfg(test)]
+    test_seize_errno: BTreeMap<i32, nix::errno::Errno>,
+    #[cfg(test)]
+    test_task_read_errno: Option<i32>,
+    #[cfg(test)]
+    test_before_task_scan: Option<Box<dyn FnOnce()>>,
     _not_send: PhantomData<Rc<()>>,
 }
 
@@ -163,6 +169,12 @@ impl ProcessController {
             test_continue_calls: Vec::new(),
             #[cfg(test)]
             test_stop_delay: BTreeMap::new(),
+            #[cfg(test)]
+            test_seize_errno: BTreeMap::new(),
+            #[cfg(test)]
+            test_task_read_errno: None,
+            #[cfg(test)]
+            test_before_task_scan: None,
             _not_send: PhantomData,
         }
     }
@@ -318,8 +330,8 @@ impl ProcessController {
 
     /// Seize every current thread and add it to the controller.
     ///
-    /// Thread creation can race with the scan, so this repeats the scan until
-    /// it finds no new threads. Later sampling calls also scan at a fixed rate.
+    /// Thread creation can race with this scan. Later sampling calls scan
+    /// again at a fixed rate to find tasks that this scan missed.
     pub fn seize_all_threads(&mut self) -> Result<()> {
         if self.threads.is_empty() {
             self.seize_one_thread(self.pid)?;
@@ -338,6 +350,10 @@ impl ProcessController {
         Ok(())
     }
     fn seize_one_thread(&mut self, tid: i32) -> Result<SeizeOutcome> {
+        #[cfg(test)]
+        if let Some(errno) = self.test_seize_errno.remove(&tid) {
+            return Err(ptrace_error(format!("seize thread {tid}"), errno));
+        }
         // The fixed prefix and two signed i32 values fit without heap storage.
         let mut task_buffer = [0; 40];
         let capacity = task_buffer.len();
@@ -408,17 +424,41 @@ impl ProcessController {
     }
 
     fn seize_untracked_threads(&mut self, scan: ThreadScan) -> Result<()> {
+        #[cfg(test)]
+        if let Some(before_scan) = self.test_before_task_scan.take() {
+            before_scan();
+        }
         let fail_on_error = matches!(scan, ThreadScan::Initial);
         let path = format!("/proc/{}/task", self.pid);
         let entries =
             std::fs::read_dir(&path).map_err(|e| map_proc_task_read_error(self.pid, &path, e))?;
-        for tid in entries.filter_map(|entry| {
-            entry
-                .ok()?
+        #[cfg(test)]
+        let entries = self
+            .test_task_read_errno
+            .take()
+            .map(|errno| Err(std::io::Error::from_raw_os_error(errno)))
+            .into_iter()
+            .chain(entries);
+        let mut scan_error = None;
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    let error = map_proc_task_read_error(self.pid, &path, error);
+                    if fail_on_error {
+                        return Err(error);
+                    }
+                    scan_error = Some(error);
+                    continue;
+                }
+            };
+            let Some(tid) = entry
                 .file_name()
                 .to_str()
                 .and_then(|name| name.parse().ok())
-        }) {
+            else {
+                continue;
+            };
             if self.threads.contains_key(&tid) {
                 continue;
             }
@@ -427,9 +467,13 @@ impl ProcessController {
                     return Err(error);
                 }
                 debug!(target: "chronon::ptrace::attach", tid, %error, "failed to seize thread from task scan");
+                scan_error = Some(error);
             }
         }
-        Ok(())
+        match scan_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
 
     fn discover_new_threads(&mut self) -> Result<()> {
