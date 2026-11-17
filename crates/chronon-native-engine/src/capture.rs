@@ -136,6 +136,8 @@ mod linux_live {
             tid: i32,
             sp: u64,
         ) -> chronon_process::Result<(Vec<u8>, usize)> {
+            // Copy the configured window at every stop. A complete unwind can
+            // end at a metadata gap. It does not bound later stack reads.
             let mut buffer = self.take_stack_buffer();
             match self.process.read_partial_with_live_tid(
                 tid,
