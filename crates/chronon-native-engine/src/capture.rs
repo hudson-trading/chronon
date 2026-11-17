@@ -223,6 +223,11 @@ mod linux_live {
             if data.capacity() == self.stack_size {
                 let mut buffers = self.stack_buffers.borrow_mut();
                 if buffers.len() < self.stack_buffer_limit {
+                    // Keep one warm buffer. Initialize spare buffers on reuse,
+                    // as the single-buffer cache did for fresh allocations.
+                    if let Some(previous) = buffers.last_mut() {
+                        previous.clear();
+                    }
                     buffers.push(data);
                 }
             }
@@ -260,6 +265,8 @@ mod linux_live {
 
                 let reused = [capture.take_stack_buffer(), capture.take_stack_buffer()];
                 assert_ne!(reused[0].as_ptr(), reused[1].as_ptr());
+                assert!(reused[0].iter().all(|byte| *byte == 0xbb));
+                assert!(reused[1].iter().all(|byte| *byte == 0));
                 for data in reused {
                     assert!(pointers.contains(&data.as_ptr()));
                     assert!(data.iter().all(|byte| *byte == data[0]));
