@@ -39,6 +39,16 @@ jobs:
         run: |
           audit="$RUNNER_TEMP/chronon-uv"
           bash "$audit/project.sh" "$audit/uv-aarch64-unknown-linux-gnu/uv" "$audit"
+      - name: Compare direct Python and nested uv launches
+        if: always()
+        run: |
+          audit="$RUNNER_TEMP/chronon-uv"
+          export UV_PYTHON_INSTALL_DIR="$audit/pythons" UV_CACHE_DIR="$audit/cache"
+          export UV_DEFAULT_INDEX=https://pypi.org/simple UV_PYTHON_DOWNLOADS=never AUDIT_PYTHON=3.14
+          export AUDIT_UV="$audit/uv-aarch64-unknown-linux-gnu/uv"
+          cd "$audit"
+          "$AUDIT_UV" run --no-config --no-project --managed-python --python 3.14 \
+            --with chronon-profiler==0.17.1 python "$audit/wrapper_probe.py" | tee "$audit/logs/wrapper.log"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:

@@ -95,14 +95,6 @@ with tempfile.TemporaryDirectory(prefix="chronon-uv-cli-") as tmp:
         str(capture), "--", sys.executable, str(script),
     ], check=True, timeout=25)
     print(f"CLI launch and profile readback passed ({check_profile(capture)} samples)")
-    if requested in {"3.14", "3.15t"}:
-        wrapped = work / "wrapped.bin"
-        subprocess.run([
-            *privilege, cli, "run", "-d", "1s", "-r", "120", "-f", "binary", "-o",
-            str(wrapped), "--", os.environ["AUDIT_UV"], "run", "--no-config",
-            "--no-project", "--managed-python", "--python", requested, "python", str(script),
-        ], check=True, timeout=30)
-        print(f"CLI followed a uv run wrapper ({check_profile(wrapped)} samples)")
 
 if sys.platform == "darwin":
     subprocess.run([
