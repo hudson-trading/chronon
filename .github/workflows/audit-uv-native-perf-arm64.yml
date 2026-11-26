@@ -1,0 +1,43 @@
+name: Native and perf capture with uv-managed Python on Arm64
+
+on:
+  push:
+    branches: [verify/uv-native-perf-0.17.1-arm64]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.14", "3.15t"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the managed Python runtime and capture profiles
+        env:
+          AUDIT_PYTHON: ${{ matrix.python }}
+        run: |
+          test "$(uname -m)" = aarch64
+          sudo sysctl -w kernel.perf_event_paranoid=-1
+          audit="$RUNNER_TEMP/uv-native-perf"
+          mkdir -p "$audit"
+          cd "$audit"
+          curl -fLSs --retry 3 \
+            https://github.com/astral-sh/uv/releases/download/0.13.10/uv-aarch64-unknown-linux-gnu.tar.gz \
+            -o uv-aarch64-unknown-linux-gnu.tar.gz
+          printf '%s\n' '14590f644805a6234ffe071154340669e38137f38e60aa9629690119704107d2  uv-aarch64-unknown-linux-gnu.tar.gz' | sha256sum -c -
+          tar -xzf uv-aarch64-unknown-linux-gnu.tar.gz
+          export AUDIT_UV="$audit/uv-aarch64-unknown-linux-gnu/uv"
+          export UV_PYTHON_INSTALL_DIR="$audit/pythons" UV_CACHE_DIR="$audit/cache"
+          export UV_DEFAULT_INDEX=https://pypi.org/simple
+          "$AUDIT_UV" --no-config python install --no-bin "$AUDIT_PYTHON"
+          export UV_PYTHON_DOWNLOADS=never
+          "$AUDIT_UV" run --no-config --no-project --managed-python --python "$AUDIT_PYTHON" \
+            --no-build --with chronon-profiler==0.17.1 python "$GITHUB_WORKSPACE/.github/uv-flags-audit/check_flags.py"
+
