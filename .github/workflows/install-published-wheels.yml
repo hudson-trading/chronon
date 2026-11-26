@@ -1,0 +1,87 @@
+name: Install published wheels
+
+on:
+  push:
+    branches: [verify/pypi-wheels-0.17.1]
+
+permissions:
+  contents: read
+
+jobs:
+  wheel:
+    name: ${{ matrix.platform.name }} / ${{ matrix.python.tag }}
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - name: Linux x86-64
+            runner: ubuntu-24.04
+            tag: manylinux_2_34_x86_64
+          - name: Linux Arm64
+            runner: ubuntu-24.04-arm
+            tag: manylinux_2_34_aarch64
+          - name: Apple Silicon
+            runner: macos-15
+            tag: macosx_11_0_arm64
+        python:
+          - version: "3.12"
+            tag: cp312-cp312
+          - version: "3.13"
+            tag: cp313-cp313
+          - version: "3.14"
+            tag: cp314-cp314
+          - version: "3.14t"
+            tag: cp314-cp314t
+          - version: "3.15-dev"
+            tag: cp315-cp315
+          - version: "3.15-dev"
+            tag: cp315-cp315t
+            freethreaded: true
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python.version }}
+          allow-prereleases: true
+          freethreaded: ${{ matrix.python.freethreaded || false }}
+
+      - name: Allow live capture on macOS
+        if: runner.os == 'macOS' && matrix.python.tag != 'cp312-cp312'
+        run: scripts/codesign_macos_python.sh "$(command -v python)"
+
+      - name: Download and install the exact PyPI wheel
+        env:
+          WHEEL_NAME: chronon_profiler-0.17.1-${{ matrix.python.tag }}-${{ matrix.platform.tag }}.whl
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          from urllib.request import urlopen
+
+          name = os.environ["WHEEL_NAME"]
+          with urlopen("https://pypi.org/pypi/chronon-profiler/0.17.1/json", timeout=30) as response:
+              release = json.load(response)
+          [wheel] = [item for item in release["urls"] if item["filename"] == name]
+          with urlopen(wheel["url"], timeout=60) as response:
+              contents = response.read()
+          digest = hashlib.sha256(contents).hexdigest()
+          assert digest == wheel["digests"]["sha256"], name
+          (Path(os.environ["RUNNER_TEMP"]) / name).write_bytes(contents)
+          print(f"{name} SHA-256 {digest}")
+          PY
+          python -m venv "$RUNNER_TEMP/wheel-venv"
+          "$RUNNER_TEMP/wheel-venv/bin/python" -m pip install \
+            --index-url https://pypi.org/simple "$RUNNER_TEMP/$WHEEL_NAME" ipython
+
+      - name: Check the installed CLI, Python API, and Jupyter extension
+        run: |
+          export PATH="$RUNNER_TEMP/wheel-venv/bin:$PATH"
+          cd "$RUNNER_TEMP"
+          python "$GITHUB_WORKSPACE/scripts/verify_installed_wheel.py"
