@@ -1,0 +1,60 @@
+name: Use published crates on Linux Arm64
+
+on:
+  push:
+    branches: [verify/crates-0.17.1-arm64]
+
+permissions:
+  contents: read
+
+jobs:
+  consumer:
+    name: Public Rust packages (${{ matrix.libc }})
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - libc: glibc
+            rust: rust:1.98-bookworm
+            python: python:3.13-bookworm
+          - libc: musl
+            rust: rust:1.98-alpine3.22
+            python: python:3.13-alpine3.22
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build a consumer from crates.io and sample a Python child
+        env:
+          RUST_IMAGE: ${{ matrix.rust }}
+          PYTHON_IMAGE: ${{ matrix.python }}
+        run: |
+          test "$(uname -m)" = aarch64
+          mkdir "$RUNNER_TEMP/python"
+          docker run --rm --entrypoint tar "$PYTHON_IMAGE" \
+            -cf - -C /usr/local bin lib | tar -xf - -C "$RUNNER_TEMP/python"
+          docker run --rm --cap-add SYS_PTRACE --security-opt seccomp=unconfined \
+            -v "$GITHUB_WORKSPACE/.github/release-consumer:/consumer:ro" \
+            -v "$RUNNER_TEMP/python:/opt/audit-python:ro" \
+            -e CHRONON_TEST_PYTHON=/opt/audit-python/bin/python3.13 \
+            -e LD_LIBRARY_PATH=/opt/audit-python/lib -e CARGO_PROFILE_DEV_DEBUG=0 \
+            -e CARGO_PROFILE_TEST_DEBUG=0 -e CARGO_BUILD_JOBS=4 \
+            --entrypoint /bin/sh "$RUST_IMAGE" -c '
+              set -e
+              if command -v apk >/dev/null; then
+                apk add --no-cache clang-dev build-base pkgconf libffi openssl zlib
+              else
+                apt-get update -qq
+                apt-get install -y -qq libclang-dev
+              fi
+              cp -r /consumer /tmp/consumer
+              cd /tmp/consumer
+              rustc -V
+              "$CHRONON_TEST_PYTHON" -V
+              cargo test
+              cargo test --features full --locked
+              cargo tree --locked --depth 1
+            '
+

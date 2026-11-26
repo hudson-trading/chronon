@@ -1,0 +1,29 @@
+[package]
+name = "chronon-release-consumer"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+chronon = { package = "chronon-profiler", version = "=0.17.1", default-features = false }
+chronon-formats = { version = "=0.17.1", default-features = false }
+chronon-model = "=0.17.1"
+chronon-native-engine = "=0.17.1"
+chronon-perf = "=0.17.1"
+chronon-process = "=0.17.1"
+chronon-python-engine = "=0.17.1"
+chronon-suspend = "=0.17.1"
+chronon-unwind = "=0.17.1"
+
+[features]
+default = []
+full = [
+    "chronon/cli",
+    "chronon/experimental-event-wait",
+    "chronon-formats/chrometrace",
+    "chronon-formats/flamegraph",
+    "chronon-formats/pprof",
+    "chronon-formats/pyroscope",
+    "chronon-suspend/bench-stop-wait",
+]
+
