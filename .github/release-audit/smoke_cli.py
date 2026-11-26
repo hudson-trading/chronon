@@ -157,6 +157,10 @@ def check_native():
 
 
 class PushHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200 if self.path == "/ready" else 404)
+        self.end_headers()
+
     def do_POST(self):
         payload = self.rfile.read(int(self.headers["Content-Length"]))
         pushes.put((self.path, payload))
