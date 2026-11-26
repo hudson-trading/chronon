@@ -22,7 +22,6 @@ bytemuck.workspace = true
 tracing.workspace = true
 tracing-error = "0.2"
 memchr.workspace = true
-smallvec = { version = "1.13", features = ["const_generics"] }
 thiserror.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -35,6 +34,7 @@ memmap2.workspace = true
 procfs = { version = "0.18", default-features = false }
 prost = "0.14"
 rustix = { version = "1", features = ["fs"] }
+smallvec = { version = "1.13", features = ["const_generics"] }
 syscalls = { version = "0.8", default-features = false }
 
 [dev-dependencies]
