@@ -1,0 +1,47 @@
+name: Use published Chronon with uv-managed Python on Linux Arm64
+
+on:
+  push:
+    branches: [verify/uv-python-0.17.1-arm64]
+
+permissions:
+  contents: read
+
+jobs:
+  matrix:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install uv and six managed Python runtimes
+        run: |
+          test "$(uname -m)" = aarch64
+          audit="$RUNNER_TEMP/chronon-uv"
+          mkdir -p "$audit"
+          cp .github/uv-release-audit/* "$audit/"
+          cd "$audit"
+          curl -fLSs --retry 3 \
+            https://github.com/astral-sh/uv/releases/download/0.13.10/uv-aarch64-unknown-linux-gnu.tar.gz \
+            -o uv-aarch64-unknown-linux-gnu.tar.gz
+          printf '%s\n' '14590f644805a6234ffe071154340669e38137f38e60aa9629690119704107d2  uv-aarch64-unknown-linux-gnu.tar.gz' | sha256sum -c -
+          tar -xzf uv-aarch64-unknown-linux-gnu.tar.gz
+          export UV_PYTHON_INSTALL_DIR="$audit/pythons" UV_CACHE_DIR="$audit/cache"
+          ./uv-aarch64-unknown-linux-gnu/uv --version
+          ./uv-aarch64-unknown-linux-gnu/uv --no-config python install --no-bin 3.12 3.13 3.14 3.14t 3.15 3.15t
+      - name: Install the published wheels and exercise live capture
+        run: |
+          audit="$RUNNER_TEMP/chronon-uv"
+          bash "$audit/matrix.sh" "$audit/uv-aarch64-unknown-linux-gnu/uv" "$audit"
+      - name: Use the package in a locked project and as an installed tool
+        if: always()
+        run: |
+          audit="$RUNNER_TEMP/chronon-uv"
+          bash "$audit/project.sh" "$audit/uv-aarch64-unknown-linux-gnu/uv" "$audit"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: uv-python-arm64-logs
+          path: ${{ runner.temp }}/chronon-uv/logs/
+
