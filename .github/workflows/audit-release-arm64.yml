@@ -1,0 +1,107 @@
+name: Audit Chronon 0.17.1 on Linux Arm64
+
+on:
+  push:
+    branches: [verify/release-0.17.1-arm64]
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    name: Published archive (${{ matrix.libc }})
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - libc: gnu
+            image: quay.io/pypa/manylinux_2_34_aarch64@sha256:05ead14083c12e40fb664c8437351b001fe86d2d79efa289b558cc2a06a71c12
+            python: /opt/python/cp313-cp313/bin/python
+          - libc: musl
+            image: python:3.13-alpine3.22
+            python: python
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Download the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: aarch64-unknown-linux-${{ matrix.libc }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/audit"
+          cp .github/release-audit/smoke_cli.py "$RUNNER_TEMP/audit/"
+          cd "$RUNNER_TEMP/audit"
+          gh release download v0.17.1 --repo "$GITHUB_REPOSITORY" \
+            --pattern "chronon-profiler-$TARGET.tar.gz*" --dir .
+          sha256sum -c "chronon-profiler-$TARGET.tar.gz.sha256"
+      - name: Run the archive in a native Arm64 container
+        env:
+          TARGET: aarch64-unknown-linux-${{ matrix.libc }}
+          IMAGE: ${{ matrix.image }}
+          AUDIT_PYTHON: ${{ matrix.python }}
+        run: |
+          test "$(uname -m)" = aarch64
+          docker run --rm --cap-add SYS_PTRACE --cap-add PERFMON \
+            --security-opt seccomp=unconfined \
+            -e TARGET -e AUDIT_PYTHON -v "$RUNNER_TEMP/audit:/audit" \
+            --entrypoint /bin/sh "$IMAGE" -c '
+              set -e
+              if command -v apk >/dev/null; then apk add --no-cache build-base; fi
+              tar -xzf "/audit/chronon-profiler-$TARGET.tar.gz" -C /tmp
+              "$AUDIT_PYTHON" /audit/smoke_cli.py \
+                "/tmp/chronon-profiler-$TARGET/chronon" /audit/results --perf
+            '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: archive-${{ matrix.libc }}
+          path: ${{ runner.temp }}/audit/results/*.log
+
+  rust:
+    name: Published Rust source and free-threaded Python
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: 3.15-dev
+          freethreaded: true
+          allow-prereleases: true
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.140
+      - name: Download the GitHub source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/audit"
+          cd "$RUNNER_TEMP/audit"
+          gh release download v0.17.1 --repo "$GITHUB_REPOSITORY" --pattern 'source.tar.gz*' --dir .
+          sha256sum -c source.tar.gz.sha256
+          tar -xzf source.tar.gz
+      - name: Run the Rust workspace suite
+        working-directory: ${{ runner.temp }}/audit/chronon-profiler-0.17.1
+        env:
+          CARGO_PROFILE_DEV_DEBUG: 0
+          CARGO_PROFILE_TEST_DEBUG: 0
+        run: |
+          export CHRONON_TEST_PYTHON="$(command -v python)"
+          export PYO3_PYTHON="$CHRONON_TEST_PYTHON"
+          sudo sysctl -w kernel.yama.ptrace_scope=0
+          "$CHRONON_TEST_PYTHON" -c 'import sys,sysconfig; print(sys.version); assert sysconfig.get_config_var("Py_GIL_DISABLED")'
+          cargo nextest run --workspace --locked --test-threads 4 --no-fail-fast --status-level fail
+      - name: Repeat the thread-dump test
+        if: always()
+        working-directory: ${{ runner.temp }}/audit/chronon-profiler-0.17.1
+        env:
+          CARGO_PROFILE_DEV_DEBUG: 0
+          CARGO_PROFILE_TEST_DEBUG: 0
+        run: |
+          export CHRONON_TEST_PYTHON="$(command -v python)"
+          export PYO3_PYTHON="$CHRONON_TEST_PYTHON"
+          cargo nextest run --locked --test cli -E 'test(=commands::dump_command::test_dump_thread_info)' \
+            --stress-count 30 --test-threads 1 --no-fail-fast --status-level fail
+
