@@ -9,10 +9,10 @@ use crate::ProcessMemory;
 use crate::{Error, ErrorContext, Result};
 use chronon_process::debug_log;
 use chronon_process::RemoteAddress;
-use chronon_python_engine::intern::{CodeId, CodeMeta};
+use chronon_python_engine::intern::{CodeId, CodeMeta, CodeTable};
 use chronon_python_engine::objects::remote::{RemoteCodeObject, TlbcArrayError};
 use chronon_python_engine::objects::{read_py_bytes_raw, read_py_unicode_raw};
-use chronon_python_engine::{CodeObjectAddr, FrameInfo, TLBCIndex};
+use chronon_python_engine::{CodeObjectAddr, FrameInfo, LocationInfo, TLBCIndex};
 
 /// Specific error types for TLBC operations.
 /// Failure while reading a free-threaded code object's TLBC array.
@@ -227,6 +227,36 @@ fn calculate_bytecode_offset<P: ProcessMemory>(
     .map_err(|_| Error::InvalidData("bytecode instruction offset exceeds isize".to_string()))
 }
 
+fn code_location(
+    code_table: &mut CodeTable,
+    code_id: CodeId,
+    bytecode_offset: usize,
+) -> Result<LocationInfo> {
+    if let Some(cached_info) = code_table.get_location(code_id, bytecode_offset) {
+        return Ok(*cached_info);
+    }
+
+    let parsed = code_table.parse_location(code_id, bytecode_offset)?;
+    debug_log!(
+        "Line table parse result",
+        "parse_code_object: parse_linetable {}",
+        if parsed.is_some() {
+            "succeeded"
+        } else {
+            "failed"
+        }
+    );
+
+    let info = parsed.unwrap_or(LocationInfo {
+        lineno: -1,
+        end_lineno: -1,
+        column: -1,
+        end_column: -1,
+    });
+    code_table.insert_location(code_id, bytecode_offset, info);
+    Ok(info)
+}
+
 /// Parse a code object from remote memory and extract frame information.
 ///
 /// # Errors
@@ -279,10 +309,7 @@ pub(in crate::python) fn parse_code_object<P: ProcessMemory>(
     // negative result casts outside the table and produces an unknown location.
     let addrq_usize = addrq as usize;
 
-    let location = state
-        .caches
-        .code_table_mut()
-        .resolve_location(code_id, addrq_usize)?;
+    let location = code_location(state.caches.code_table_mut(), code_id, addrq_usize)?;
 
     let opcode_obj = if state.python_config.opcodes {
         // Opcode is in low byte, high byte contains inline cache/operand data

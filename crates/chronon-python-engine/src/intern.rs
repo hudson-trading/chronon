@@ -8,7 +8,7 @@ use std::num::{NonZeroU128, NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use crate::objects::code::{parse_linetable, LineTableCheckpoints};
+use crate::objects::code::LineTableCheckpoints;
 use crate::{Error, Result};
 use chronon_process::RemoteAddress;
 use rustc_hash::{FxBuildHasher, FxHashMap};
@@ -299,47 +299,30 @@ impl CodeTable {
         self.stats.invalidations += 1;
     }
 
-    /// Resolve an instruction offset, reusing previously decoded line-table entries.
-    /// Missing or malformed locations have all fields set to -1.
+    /// Parse the source location at an instruction offset. Missing or malformed
+    /// entries return `None`. Long scans save checkpoints for this code object.
     ///
     /// # Errors
     /// Returns an error when the code ID belongs to another table or generation.
-    pub fn resolve_location(&mut self, code_id: CodeId, offset: usize) -> Result<LocationInfo> {
+    pub fn parse_location(
+        &mut self,
+        code_id: CodeId,
+        offset: usize,
+    ) -> Result<Option<LocationInfo>> {
         if !self.owns(code_id) {
             return Err(Error::InvalidData(
                 "code metadata handle is no longer valid".into(),
             ));
         }
         let meta = &self.metas[code_id.index()];
-        Ok(*self
-            .location_cache
-            .entry((code_id, offset))
-            .or_insert_with(|| {
-                let parsed = if LineTableCheckpoints::can_help(offset, &meta.linetable) {
-                    self.line_checkpoints.entry(code_id).or_default().locate(
-                        offset,
-                        &meta.linetable,
-                        meta.first_lineno,
-                    )
-                } else {
-                    parse_linetable(offset, &meta.linetable, meta.first_lineno)
-                };
-                chronon_process::debug_log!(
-                    "Line table parse result",
-                    "parse_code_object: parse_linetable {}",
-                    if parsed.is_some() {
-                        "succeeded"
-                    } else {
-                        "failed"
-                    }
-                );
-                parsed.unwrap_or(LocationInfo {
-                    lineno: -1,
-                    end_lineno: -1,
-                    column: -1,
-                    end_column: -1,
-                })
-            }))
+        // Keep an index only after the decoder actually crosses a stride.
+        let mut new = LineTableCheckpoints::default();
+        let index = self.line_checkpoints.get_mut(&code_id).unwrap_or(&mut new);
+        let location = index.locate(offset, &meta.linetable, meta.first_lineno);
+        if !new.is_empty() {
+            self.line_checkpoints.insert(code_id, new);
+        }
+        Ok(location)
     }
 
     #[inline]
@@ -454,31 +437,6 @@ mod tests {
     }
 
     #[test]
-    fn location_lookups_resume_on_entry_boundaries_in_either_direction() {
-        let mut table = CodeTable::new();
-        let mut interner = Interner::new();
-        let mut meta = meta(&mut interner, "generated", "generated.py");
-        // Each two-byte entry spans three instructions and advances one line.
-        let mut bytes = [0xea, 2].repeat(100);
-        bytes.extend([0x80, 0xff]); // Invalid short-form column at instruction 300.
-        meta.linetable = bytes.into();
-        meta.first_lineno = 10;
-        let id = table.insert(CodeObjectAddr::new(0x1000), meta).unwrap();
-        for offset in [299, 96, 95, 192, 191, 0, 300, 301] {
-            let line = if offset < 300 {
-                11 + (offset / 3) as i32
-            } else {
-                -1
-            };
-            assert_eq!(table.resolve_location(id, offset).unwrap().lineno, line);
-        }
-        assert_eq!(table.line_checkpoints.len(), 1);
-        table.invalidate();
-        assert!(table.line_checkpoints.is_empty());
-        assert!(table.resolve_location(id, 0).is_err());
-    }
-
-    #[test]
     fn code_table_roundtrip_and_generation_flush() {
         let mut interner = Interner::new();
         let mut table = CodeTable::new();
@@ -496,6 +454,7 @@ mod tests {
 
         table.check_generation(1);
         assert_eq!(table.meta(id), None);
+        assert!(table.parse_location(id, 0).is_err());
         assert_eq!(table.lookup(addr), None);
         let invalidations = table.stats().invalidations;
         table.check_generation(1);

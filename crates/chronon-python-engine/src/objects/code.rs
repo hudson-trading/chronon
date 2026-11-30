@@ -173,10 +173,16 @@ impl LineCursor {
 pub(crate) struct LineTableCheckpoints(Vec<LineCursor>);
 
 impl LineTableCheckpoints {
-    pub(crate) fn can_help(offset: usize, table: &[u8]) -> bool {
-        // Each entry covers at least one instruction and uses at least one byte.
-        // A shorter prefix or table cannot benefit from a saved cursor.
-        offset >= CHECKPOINT_STRIDE && table.len() > CHECKPOINT_STRIDE
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn resume_at(&self, addrq: usize, firstlineno: i32) -> LineCursor {
+        let next = self.0.partition_point(|cursor| cursor.addr <= addrq);
+        match next.checked_sub(1) {
+            Some(index) => self.0[index],
+            None => LineCursor::start(firstlineno),
+        }
     }
 
     /// Return exactly what [`parse_linetable`] returns for the same arguments.
@@ -189,15 +195,15 @@ impl LineTableCheckpoints {
         linetable: &[u8],
         firstlineno: i32,
     ) -> Option<LocationInfo> {
-        let next = self.0.partition_point(|cursor| cursor.addr <= addrq);
-        let start = match next.checked_sub(1) {
-            Some(index) => self.0[index],
-            None => LineCursor::start(firstlineno),
-        };
-        // Only a scan from the frontier can pass entries that are not yet
-        // covered. Its entry count starts on a stride boundary.
-        let frontier = (next == self.0.len()).then_some(&mut self.0);
-        scan_linetable(addrq, linetable, start, frontier)
+        // Each byte can cover at most eight instructions. This also rejects a
+        // negative relative IP cast to usize without indexing the entire table.
+        if addrq / 8 >= linetable.len() {
+            return None;
+        }
+        let start = self.resume_at(addrq, firstlineno);
+        // An indexed lookup returns before the next saved boundary. Only a
+        // scan past the last checkpoint can complete another full stride.
+        scan_linetable(addrq, linetable, start, Some(&mut self.0))
     }
 }
 
@@ -332,6 +338,26 @@ mod tests {
 
     /// No-location constant for readability.
     const NO_LOCATION: LocationInfo = loc(-1, -1, -1, -1);
+
+    #[test]
+    fn checkpoints_resume_at_decoded_instruction_boundaries() {
+        // Each two-byte entry covers three instructions and advances one line.
+        let mut table = [0xea, 2].repeat(100);
+        table.extend([0x80, 0xff]); // Invalid short-form column at instruction 300.
+        let mut points = LineTableCheckpoints::default();
+        assert_eq!(points.locate(usize::MAX, &table, 10), None);
+        assert!(points.is_empty());
+        for offset in [96, 299, 95, 192, 191, 0, 300, 301] {
+            assert_eq!(
+                points.locate(offset, &table, 10),
+                parse_linetable(offset, &table, 10)
+            );
+        }
+        let cursor = points.resume_at(192, 10);
+        assert_eq!((cursor.addr, cursor.offset, cursor.line), (192, 128, 74));
+        assert_eq!(points.resume_at(95, 10).offset, 0);
+        assert_eq!(points.0.len(), 3);
+    }
 
     #[test]
     fn test_scan_varint_single_byte() {
