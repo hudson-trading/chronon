@@ -34,64 +34,44 @@ enum ElfSectionSource {
     MappedMemory { header_avma: u64 },
 }
 
-/// First unwind attempt for an executable mapping in one accepted module layout.
-/// Keep hot ranges inline until their number warrants an index into that layout.
-enum AttemptedMappings {
-    Inline(SmallVec<[(std::ops::Range<u64>, usize); 8]>),
-    Indexed(Box<[u64]>),
-}
-
-impl Default for AttemptedMappings {
-    fn default() -> Self {
-        Self::Inline(SmallVec::new())
-    }
+/// Executable mappings already offered to framehop for one accepted layout.
+/// Hot ranges stay inline. A bit per module remembers evicted ranges.
+#[derive(Default)]
+struct AttemptedMappings {
+    recent: SmallVec<[(std::ops::Range<u64>, usize); 8]>,
+    next_victim: usize,
+    evicted: Vec<u64>,
 }
 
 impl AttemptedMappings {
+    /// Return the executable mapping only on its first visit.
     fn visit<'a>(
         &mut self,
         modules: &'a SortedModules<ModuleInfo>,
         addr: u64,
     ) -> Option<&'a ModuleInfo> {
-        if let Self::Inline(ranges) = self {
-            if ranges.iter().any(|(range, _)| range.contains(&addr)) {
-                return None;
-            }
+        if self.recent.iter().any(|(range, _)| range.contains(&addr)) {
+            return None;
         }
-
         let index = modules.find_index(addr)?;
         let module = &modules[index];
         if !module.is_executable {
             return None;
         }
-        match self {
-            Self::Inline(ranges) if ranges.len() < ranges.inline_size() => {
-                ranges.push((module.avma_range.clone(), index));
-            }
-            Self::Inline(ranges) => {
-                let mut bits = vec![0; modules.len().div_ceil(64)].into_boxed_slice();
-                for (_, old) in ranges.iter() {
-                    Self::mark(&mut bits, *old);
-                }
-                Self::mark(&mut bits, index);
-                *self = Self::Indexed(bits);
-            }
-            Self::Indexed(bits) => {
-                if !Self::mark(bits, index) {
-                    return None;
-                }
-            }
+        let entry = (module.avma_range.clone(), index);
+        if self.recent.len() < self.recent.inline_size() {
+            self.recent.push(entry);
+            return Some(module);
         }
-        Some(module)
-    }
 
-    /// Return whether this visit changed the bit.
-    fn mark(bits: &mut [u64], index: usize) -> bool {
-        let word = &mut bits[index / 64];
-        let mask = 1 << (index % 64);
-        let first = *word & mask == 0;
-        *word |= mask;
-        first
+        if self.evicted.is_empty() {
+            self.evicted.resize(modules.len().div_ceil(64), 0);
+        }
+        let (_, old) = std::mem::replace(&mut self.recent[self.next_victim], entry);
+        self.next_victim = (self.next_victim + 1) % self.recent.inline_size();
+        self.evicted[old / 64] |= 1 << (old % 64);
+        let first = self.evicted[index / 64] & (1 << (index % 64)) == 0;
+        first.then_some(module)
     }
 }
 

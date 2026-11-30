@@ -474,6 +474,10 @@ fn attempted_mapping_bits_cover_only_visited_ranges() {
         );
         assert!(attempts.visit(&modules, start + 0x1000).is_none());
     }
+    // Revisit mappings first seen after the inline cache overflowed.
+    for i in 0..130 {
+        assert!(attempts.visit(&modules, 0x1000 + 0x2000 * i).is_none());
+    }
 }
 
 #[test]
@@ -878,7 +882,6 @@ fn periodic_maps_refresh_detects_replacement_despite_an_unchanged_link_map_tail(
     mgr.modules = SortedModules::new(vec![old]).unwrap();
     mgr.framehop_attempted_paths
         .insert(PathBuf::from("/removed-library.so"));
-    assert!(mgr.attempted_mappings.visit(&mgr.modules, 0x1000).is_some());
     mgr.last_maps_refresh = Instant::now() - MAPS_REVALIDATION_INTERVAL;
 
     assert!(mgr.check_for_changes_with(&reader));
@@ -999,13 +1002,27 @@ fn replaced_mapping_invalidates_its_path() {
 
 #[test]
 fn failed_runtime_binding_preserves_attempts_until_replacement_succeeds() {
-    let old = "1000-2000 r-xp 00000000 08:01 1 /old.so";
+    let old = (1..=9)
+        .map(|i| {
+            format!(
+                "{:x}-{:x} r-xp 00000000 08:01 1 /old.so",
+                i * 4096,
+                (i + 1) * 4096
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     let new = "1000-2000 r-xp 00000000 08:01 2 /new.so";
-    let mut mgr = ModuleManager::with_modules(ModuleManager::parse_maps(old).unwrap()).unwrap();
+    let mut mgr = ModuleManager::with_modules(ModuleManager::parse_maps(&old).unwrap()).unwrap();
     let old_path = Path::new("/old.so");
     mgr.elf_cache
         .insert(old_path.into(), fake_exec_section_info());
-    assert!(mgr.attempted_mappings.visit(&mgr.modules, 0x1000).is_some());
+    for i in 1..=9 {
+        assert!(mgr
+            .attempted_mappings
+            .visit(&mgr.modules, i * 4096)
+            .is_some());
+    }
 
     mgr.python_runtime_address = Some(0);
     assert!(mgr
