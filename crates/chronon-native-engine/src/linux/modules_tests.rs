@@ -5,7 +5,7 @@ use chronon_process::LinuxProcess;
 
 fn elf_section_source(path: &str, maps: &str) -> Result<ElfSectionSource> {
     let manager = ModuleManager::with_modules(ModuleManager::parse_maps(maps)?)?;
-    manager.elf_section_source(Path::new(path))
+    ModuleManager::elf_section_source(&manager.modules, Path::new(path))
 }
 
 #[test]
@@ -191,7 +191,7 @@ fn runtime_image_base_selects_one_of_two_loads_of_the_same_image() {
     ])
     .unwrap();
 
-    manager.mark_python_runtime_image(second_image);
+    ModuleManager::mark_python_runtime_image(&mut manager.modules, second_image);
 
     let python_images: Vec<_> = manager
         .modules()
@@ -444,29 +444,36 @@ fn test_lazy_framehop_load_failure_leaves_metadata_unset_and_memoizes_path() {
 
     assert!(second.path_modules.is_none());
     assert!(second.metadata_path.is_none());
-    assert_eq!(
-        mgr.framehop_attempted_ranges.as_slice(),
-        &[0x1000..0x2000, 0x3000..0x4000]
-    );
+    assert!(mgr.attempted_mappings.visit(&mgr.modules, 0x1800).is_none());
+    assert!(mgr.attempted_mappings.visit(&mgr.modules, 0x3800).is_none());
 }
 
 #[test]
-fn test_framehop_attempted_ranges_evict_oldest_without_spilling() {
-    let mut mgr = ModuleManager::new(LinuxProcess::without_liveness_check(-1), None);
-    let capacity = FRAMEHOP_ATTEMPTED_RANGE_CACHE_CAP as u64;
-    for start in 0..capacity {
-        mgr.remember_framehop_attempted_range(start..start + 1);
+fn attempted_mapping_bits_cover_only_visited_ranges() {
+    let modules = (0..130)
+        .map(|i| {
+            ModuleManager::parse_maps_line(&format!(
+                "{:x}-{:x} r-xp 00000000 08:01 {i} /fixture/image-{i}.so",
+                0x1000 + 0x2000 * i,
+                0x2000 + 0x2000 * i
+            ))
+            .unwrap()
+        })
+        .collect();
+    let modules = SortedModules::new(modules).unwrap();
+    let mut attempts = AttemptedMappings::default();
+    let visited = [70, 1, 2, 3, 4, 5, 6, 7, 129];
+    for index in visited {
+        assert!(attempts.visit(&modules, 0x1000 + 0x2000 * index).is_some());
     }
-    mgr.remember_framehop_attempted_range(0..1);
-    mgr.remember_framehop_attempted_range(capacity..capacity + 1);
-
-    assert_eq!(
-        mgr.framehop_attempted_ranges.as_slice(),
-        (1..=capacity)
-            .map(|start| start..start + 1)
-            .collect::<Vec<_>>()
-    );
-    assert!(!mgr.framehop_attempted_ranges.spilled());
+    for i in 0..130 {
+        let start = 0x1000 + 0x2000 * i;
+        assert_eq!(
+            attempts.visit(&modules, start).is_none(),
+            visited.contains(&i)
+        );
+        assert!(attempts.visit(&modules, start + 0x1000).is_none());
+    }
 }
 
 #[test]
@@ -871,7 +878,7 @@ fn periodic_maps_refresh_detects_replacement_despite_an_unchanged_link_map_tail(
     mgr.modules = SortedModules::new(vec![old]).unwrap();
     mgr.framehop_attempted_paths
         .insert(PathBuf::from("/removed-library.so"));
-    mgr.remember_framehop_attempted_range(0x1000..0x2000);
+    assert!(mgr.attempted_mappings.visit(&mgr.modules, 0x1000).is_some());
     mgr.last_maps_refresh = Instant::now() - MAPS_REVALIDATION_INTERVAL;
 
     assert!(mgr.check_for_changes_with(&reader));
@@ -883,7 +890,6 @@ fn periodic_maps_refresh_detects_replacement_despite_an_unchanged_link_map_tail(
     assert!(!mgr
         .framehop_attempted_paths
         .contains(Path::new("/removed-library.so")));
-    assert!(mgr.framehop_attempted_ranges.is_empty());
     assert_eq!(mgr.generation(), 1);
     assert!(!mgr.check_for_changes_with(&reader));
     let accepted_fingerprint = mgr.last_maps_fingerprint;
@@ -989,4 +995,33 @@ fn replaced_mapping_invalidates_its_path() {
             new[0].file_identity
         );
     }
+}
+
+#[test]
+fn failed_runtime_binding_preserves_attempts_until_replacement_succeeds() {
+    let old = "1000-2000 r-xp 00000000 08:01 1 /old.so";
+    let new = "1000-2000 r-xp 00000000 08:01 2 /new.so";
+    let mut mgr = ModuleManager::with_modules(ModuleManager::parse_maps(old).unwrap()).unwrap();
+    let old_path = Path::new("/old.so");
+    mgr.elf_cache
+        .insert(old_path.into(), fake_exec_section_info());
+    assert!(mgr.attempted_mappings.visit(&mgr.modules, 0x1000).is_some());
+
+    mgr.python_runtime_address = Some(0);
+    assert!(mgr
+        .replace_changed_mappings(ModuleManager::parse_maps(new).unwrap())
+        .is_err());
+    assert_eq!(mgr.modules.find(0x1000).unwrap().path, old_path);
+    assert!(mgr.attempted_mappings.visit(&mgr.modules, 0x1000).is_none());
+    assert!(mgr.elf_cache.contains_key(old_path));
+    assert_eq!(mgr.generation(), 1);
+
+    mgr.python_runtime_address = None;
+    let stale = mgr
+        .replace_changed_mappings(ModuleManager::parse_maps(new).unwrap())
+        .unwrap();
+    assert!(stale.contains(old_path));
+    assert!(mgr.attempted_mappings.visit(&mgr.modules, 0x1000).is_some());
+    assert!(!mgr.elf_cache.contains_key(old_path));
+    assert_eq!(mgr.generation(), 2);
 }
