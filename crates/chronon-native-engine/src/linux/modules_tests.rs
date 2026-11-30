@@ -900,8 +900,6 @@ fn periodic_maps_refresh_detects_replacement_despite_an_unchanged_link_map_tail(
     assert!(!mgr
         .framehop_attempted_paths
         .contains(Path::new("/removed-library.so")));
-    mgr.ensure_unwind_modules_for_address(address);
-    assert!(mgr.framehop_attempted_paths.contains(&current_path));
     assert_eq!(mgr.generation(), 1);
     assert!(!mgr.check_for_changes_with(&reader));
     let accepted_fingerprint = mgr.last_maps_fingerprint;
@@ -939,6 +937,8 @@ fn periodic_maps_refresh_detects_replacement_despite_an_unchanged_link_map_tail(
     mgr.update_link_map_tail_with();
     assert_eq!(mgr.last_link_map_tail, 0x2000);
     assert!(!mgr.refresh_pending);
+    mgr.ensure_unwind_modules_for_address(address);
+    assert!(mgr.framehop_attempted_paths.contains(&current_path));
     mgr.reset_after_exec();
     assert!(mgr.last_maps_fingerprint.is_none());
 }
