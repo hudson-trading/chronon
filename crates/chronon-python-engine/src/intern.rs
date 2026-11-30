@@ -8,6 +8,7 @@ use std::num::{NonZeroU128, NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+use crate::objects::code::{parse_linetable, LineTableCheckpoints};
 use crate::{Error, Result};
 use chronon_process::RemoteAddress;
 use rustc_hash::{FxBuildHasher, FxHashMap};
@@ -211,6 +212,7 @@ pub struct CodeTable {
     metas: Vec<CodeMeta>,
     by_addr: FxHashMap<CodeObjectAddr, CodeId>,
     location_cache: FxHashMap<(CodeId, usize), LocationInfo>,
+    line_checkpoints: FxHashMap<CodeId, LineTableCheckpoints>,
     generation: u64,
     stats: CodeTableStats,
 }
@@ -229,6 +231,7 @@ impl CodeTable {
             metas: Vec::with_capacity(1024),
             by_addr: FxHashMap::with_capacity_and_hasher(1024, FxBuildHasher),
             location_cache: FxHashMap::with_capacity_and_hasher(1024, FxBuildHasher),
+            line_checkpoints: FxHashMap::default(),
             generation: 0,
             stats: CodeTableStats::default(),
         }
@@ -291,8 +294,52 @@ impl CodeTable {
         self.owner = CodeOwnerId::default();
         self.by_addr.clear();
         self.location_cache.clear();
+        self.line_checkpoints.clear();
         self.metas.clear();
         self.stats.invalidations += 1;
+    }
+
+    /// Resolve an instruction offset, reusing previously decoded line-table entries.
+    /// Missing or malformed locations have all fields set to -1.
+    ///
+    /// # Errors
+    /// Returns an error when the code ID belongs to another table or generation.
+    pub fn resolve_location(&mut self, code_id: CodeId, offset: usize) -> Result<LocationInfo> {
+        if !self.owns(code_id) {
+            return Err(Error::InvalidData(
+                "code metadata handle is no longer valid".into(),
+            ));
+        }
+        let meta = &self.metas[code_id.index()];
+        Ok(*self
+            .location_cache
+            .entry((code_id, offset))
+            .or_insert_with(|| {
+                let parsed = if LineTableCheckpoints::can_help(offset, &meta.linetable) {
+                    self.line_checkpoints.entry(code_id).or_default().locate(
+                        offset,
+                        &meta.linetable,
+                        meta.first_lineno,
+                    )
+                } else {
+                    parse_linetable(offset, &meta.linetable, meta.first_lineno)
+                };
+                chronon_process::debug_log!(
+                    "Line table parse result",
+                    "parse_code_object: parse_linetable {}",
+                    if parsed.is_some() {
+                        "succeeded"
+                    } else {
+                        "failed"
+                    }
+                );
+                parsed.unwrap_or(LocationInfo {
+                    lineno: -1,
+                    end_lineno: -1,
+                    column: -1,
+                    end_column: -1,
+                })
+            }))
     }
 
     #[inline]
@@ -404,6 +451,31 @@ mod tests {
             linetable: Rc::from([]),
             addr_code_adaptive: RemoteAddress::NULL,
         }
+    }
+
+    #[test]
+    fn location_lookups_resume_on_entry_boundaries_in_either_direction() {
+        let mut table = CodeTable::new();
+        let mut interner = Interner::new();
+        let mut meta = meta(&mut interner, "generated", "generated.py");
+        // Each two-byte entry spans three instructions and advances one line.
+        let mut bytes = [0xea, 2].repeat(100);
+        bytes.extend([0x80, 0xff]); // Invalid short-form column at instruction 300.
+        meta.linetable = bytes.into();
+        meta.first_lineno = 10;
+        let id = table.insert(CodeObjectAddr::new(0x1000), meta).unwrap();
+        for offset in [299, 96, 95, 192, 191, 0, 300, 301] {
+            let line = if offset < 300 {
+                11 + (offset / 3) as i32
+            } else {
+                -1
+            };
+            assert_eq!(table.resolve_location(id, offset).unwrap().lineno, line);
+        }
+        assert_eq!(table.line_checkpoints.len(), 1);
+        table.invalidate();
+        assert!(table.line_checkpoints.is_empty());
+        assert!(table.resolve_location(id, 0).is_err());
     }
 
     #[test]

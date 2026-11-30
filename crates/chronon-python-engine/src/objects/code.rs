@@ -136,10 +136,82 @@ pub fn parse_linetable(addrq: usize, linetable: &[u8], firstlineno: i32) -> Opti
         linetable.len()
     );
 
+    scan_linetable(addrq, linetable, LineCursor::start(firstlineno), None)
+}
+
+/// Line-table entries between two recorded decoder positions.
+const CHECKPOINT_STRIDE: usize = 32;
+
+/// Decoder state at a line-table entry boundary.
+#[derive(Debug, Clone, Copy)]
+struct LineCursor {
+    /// Instruction offset of the next entry.
+    addr: usize,
+    /// Byte offset of the next entry in the table.
+    offset: usize,
+    /// Line number accumulated by the entries before it.
+    line: i32,
+}
+
+impl LineCursor {
+    const fn start(firstlineno: i32) -> Self {
+        Self {
+            addr: 0,
+            offset: 0,
+            line: firstlineno,
+        }
+    }
+}
+
+/// Resumable [`parse_linetable`] positions for one code object.
+///
+/// A position is recorded every `CHECKPOINT_STRIDE` successfully decoded
+/// entries, as far as lookups have scanned. A lookup then decodes at most one
+/// stride of entries behind the scanned frontier instead of the whole prefix.
+/// Memory is bounded by the table's entry count, not by the offsets sampled.
+#[derive(Debug, Default)]
+pub(crate) struct LineTableCheckpoints(Vec<LineCursor>);
+
+impl LineTableCheckpoints {
+    pub(crate) fn can_help(offset: usize, table: &[u8]) -> bool {
+        // Each entry covers at least one instruction and uses at least one byte.
+        // A shorter prefix or table cannot benefit from a saved cursor.
+        offset >= CHECKPOINT_STRIDE && table.len() > CHECKPOINT_STRIDE
+    }
+
+    /// Return exactly what [`parse_linetable`] returns for the same arguments.
+    ///
+    /// Every call on one value must pass the same `linetable` and
+    /// `firstlineno`.
+    pub(crate) fn locate(
+        &mut self,
+        addrq: usize,
+        linetable: &[u8],
+        firstlineno: i32,
+    ) -> Option<LocationInfo> {
+        let next = self.0.partition_point(|cursor| cursor.addr <= addrq);
+        let start = match next.checked_sub(1) {
+            Some(index) => self.0[index],
+            None => LineCursor::start(firstlineno),
+        };
+        // Only a scan from the frontier can pass entries that are not yet
+        // covered. Its entry count starts on a stride boundary.
+        let frontier = (next == self.0.len()).then_some(&mut self.0);
+        scan_linetable(addrq, linetable, start, frontier)
+    }
+}
+
+fn scan_linetable(
+    addrq: usize,
+    linetable: &[u8],
+    start: LineCursor,
+    mut checkpoints: Option<&mut Vec<LineCursor>>,
+) -> Option<LocationInfo> {
     let mut info = LocationInfo::default();
-    let mut ptr: &[u8] = linetable;
-    let mut addr: usize = 0;
-    let mut computed_line = firstlineno;
+    let mut ptr: &[u8] = linetable.get(start.offset..)?;
+    let mut addr: usize = start.addr;
+    let mut computed_line = start.line;
+    let mut entries: usize = 0;
 
     while !ptr.is_empty() && ptr[0] != 0 {
         let first_byte = ptr[0];
@@ -229,6 +301,17 @@ pub fn parse_linetable(addrq: usize, linetable: &[u8], firstlineno: i32) -> Opti
             return Some(info);
         }
         addr = end_addr;
+        entries += 1;
+        if let Some(checkpoints) = checkpoints
+            .as_deref_mut()
+            .filter(|_| entries.is_multiple_of(CHECKPOINT_STRIDE))
+        {
+            checkpoints.push(LineCursor {
+                addr,
+                offset: linetable.len() - ptr.len(),
+                line: computed_line,
+            });
+        }
     }
     None
 }
