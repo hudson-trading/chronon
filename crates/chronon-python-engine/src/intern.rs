@@ -4,11 +4,12 @@
 //! CPython's generation counter changes, when code metadata and cached locations
 //! are cleared because code-object addresses can be reused.
 
+use std::collections::hash_map::Entry;
 use std::num::{NonZeroU128, NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use crate::objects::code::LineTableCheckpoints;
+use crate::objects::code::{parse_linetable, LineTableCheckpoints};
 use crate::{Error, Result};
 use chronon_process::RemoteAddress;
 use rustc_hash::{FxBuildHasher, FxHashMap};
@@ -299,8 +300,8 @@ impl CodeTable {
         self.stats.invalidations += 1;
     }
 
-    /// Parse the source location at an instruction offset. Missing or malformed
-    /// entries return `None`. Long scans save checkpoints for this code object.
+    /// Parse an instruction offset with the same semantics as [`parse_linetable`].
+    /// Repeated lookups deep in a table save checkpoints for this code object.
     ///
     /// # Errors
     /// Returns an error when the code ID belongs to another table or generation.
@@ -315,13 +316,24 @@ impl CodeTable {
             ));
         }
         let meta = &self.metas[code_id.index()];
-        // Keep an index only after the decoder actually crosses a stride.
-        let mut new = LineTableCheckpoints::default();
-        let index = self.line_checkpoints.get_mut(&code_id).unwrap_or(&mut new);
-        let location = index.locate(offset, &meta.linetable, meta.first_lineno);
-        if !new.is_empty() {
-            self.line_checkpoints.insert(code_id, new);
+        // Each line-table byte can cover at most eight instructions.
+        if offset / 8 >= meta.linetable.len() {
+            return Ok(None);
         }
+        if !LineTableCheckpoints::can_index(offset, &meta.linetable) {
+            return Ok(parse_linetable(offset, &meta.linetable, meta.first_lineno));
+        }
+        let location = match self.line_checkpoints.entry(code_id) {
+            // A single lookup cannot reuse any checkpoints it would create.
+            Entry::Vacant(slot) => {
+                slot.insert(LineTableCheckpoints::default());
+                parse_linetable(offset, &meta.linetable, meta.first_lineno)
+            }
+            Entry::Occupied(mut slot) => {
+                slot.get_mut()
+                    .locate(offset, &meta.linetable, meta.first_lineno)
+            }
+        };
         Ok(location)
     }
 
@@ -443,9 +455,15 @@ mod tests {
         let addr = CodeObjectAddr::new(0x1000);
 
         assert_eq!(table.lookup(addr), None);
-        let id = table
-            .insert(addr, meta(&mut interner, "func", "file.py"))
-            .unwrap();
+        let mut code = meta(&mut interner, "func", "file.py");
+        code.linetable = Rc::from([0xf8; 100]);
+        let id = table.insert(addr, code).unwrap();
+        assert_eq!(table.parse_location(id, usize::MAX).unwrap(), None);
+        assert!(table.line_checkpoints.is_empty());
+        table.parse_location(id, 40).unwrap();
+        assert!(table.line_checkpoints[&id].is_empty());
+        table.parse_location(id, 50).unwrap();
+        assert!(!table.line_checkpoints[&id].is_empty());
         assert_eq!(table.lookup(addr), Some(id));
         assert_eq!(
             table.meta(id).map(|meta| meta.func_name),
@@ -455,6 +473,7 @@ mod tests {
         table.check_generation(1);
         assert_eq!(table.meta(id), None);
         assert!(table.parse_location(id, 0).is_err());
+        assert!(table.line_checkpoints.is_empty());
         assert_eq!(table.lookup(addr), None);
         let invalidations = table.stats().invalidations;
         table.check_generation(1);

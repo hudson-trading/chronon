@@ -128,6 +128,11 @@ fn read_byte_as_i32(ptr: &mut &[u8]) -> i32 {
 /// Truncated varints keep completed chunks, and missing one-line columns
 /// become `-1`.
 pub fn parse_linetable(addrq: usize, linetable: &[u8], firstlineno: i32) -> Option<LocationInfo> {
+    log_lookup(addrq, linetable, firstlineno);
+    scan_linetable(addrq, linetable, LineCursor::start(firstlineno), |_, _| {})
+}
+
+fn log_lookup(addrq: usize, linetable: &[u8], firstlineno: i32) {
     chronon_process::debug_log!(
         "Line table parse start",
         "parse_linetable: addrq={}, firstlineno={}, linetable_len={}",
@@ -135,8 +140,6 @@ pub fn parse_linetable(addrq: usize, linetable: &[u8], firstlineno: i32) -> Opti
         firstlineno,
         linetable.len()
     );
-
-    scan_linetable(addrq, linetable, LineCursor::start(firstlineno), None)
 }
 
 /// Line-table entries between two recorded decoder positions.
@@ -173,6 +176,11 @@ impl LineCursor {
 pub(crate) struct LineTableCheckpoints(Vec<LineCursor>);
 
 impl LineTableCheckpoints {
+    pub(crate) fn can_index(addrq: usize, linetable: &[u8]) -> bool {
+        addrq >= CHECKPOINT_STRIDE && linetable.len() >= CHECKPOINT_STRIDE
+    }
+
+    #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -195,15 +203,15 @@ impl LineTableCheckpoints {
         linetable: &[u8],
         firstlineno: i32,
     ) -> Option<LocationInfo> {
-        // Each byte can cover at most eight instructions. This also rejects a
-        // negative relative IP cast to usize without indexing the entire table.
-        if addrq / 8 >= linetable.len() {
-            return None;
-        }
+        log_lookup(addrq, linetable, firstlineno);
         let start = self.resume_at(addrq, firstlineno);
         // An indexed lookup returns before the next saved boundary. Only a
         // scan past the last checkpoint can complete another full stride.
-        scan_linetable(addrq, linetable, start, Some(&mut self.0))
+        scan_linetable(addrq, linetable, start, |entries, cursor| {
+            if entries.is_multiple_of(CHECKPOINT_STRIDE) {
+                self.0.push(cursor);
+            }
+        })
     }
 }
 
@@ -211,7 +219,7 @@ fn scan_linetable(
     addrq: usize,
     linetable: &[u8],
     start: LineCursor,
-    mut checkpoints: Option<&mut Vec<LineCursor>>,
+    mut entry_boundary: impl FnMut(usize, LineCursor),
 ) -> Option<LocationInfo> {
     let mut info = LocationInfo::default();
     let mut ptr: &[u8] = linetable.get(start.offset..)?;
@@ -308,16 +316,14 @@ fn scan_linetable(
         }
         addr = end_addr;
         entries += 1;
-        if let Some(checkpoints) = checkpoints
-            .as_deref_mut()
-            .filter(|_| entries.is_multiple_of(CHECKPOINT_STRIDE))
-        {
-            checkpoints.push(LineCursor {
+        entry_boundary(
+            entries,
+            LineCursor {
                 addr,
                 offset: linetable.len() - ptr.len(),
                 line: computed_line,
-            });
-        }
+            },
+        );
     }
     None
 }
@@ -345,8 +351,6 @@ mod tests {
         let mut table = [0xea, 2].repeat(100);
         table.extend([0x80, 0xff]); // Invalid short-form column at instruction 300.
         let mut points = LineTableCheckpoints::default();
-        assert_eq!(points.locate(usize::MAX, &table, 10), None);
-        assert!(points.is_empty());
         for offset in [96, 299, 95, 192, 191, 0, 300, 301] {
             assert_eq!(
                 points.locate(offset, &table, 10),
