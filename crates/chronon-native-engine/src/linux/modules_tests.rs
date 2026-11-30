@@ -878,13 +878,17 @@ fn periodic_maps_refresh_detects_replacement_despite_an_unchanged_link_map_tail(
     };
     seed_link_map_baseline(&mut mgr, &reader);
 
-    // Represent the previously loaded image; the real maps no longer contain it.
-    let old =
-        ModuleManager::parse_maps_line("1000-2000 r-xp 00000000 08:01 12345 /removed-library.so")
-            .unwrap();
-    mgr.modules = SortedModules::new(vec![old]).unwrap();
-    mgr.framehop_attempted_paths
-        .insert(PathBuf::from("/removed-library.so"));
+    // The old image occupied the current executable's address.
+    let maps = std::fs::read_to_string(format!("/proc/{}/maps", fixture.0.id())).unwrap();
+    let mut old = ModuleManager::parse_maps(&maps)
+        .unwrap()
+        .into_iter()
+        .find(|m| m.is_executable)
+        .unwrap();
+    let address = old.avma_range.start;
+    let current_path = std::mem::replace(&mut old.path, PathBuf::from("/removed-library.so"));
+    mgr.replace_modules(SortedModules::new(vec![old]).unwrap());
+    mgr.ensure_unwind_modules_for_address(address);
     mgr.last_maps_refresh = Instant::now() - MAPS_REVALIDATION_INTERVAL;
 
     assert!(mgr.check_for_changes_with(&reader));
@@ -896,6 +900,12 @@ fn periodic_maps_refresh_detects_replacement_despite_an_unchanged_link_map_tail(
     assert!(!mgr
         .framehop_attempted_paths
         .contains(Path::new("/removed-library.so")));
+    assert_eq!(
+        mgr.ensure_unwind_modules_for_address(address)
+            .metadata_path
+            .as_deref(),
+        Some(current_path.as_path())
+    );
     assert_eq!(mgr.generation(), 1);
     assert!(!mgr.check_for_changes_with(&reader));
     let accepted_fingerprint = mgr.last_maps_fingerprint;
