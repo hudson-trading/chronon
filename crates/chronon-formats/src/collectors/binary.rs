@@ -91,34 +91,31 @@ impl BinaryCollector {
             .map_err(|_| BinaryError::InvalidThreadId { value: thread_id })?;
         let process_id = ProfileProcessId::try_from(process_id)?;
         let owner = ThreadKey::from_profile_ids(thread_id, process_id);
-        self.encoder.with_encoded_stack(
-            owner,
-            frame_list,
-            &mut self.writer,
-            self.filters,
-            |writer, indices| {
-                if indices.is_empty() {
-                    return Ok(());
-                }
-                writer.write_sample_raw(
-                    thread_id,
-                    process_id,
-                    run.first_timestamp_us,
-                    status,
-                    indices,
-                )?;
-                for index in 1..run.count {
-                    writer.write_sample_raw(
-                        thread_id,
-                        process_id,
-                        run.timestamp_at(index),
-                        status,
-                        indices,
-                    )?;
-                }
-                Ok(())
-            },
-        )
+        let frame_indices =
+            self.encoder
+                .encode(owner, frame_list, &mut self.writer, self.filters)?;
+
+        if frame_indices.is_empty() {
+            return Ok(());
+        }
+
+        self.writer.write_sample_raw(
+            thread_id,
+            process_id,
+            run.first_timestamp_us,
+            status,
+            frame_indices,
+        )?;
+        for index in 1..run.count {
+            self.writer.write_sample_raw(
+                thread_id,
+                process_id,
+                run.timestamp_at(index),
+                status,
+                frame_indices,
+            )?;
+        }
+        Ok(())
     }
 }
 

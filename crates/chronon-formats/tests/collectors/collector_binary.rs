@@ -87,14 +87,17 @@ mod binary_collector {
         let mut shared = new_binary_collector(shared_path.to_str().unwrap());
         let mut owned = new_binary_collector(owned_path.to_str().unwrap());
         let callers = Rc::new(importlib_mixed_frames());
-        let replacement = Rc::new(vec![make_frame("replacement", "app.py", 7)]);
+        let replacement = Rc::new(vec![
+            make_frame("unused", "app.py", 4),
+            make_frame("replacement", "app.py", 7),
+        ]);
         // A hit, a different slice, a filter change, then a new allocation.
         for (tick, (tail, start, hide)) in [
             (&callers, 0, true),
             (&callers, 0, true),
             (&callers, 1, true),
             (&callers, 1, false),
-            (&replacement, 0, false),
+            (&replacement, 1, false),
         ]
         .into_iter()
         .enumerate()
