@@ -462,20 +462,23 @@ fn attempted_mapping_bits_cover_only_visited_ranges() {
         .collect();
     let modules = SortedModules::new(modules).unwrap();
     let mut attempts = AttemptedMappings::default();
-    let visited = [70, 1, 2, 3, 4, 5, 6, 7, 129];
-    for index in visited {
-        assert!(attempts.visit(&modules, 0x1000 + 0x2000 * index).is_some());
+    // Fill the hot ring. A first cold miss starts the bitmap.
+    for i in 0..8 {
+        assert!(attempts.visit(&modules, 0x1000 + 0x2000 * i).is_some());
     }
-    for i in 0..130 {
+    for i in [70, 129] {
+        assert!(attempts.visit(&modules, 0x1000 + 0x2000 * i).is_some());
+    }
+    for i in 8..130 {
         let start = 0x1000 + 0x2000 * i;
         assert_eq!(
             attempts.visit(&modules, start).is_none(),
-            visited.contains(&i)
+            i == 70 || i == 129
         );
         assert!(attempts.visit(&modules, start + 0x1000).is_none());
     }
     // Revisit mappings first seen after the inline cache overflowed.
-    for i in 0..130 {
+    for i in 8..130 {
         assert!(attempts.visit(&modules, 0x1000 + 0x2000 * i).is_none());
     }
 }
@@ -1001,30 +1004,34 @@ fn replaced_mapping_invalidates_its_path() {
 }
 
 #[test]
-fn failed_runtime_binding_forgets_attempts_for_replaced_mappings() {
-    let address = libc::getpid as *const () as usize as u64;
-    let process = LinuxProcess::without_liveness_check(std::process::id() as i32);
-    let mut manager = ModuleManager::new(process, None);
-    manager.refresh().unwrap();
-    let path = manager.modules.find(address).unwrap().path.clone();
-
-    // Model the prior image at the same path and address with a different inode.
-    let old = ModuleManager::parse_maps_line(&format!(
-        "{address:x}-{:x} r-xp 00000000 08:01 1 {}",
-        address + 1,
-        path.display()
-    ))
-    .unwrap();
-    manager.replace_modules(SortedModules::new(vec![old]).unwrap());
-    manager
+fn replacing_the_table_discards_cold_indices_but_retains_hot_ranges() {
+    let mappings = |inode, path| {
+        (1..=18)
+            .map(|i| {
+                ModuleManager::parse_maps_line(&format!(
+                    "{:x}-{:x} r-xp 00000000 08:01 {inode} {path}",
+                    i * 4096,
+                    (i + 1) * 4096
+                ))
+                .unwrap()
+            })
+            .collect()
+    };
+    let mut manager = ModuleManager::with_modules(mappings(1, "/old.so")).unwrap();
+    for i in 1..=18 {
+        assert!(manager
+            .attempted_mappings
+            .visit(&manager.modules, i * 4096)
+            .is_some());
+    }
+    manager.replace_modules(SortedModules::new(mappings(2, "/new.so")).unwrap());
+    // Old index 8 is cold, while the highest range is still registered in framehop.
+    assert!(manager
         .attempted_mappings
-        .visit(&manager.modules, address)
-        .unwrap();
-    manager.framehop_attempted_paths.insert(path.clone());
-    manager.last_maps_fingerprint = None;
-    manager.python_runtime_address = Some(0);
-
-    assert!(manager.refresh().is_err());
-    let loaded = manager.ensure_unwind_modules_for_address(address);
-    assert_eq!(loaded.metadata_path.as_deref(), Some(path.as_path()));
+        .visit(&manager.modules, 9 * 4096)
+        .is_some());
+    assert!(manager
+        .attempted_mappings
+        .visit(&manager.modules, 18 * 4096)
+        .is_none());
 }

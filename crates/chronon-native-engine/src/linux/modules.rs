@@ -34,23 +34,23 @@ enum ElfSectionSource {
     MappedMemory { header_avma: u64 },
 }
 
-/// Executable mappings already offered to framehop for the current layout.
-/// Hot ranges stay inline. A bit per module remembers evicted ranges.
+/// Hot address ranges and cold lookups for the installed module table.
+/// Keep the ranges through a failed refresh, as framehop still holds its modules.
 #[derive(Default)]
 struct AttemptedMappings {
-    recent: SmallVec<[(std::ops::Range<u64>, usize); 8]>,
+    recent: SmallVec<[std::ops::Range<u64>; 8]>,
     next_victim: usize,
-    evicted: Vec<u64>,
+    visited: Vec<u64>,
 }
 
 impl AttemptedMappings {
-    /// Return the executable mapping only on its first visit.
+    /// Return an executable mapping when it still needs a path lookup.
     fn visit<'a>(
         &mut self,
         modules: &'a SortedModules<ModuleInfo>,
         addr: u64,
     ) -> Option<&'a ModuleInfo> {
-        if self.recent.iter().any(|(range, _)| range.contains(&addr)) {
+        if self.recent.iter().any(|range| range.contains(&addr)) {
             return None;
         }
         let index = modules.find_index(addr)?;
@@ -58,19 +58,19 @@ impl AttemptedMappings {
         if !module.is_executable {
             return None;
         }
-        let entry = (module.avma_range.clone(), index);
         if self.recent.len() < self.recent.inline_size() {
-            self.recent.push(entry);
+            self.recent.push(module.avma_range.clone());
             return Some(module);
         }
-
-        if self.evicted.is_empty() {
-            self.evicted.resize(modules.len().div_ceil(64), 0);
-        }
-        let (_, old) = std::mem::replace(&mut self.recent[self.next_victim], entry);
+        self.recent[self.next_victim] = module.avma_range.clone();
         self.next_victim = (self.next_victim + 1) % self.recent.inline_size();
-        self.evicted[old / 64] |= 1 << (old % 64);
-        let first = self.evicted[index / 64] & (1 << (index % 64)) == 0;
+        if self.visited.is_empty() {
+            self.visited.resize(modules.len().div_ceil(64), 0);
+        }
+        let word = &mut self.visited[index / 64];
+        let bit = 1 << (index % 64);
+        let first = *word & bit == 0;
+        *word |= bit;
         first.then_some(module)
     }
 }
@@ -256,7 +256,7 @@ impl ModuleManager {
 
     fn replace_modules(&mut self, modules: SortedModules<ModuleInfo>) {
         self.modules = modules;
-        self.attempted_mappings = AttemptedMappings::default();
+        self.attempted_mappings.visited.clear();
     }
 
     /// Clear all state tied to the current process image before an exec refresh.
@@ -265,6 +265,7 @@ impl ModuleManager {
         self.generation = self.generation.saturating_add(1);
         self.elf_cache.clear();
         self.framehop_attempted_paths.clear();
+        self.attempted_mappings = AttemptedMappings::default();
         #[cfg(target_pointer_width = "64")]
         {
             self.jit_reader = JitDebugReader::new(self.process.clone());
@@ -477,13 +478,14 @@ impl ModuleManager {
             self.apply_cached_section_info(&mut new_modules);
             let new_modules = SortedModules::new(new_modules)?;
             self.retain_elf_cache_for_modules(&new_modules);
-            self.framehop_attempted_paths
-                .retain(|path| !stale_paths.contains(path));
             self.replace_modules(new_modules);
             self.identify_python_runtime()?;
             self.generation += 1;
             self.last_link_map_tail = 0;
             self.last_link_map_image = None;
+            self.framehop_attempted_paths
+                .retain(|path| !stale_paths.contains(path));
+            self.attempted_mappings = AttemptedMappings::default();
         }
 
         self.refresh_failed = false;
