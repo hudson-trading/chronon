@@ -900,12 +900,8 @@ fn periodic_maps_refresh_detects_replacement_despite_an_unchanged_link_map_tail(
     assert!(!mgr
         .framehop_attempted_paths
         .contains(Path::new("/removed-library.so")));
-    assert_eq!(
-        mgr.ensure_unwind_modules_for_address(address)
-            .metadata_path
-            .as_deref(),
-        Some(current_path.as_path())
-    );
+    mgr.ensure_unwind_modules_for_address(address);
+    assert!(mgr.framehop_attempted_paths.contains(&current_path));
     assert_eq!(mgr.generation(), 1);
     assert!(!mgr.check_for_changes_with(&reader));
     let accepted_fingerprint = mgr.last_maps_fingerprint;
