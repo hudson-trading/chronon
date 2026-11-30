@@ -5,7 +5,7 @@ use chronon_process::LinuxProcess;
 
 fn elf_section_source(path: &str, maps: &str) -> Result<ElfSectionSource> {
     let manager = ModuleManager::with_modules(ModuleManager::parse_maps(maps)?)?;
-    ModuleManager::elf_section_source(&manager.modules, Path::new(path))
+    manager.elf_section_source(Path::new(path))
 }
 
 #[test]
@@ -191,7 +191,7 @@ fn runtime_image_base_selects_one_of_two_loads_of_the_same_image() {
     ])
     .unwrap();
 
-    ModuleManager::mark_python_runtime_image(&mut manager.modules, second_image);
+    manager.mark_python_runtime_image(second_image);
 
     let python_images: Vec<_> = manager
         .modules()
@@ -1001,44 +1001,30 @@ fn replaced_mapping_invalidates_its_path() {
 }
 
 #[test]
-fn failed_runtime_binding_preserves_attempts_until_replacement_succeeds() {
-    let old = (1..=9)
-        .map(|i| {
-            format!(
-                "{:x}-{:x} r-xp 00000000 08:01 1 /old.so",
-                i * 4096,
-                (i + 1) * 4096
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    let new = "1000-2000 r-xp 00000000 08:01 2 /new.so";
-    let mut mgr = ModuleManager::with_modules(ModuleManager::parse_maps(&old).unwrap()).unwrap();
-    let old_path = Path::new("/old.so");
-    mgr.elf_cache
-        .insert(old_path.into(), fake_exec_section_info());
-    for i in 1..=9 {
-        assert!(mgr
-            .attempted_mappings
-            .visit(&mgr.modules, i * 4096)
-            .is_some());
-    }
+fn failed_runtime_binding_forgets_attempts_for_replaced_mappings() {
+    let address = libc::getpid as *const () as usize as u64;
+    let process = LinuxProcess::without_liveness_check(std::process::id() as i32);
+    let mut manager = ModuleManager::new(process, None);
+    manager.refresh().unwrap();
+    let path = manager.modules.find(address).unwrap().path.clone();
 
-    mgr.python_runtime_address = Some(0);
-    assert!(mgr
-        .replace_changed_mappings(ModuleManager::parse_maps(new).unwrap())
-        .is_err());
-    assert_eq!(mgr.modules.find(0x1000).unwrap().path, old_path);
-    assert!(mgr.attempted_mappings.visit(&mgr.modules, 0x1000).is_none());
-    assert!(mgr.elf_cache.contains_key(old_path));
-    assert_eq!(mgr.generation(), 1);
-
-    mgr.python_runtime_address = None;
-    let stale = mgr
-        .replace_changed_mappings(ModuleManager::parse_maps(new).unwrap())
+    // Model the prior image at the same path and address with a different inode.
+    let old = ModuleManager::parse_maps_line(&format!(
+        "{address:x}-{:x} r-xp 00000000 08:01 1 {}",
+        address + 1,
+        path.display()
+    ))
+    .unwrap();
+    manager.replace_modules(SortedModules::new(vec![old]).unwrap());
+    manager
+        .attempted_mappings
+        .visit(&manager.modules, address)
         .unwrap();
-    assert!(stale.contains(old_path));
-    assert!(mgr.attempted_mappings.visit(&mgr.modules, 0x1000).is_some());
-    assert!(!mgr.elf_cache.contains_key(old_path));
-    assert_eq!(mgr.generation(), 2);
+    manager.framehop_attempted_paths.insert(path.clone());
+    manager.last_maps_fingerprint = None;
+    manager.python_runtime_address = Some(0);
+
+    assert!(manager.refresh().is_err());
+    let loaded = manager.ensure_unwind_modules_for_address(address);
+    assert_eq!(loaded.metadata_path.as_deref(), Some(path.as_path()));
 }

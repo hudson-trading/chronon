@@ -34,7 +34,7 @@ enum ElfSectionSource {
     MappedMemory { header_avma: u64 },
 }
 
-/// Executable mappings already offered to framehop for one accepted layout.
+/// Executable mappings already offered to framehop for the current layout.
 /// Hot ranges stay inline. A bit per module remembers evicted ranges.
 #[derive(Default)]
 struct AttemptedMappings {
@@ -249,18 +249,22 @@ impl ModuleManager {
             chronon_process::LinuxProcess::without_liveness_check(-1),
             None,
         );
-        manager.modules = SortedModules::new(modules)?;
+        manager.replace_modules(SortedModules::new(modules)?);
         manager.generation = 1;
         Ok(manager)
     }
 
+    fn replace_modules(&mut self, modules: SortedModules<ModuleInfo>) {
+        self.modules = modules;
+        self.attempted_mappings = AttemptedMappings::default();
+    }
+
     /// Clear all state tied to the current process image before an exec refresh.
     pub fn reset_after_exec(&mut self) {
-        self.modules = SortedModules::default();
+        self.replace_modules(SortedModules::default());
         self.generation = self.generation.saturating_add(1);
         self.elf_cache.clear();
         self.framehop_attempted_paths.clear();
-        self.attempted_mappings = AttemptedMappings::default();
         #[cfg(target_pointer_width = "64")]
         {
             self.jit_reader = JitDebugReader::new(self.process.clone());
@@ -449,8 +453,7 @@ impl ModuleManager {
     ///
     /// # Errors
     /// Returns an error if reading `/proc/<pid>/maps` fails or its module
-    /// address ranges are invalid or overlap, or the runtime image cannot be bound.
-    /// An error preserves the previously accepted layout and its lookup state.
+    /// address ranges are invalid or overlap.
     pub fn refresh(&mut self) -> Result<HashSet<PathBuf>> {
         use chronon_process::ProcessMemory;
 
@@ -464,66 +467,46 @@ impl ModuleManager {
             return Ok(HashSet::default());
         }
 
-        let stale_paths = self.replace_changed_mappings(Self::parse_maps(&content)?)?;
+        let mut new_modules = Self::parse_maps(&content)?;
+        let stale_paths = Self::compute_stale_paths(&self.modules, &new_modules);
+
+        if !stale_paths.is_empty() {
+            for path in &stale_paths {
+                self.elf_cache.remove(path);
+            }
+            self.apply_cached_section_info(&mut new_modules);
+            let new_modules = SortedModules::new(new_modules)?;
+            self.retain_elf_cache_for_modules(&new_modules);
+            self.framehop_attempted_paths
+                .retain(|path| !stale_paths.contains(path));
+            self.replace_modules(new_modules);
+            self.identify_python_runtime()?;
+            self.generation += 1;
+            self.last_link_map_tail = 0;
+            self.last_link_map_image = None;
+        }
+
         self.refresh_failed = false;
         self.last_maps_fingerprint = Some(fingerprint);
         Ok(stale_paths)
     }
 
-    fn replace_changed_mappings(
-        &mut self,
-        mut new_modules: Vec<ModuleInfo>,
-    ) -> Result<HashSet<PathBuf>> {
-        let stale_paths = Self::compute_stale_paths(&self.modules, &new_modules);
-        if stale_paths.is_empty() {
-            return Ok(stale_paths);
-        }
-
-        self.apply_cached_section_info(
-            new_modules
-                .iter_mut()
-                .filter(|m| !stale_paths.contains(&m.path)),
-        );
-        let mut new_modules = SortedModules::new(new_modules)?;
-        let runtime_elf = self.identify_python_runtime(&mut new_modules)?;
-
-        for path in &stale_paths {
-            self.elf_cache.remove(path);
-        }
-        if let Some((path, sections)) = runtime_elf {
-            self.elf_cache.insert(path, sections);
-        }
-        self.retain_elf_cache_for_modules(&new_modules);
-        self.modules = new_modules;
-        self.generation += 1;
-        self.last_link_map_tail = 0;
-        self.last_link_map_image = None;
-        self.framehop_attempted_paths
-            .retain(|path| !stale_paths.contains(path));
-        self.attempted_mappings = AttemptedMappings::default();
-        Ok(stale_paths)
-    }
-
-    fn identify_python_runtime(
-        &self,
-        modules: &mut SortedModules<ModuleInfo>,
-    ) -> Result<Option<(PathBuf, Arc<ElfSectionInfo>)>> {
+    fn identify_python_runtime(&mut self) -> Result<()> {
         let Some(runtime_address) = self.python_runtime_address else {
-            return Ok(None);
+            return Ok(());
         };
-        let module = modules
-            .find(runtime_address)
+        let path = self
+            .module_for_address(runtime_address)
+            .map(|module| module.path.clone())
             .ok_or_else(|| Error::ModuleState {
                 operation: "Python runtime binding",
                 detail: format!("no mapping contains _PyRuntime at 0x{runtime_address:x}"),
             })?;
-        let path = module.path.clone();
-        let sections = match &module.section_info {
-            Some(sections) => Arc::clone(sections),
-            None => self.read_elf_sections(modules, &path)?,
-        };
-        Self::apply_section_info_to_path(modules, &path, &sections);
-        let image_base = modules.find(runtime_address)
+
+        let section_info = self.load_elf_sections(&path)?;
+        self.apply_section_info_to_path(&path, &section_info);
+        let image_base = self
+            .module_for_address(runtime_address)
             .and_then(|module| module.image_base)
             .ok_or_else(|| Error::ModuleState {
                 operation: "Python runtime binding",
@@ -531,18 +514,15 @@ impl ModuleManager {
                     "could not resolve the loaded image containing _PyRuntime at 0x{runtime_address:x}"
                 ),
             })?;
-        Self::mark_python_runtime_image(modules, image_base);
-        Ok(Some((path, sections)))
+        self.mark_python_runtime_image(image_base);
+        Ok(())
     }
 
-    fn mark_python_runtime_image(
-        modules: &mut SortedModules<ModuleInfo>,
-        image_base: ModuleImageBase,
-    ) {
-        for module in modules.iter_metadata_mut() {
+    fn mark_python_runtime_image(&mut self, image_base: ModuleImageBase) {
+        for module in self.modules.iter_metadata_mut() {
             *module.is_python = *module.image_base == Some(image_base);
         }
-        debug_assert!(modules.iter().any(|module| module.is_python));
+        debug_assert!(self.modules.iter().any(|module| module.is_python));
     }
 
     fn compute_stale_paths(old: &[ModuleInfo], new: &[ModuleInfo]) -> HashSet<PathBuf> {
@@ -641,25 +621,18 @@ impl ModuleManager {
         if let Some(cached) = self.elf_cache.get(path) {
             return Ok(Arc::clone(cached));
         }
-        let section_info = self.read_elf_sections(&self.modules, path)?;
-        self.elf_cache
-            .insert(path.to_path_buf(), Arc::clone(&section_info));
-        Ok(section_info)
-    }
-
-    fn read_elf_sections(
-        &self,
-        modules: &[ModuleInfo],
-        path: &Path,
-    ) -> Result<Arc<ElfSectionInfo>> {
-        let source = Self::elf_section_source(modules, path)?;
+        let source = self.elf_section_source(path)?;
 
         let info = match source {
             ElfSectionSource::MappedMemory { header_avma } => {
                 self.load_elf_sections_from_memory(path, header_avma)?
             }
             ElfSectionSource::File { header_avma } => {
-                let module = modules.iter().find(|module| module.path == path).unwrap();
+                let module = self
+                    .modules
+                    .iter()
+                    .find(|module| module.path == path)
+                    .unwrap();
                 let file = match module.file_identity {
                     Some(identity)
                         if !chronon_process::proc_maps::shares_filesystem(
@@ -700,10 +673,13 @@ impl ModuleManager {
                 }
             }
         };
-        Ok(Arc::new(info))
+        let section_info = Arc::new(info);
+        self.elf_cache
+            .insert(path.to_path_buf(), Arc::clone(&section_info));
+        Ok(section_info)
     }
 
-    fn elf_section_source(modules: &[ModuleInfo], path: &Path) -> Result<ElfSectionSource> {
+    fn elf_section_source(&self, path: &Path) -> Result<ElfSectionSource> {
         let mut backing = None;
         let mut identity = None;
         let mut header_avma = None;
@@ -711,7 +687,7 @@ impl ModuleManager {
             operation: "ELF unwind metadata loading",
             detail: format!("multiple mapped images share {}", path.display()),
         };
-        for module in modules.iter().filter(|module| module.path == path) {
+        for module in self.modules.iter().filter(|module| module.path == path) {
             if identity
                 .replace(module.file_identity)
                 .is_some_and(|previous| previous != module.file_identity)
@@ -771,7 +747,7 @@ impl ModuleManager {
             .retain(|path, _| live_paths.contains(path.as_path()));
     }
 
-    fn apply_cached_section_info<'a>(&self, modules: impl IntoIterator<Item = &'a mut ModuleInfo>) {
+    fn apply_cached_section_info(&self, modules: &mut [ModuleInfo]) {
         for module in modules {
             if let Some(section_info) = self.elf_cache.get(module.path.as_path()) {
                 module.image_base = resolve_module_image_base(
@@ -786,11 +762,11 @@ impl ModuleManager {
 
     /// Returns true if any matching module's `section_info` or `image_base` was updated.
     fn apply_section_info_to_path(
-        modules: &mut SortedModules<ModuleInfo>,
+        &mut self,
         path: &Path,
         section_info: &Arc<ElfSectionInfo>,
     ) -> bool {
-        modules
+        self.modules
             .iter_metadata_mut()
             .filter(|metadata| metadata.path == path)
             .fold(false, |changed, module| {
@@ -816,6 +792,10 @@ impl ModuleManager {
                 }
                 changed || added || rebased
             })
+    }
+
+    fn module_for_address(&self, addr: u64) -> Option<&ModuleInfo> {
+        self.modules.find(addr)
     }
 
     /// Lazily build framehop modules for the executable mapping containing `addr`.
@@ -851,8 +831,7 @@ impl ModuleManager {
             }
         };
 
-        let metadata_changed =
-            Self::apply_section_info_to_path(&mut self.modules, &path, &section_info);
+        let metadata_changed = self.apply_section_info_to_path(&path, &section_info);
         let modules: Box<[_]> = self
             .modules
             .iter()
