@@ -8,7 +8,7 @@
 use std::fs::File;
 use std::io::BufWriter;
 use std::num::NonZeroUsize;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use chronon_model::{FrameList, FrameRef, NativeFrameKind, UnresolvedFrameIdentity};
 use lru::LruCache;
@@ -23,7 +23,6 @@ use super::super::thread_key::ThreadKey;
 
 /// Interns visible stacks and reuses the unchanged root-first suffix per thread.
 pub(super) struct StackEncoder {
-    frame_indices: Vec<u32>,
     preprocessor: FramePreprocessor,
     stack_cache: StackCache,
 }
@@ -31,36 +30,25 @@ pub(super) struct StackEncoder {
 impl StackEncoder {
     pub(super) fn new() -> Self {
         Self {
-            frame_indices: Vec::with_capacity(128),
             preprocessor: FramePreprocessor::default(),
             stack_cache: StackCache::new(),
         }
     }
 
-    pub(super) fn encode(
+    /// The IDs are valid for the duration of the callback, including for a
+    /// stack too large to retain between samples.
+    pub(super) fn with_encoded_stack(
         &mut self,
         owner: ThreadKey,
         frame_list: &FrameList,
         writer: &mut ProfileWriter<BufWriter<File>>,
         filters: FrameFilters,
-    ) -> BinaryResult<&[u32]> {
-        self.frame_indices.clear();
-        let Self {
-            frame_indices,
-            preprocessor,
-            stack_cache,
-        } = self;
-        stack_cache.update(owner, |cached_stack| {
-            update_cached_stack(
-                writer,
-                frame_indices,
-                filters,
-                preprocessor,
-                cached_stack,
-                frame_list,
-            )
-        })?;
-        Ok(frame_indices)
+        write: impl FnOnce(&mut ProfileWriter<BufWriter<File>>, &[u32]) -> BinaryResult<()>,
+    ) -> BinaryResult<()> {
+        self.stack_cache.update(owner, |stack| {
+            update_cached_stack(writer, filters, &mut self.preprocessor, stack, frame_list)?;
+            write(writer, &stack.indices)
+        })
     }
 
     pub(super) fn prepare(
@@ -150,7 +138,6 @@ impl CachedFrameKey {
 struct CachedFrame {
     key: CachedFrameKey,
     position: ProfileFramePosition,
-    index: u32,
 }
 
 impl CachedFrame {
@@ -163,11 +150,28 @@ impl CachedFrame {
     }
 }
 
+/// The root frames from one shared Python stack, after filtering.
 #[derive(Default)]
+struct CallerPrefix {
+    // A weak reference reserves the allocation address without retaining its frames.
+    frames: Weak<Vec<chronon_model::FrameInfo>>,
+    start: usize,
+    visible: usize,
+}
+
+impl CallerPrefix {
+    fn matches(&self, frames: &Rc<Vec<chronon_model::FrameInfo>>, start: usize) -> bool {
+        self.frames.as_ptr() == Rc::as_ptr(frames) && self.start == start
+    }
+}
+
 /// Previous visible stack and filters for one thread.
+#[derive(Default)]
 struct CachedStack {
+    callers: CallerPrefix,
     filters: FrameFilters,
     frames: Vec<CachedFrame>,
+    indices: Vec<u32>,
 }
 
 /// LRU thread stack cache bounded by entry count and retained vector capacity.
@@ -175,6 +179,17 @@ struct StackCache {
     entries: LruCache<ThreadKey, CachedStack>,
     retained_frame_slots: usize,
     max_frame_slots: usize,
+}
+
+impl CachedStack {
+    fn retained_slots(&self) -> usize {
+        self.frames.capacity().max(self.indices.capacity())
+    }
+
+    fn truncate(&mut self, len: usize) {
+        self.frames.truncate(len);
+        self.indices.truncate(len);
+    }
 }
 
 impl StackCache {
@@ -212,9 +227,9 @@ impl StackCache {
             return Ok(());
         };
 
-        let previous_slots = stack.frames.capacity();
+        let previous_slots = stack.retained_slots();
         let result = update(stack);
-        let current_slots = stack.frames.capacity();
+        let current_slots = stack.retained_slots();
         let should_remove =
             result.is_err() || stack.frames.is_empty() || current_slots > self.max_frame_slots;
 
@@ -240,7 +255,7 @@ impl StackCache {
     }
 
     fn release(&mut self, stack: &CachedStack) {
-        self.release_slots(stack.frames.capacity());
+        self.release_slots(stack.retained_slots());
     }
 
     fn release_slots(&mut self, frame_slots: usize) {
@@ -249,7 +264,7 @@ impl StackCache {
     }
 
     fn insert(&mut self, owner: ThreadKey, stack: CachedStack) {
-        let frame_slots = stack.frames.capacity();
+        let frame_slots = stack.retained_slots();
         if stack.frames.is_empty() || frame_slots > self.max_frame_slots {
             return;
         }
@@ -273,7 +288,6 @@ impl StackCache {
 /// Reuse the unchanged root suffix and re-intern the changed leaf prefix.
 fn update_cached_stack(
     writer: &mut ProfileWriter<BufWriter<File>>,
-    frame_indices: &mut Vec<u32>,
     filters: FrameFilters,
     preprocessor: &mut FramePreprocessor,
     cached_stack: &mut CachedStack,
@@ -283,24 +297,39 @@ fn update_cached_stack(
     let mut rebuilding = cached_stack.filters.python_runtime != filters.python_runtime
         || cached_stack.filters.importlib != filters.importlib;
     if rebuilding {
-        cached_stack.frames.clear();
+        cached_stack.truncate(0);
     }
 
-    let mut frame_index = 0;
-    for frame in frame_list.iter_all_flamegraph_order() {
+    let callers = frame_list.shared_callers();
+    let callers_len = callers.map_or(0, |(tail, start)| tail.len() - start);
+    let reuse = !rebuilding
+        && callers.is_some_and(|(tail, start)| cached_stack.callers.matches(tail, start));
+    let (skip, mut visible_callers) = if reuse {
+        (callers_len, cached_stack.callers.visible)
+    } else {
+        (0, 0)
+    };
+    let mut frame_index = visible_callers;
+    for (raw_index, frame) in frame_list
+        .iter_all_flamegraph_order()
+        .enumerate()
+        .skip(skip)
+    {
         if preprocessor.skip_frame(filters, &frame) {
             continue;
         }
 
+        if raw_index < callers_len {
+            visible_callers += 1;
+        }
         if !rebuilding {
             if let Some(cached) = cached_stack.frames.get(frame_index) {
                 if cached.matches(&frame)? {
-                    frame_indices.push(cached.index);
                     frame_index += 1;
                     continue;
                 }
             }
-            cached_stack.frames.truncate(frame_index);
+            cached_stack.truncate(frame_index);
             // The frames before the first mismatch are still a valid root
             // prefix. Rebuild only the changed leaf portion.
             rebuilding = true;
@@ -310,13 +339,20 @@ fn update_cached_stack(
         cached_stack.frames.push(CachedFrame {
             key: CachedFrameKey::from_frame(&frame),
             position,
-            index,
         });
-        frame_indices.push(index);
+        cached_stack.indices.push(index);
         frame_index += 1;
     }
 
-    cached_stack.frames.truncate(frame_index);
+    cached_stack.truncate(frame_index);
+    if !reuse {
+        cached_stack.callers =
+            callers.map_or_else(CallerPrefix::default, |(tail, start)| CallerPrefix {
+                frames: Rc::downgrade(tail),
+                start,
+                visible: visible_callers,
+            });
+    }
     cached_stack.filters = filters;
     Ok(())
 }
@@ -333,9 +369,9 @@ mod tests {
                 kind: NativeFrameKind::Native,
             },
             position: ProfileFramePosition::line_only(-1),
-            index: 0,
         });
         CachedStack {
+            indices: vec![0],
             frames,
             ..CachedStack::default()
         }

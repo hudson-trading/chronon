@@ -79,6 +79,48 @@ mod binary_collector {
     }
 
     #[test]
+    fn shared_caller_ids_match_materialized_stacks() {
+        use std::rc::Rc;
+        let dir = tempfile::tempdir().unwrap();
+        let shared_path = dir.path().join("shared.bin");
+        let owned_path = dir.path().join("owned.bin");
+        let mut shared = new_binary_collector(shared_path.to_str().unwrap());
+        let mut owned = new_binary_collector(owned_path.to_str().unwrap());
+        let callers = Rc::new(importlib_mixed_frames());
+        let replacement = Rc::new(vec![make_frame("replacement", "app.py", 7)]);
+        // A hit, a different slice, a filter change, then a new allocation.
+        for (tick, (tail, start, hide)) in [
+            (&callers, 0, true),
+            (&callers, 0, true),
+            (&callers, 1, true),
+            (&callers, 1, false),
+            (&replacement, 0, false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let filters = FrameFilters {
+                importlib: hide,
+                python_runtime: false,
+            };
+            let leaf = make_frame("leaf", "app.py", tick as i32 + 1);
+            let stack = FrameList::chain(vec![leaf], Rc::clone(tail), start);
+            let materialized = FrameList::owned(stack.iter().cloned().collect());
+            shared = shared.with_filters(filters);
+            owned = owned.with_filters(filters);
+            shared
+                .collect(1, 42, tick as u64, &stack, ThreadStatus::empty())
+                .unwrap();
+            owned
+                .collect(1, 42, tick as u64, &materialized, ThreadStatus::empty())
+                .unwrap();
+        }
+        Box::new(shared).finish().unwrap();
+        Box::new(owned).finish().unwrap();
+        assert!(std::fs::read(shared_path).unwrap() == std::fs::read(owned_path).unwrap());
+    }
+
+    #[test]
     fn average_survives_binary_snapshots_and_selected_replay() {
         use chronon_formats::collectors::SpeedscopeCollector;
         let dir = tempfile::tempdir().unwrap();
