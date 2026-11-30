@@ -44,7 +44,6 @@ impl StackEncoder {
         writer: &mut ProfileWriter<BufWriter<File>>,
         filters: FrameFilters,
     ) -> BinaryResult<&[u32]> {
-        self.frame_indices.clear();
         let Self {
             frame_indices,
             preprocessor,
@@ -306,6 +305,7 @@ fn update_cached_stack(
     cached_stack: &mut CachedStack,
     frame_list: &FrameList,
 ) -> BinaryResult<()> {
+    frame_indices.clear();
     // A filter change changes stack identity, so no cached prefix is valid.
     let mut rebuilding = cached_stack.filters.python_runtime != filters.python_runtime
         || cached_stack.filters.importlib != filters.importlib;
@@ -324,7 +324,6 @@ fn update_cached_stack(
         0
     };
     let mut visible_callers = frame_indices.len();
-    let mut frame_index = visible_callers;
     for (raw_index, frame) in frame_list
         .iter_all_flamegraph_order()
         .enumerate()
@@ -338,10 +337,10 @@ fn update_cached_stack(
             visible_callers += 1;
         }
         if !rebuilding {
+            let frame_index = frame_indices.len();
             if let Some(cached) = cached_stack.frames.get(frame_index) {
                 if cached.matches(&frame)? {
                     frame_indices.push(cached.index);
-                    frame_index += 1;
                     continue;
                 }
             }
@@ -358,10 +357,9 @@ fn update_cached_stack(
             index,
         });
         frame_indices.push(index);
-        frame_index += 1;
     }
 
-    cached_stack.frames.truncate(frame_index);
+    cached_stack.frames.truncate(frame_indices.len());
     if !reuse {
         cached_stack.callers =
             callers.map_or_else(CallerPrefix::default, |(tail, start)| CallerPrefix {

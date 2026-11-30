@@ -91,8 +91,9 @@ mod binary_collector {
             make_frame("unused", "app.py", 4),
             make_frame("replacement", "app.py", 7),
         ]);
-        // A hit, a different slice, a filter change, then a new allocation.
+        // Build the caller IDs, reuse them, then change the slice, filters and allocation.
         for (tick, (tail, start, hide)) in [
+            (&callers, 0, true),
             (&callers, 0, true),
             (&callers, 0, true),
             (&callers, 1, true),
