@@ -1478,6 +1478,90 @@ outer_function()
     }
 
     #[test]
+    fn test_dump_json_reports_frames_and_locals() {
+        let script = r#"
+import os, socket, time
+from pathlib import Path
+
+os.chdir(Path(__file__).parent)
+sock = socket.create_connection(('localhost', {port}))
+source = """def inner(answer):
+    values = ['a', 'b', [[[]]]]
+    obj = type('', (), {})()
+    obj.answer = answer
+    sock.sendall(b'ready')
+    time.sleep(30)  # tilde source line
+"""
+Path('~').write_text(source)
+exec(compile(source, '~', 'exec'))
+
+def outer():
+    opaque = type('', (), {'__slots__': ()})()
+    inner(42)
+
+outer()
+"#;
+        let (fixture, _stream) = common::spawn_ready_python_fixture(script, b"ready").unwrap();
+        let pid = fixture.pid().to_string();
+        for opcodes in [false, true] {
+            let mut args = vec!["dump", &pid, "--json", "--locals"];
+            if opcodes {
+                args.push("--opcodes");
+            }
+            let output = run_chronon(&args);
+            assert_chronon_success(&output, "JSON dump");
+            let dump: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(dump["version"], 1);
+            assert_eq!(dump["pid"], fixture.pid());
+            let frames = dump["interpreters"][0]["threads"][0]["frames"]
+                .as_array()
+                .unwrap();
+            let pair = frames
+                .windows(2)
+                .find(|pair| pair[0]["function"] == "inner")
+                .unwrap();
+            let inner = &pair[0];
+            assert_eq!(inner["file"], "~");
+            assert!(inner["line"].as_i64().unwrap() > 0);
+            assert_eq!(inner.get("opcode").is_some(), opcodes);
+            assert_eq!(inner.get("opcode_name").is_some(), opcodes);
+            if opcodes {
+                assert!(inner["opcode"].is_u64() && inner["opcode_name"].is_string());
+            }
+            let vars = &inner["locals"]["variables"];
+            assert_eq!(
+                vars[0],
+                serde_json::json!({"name":"answer","argument":true,"value":{"kind":"int","value":42}})
+            );
+            let items = &vars[1]["value"]["items"];
+            assert_eq!(items[0], serde_json::json!({"kind":"str","value":"a"}));
+            assert_eq!(
+                items[2]["items"][0]["items"][0]["unverified"],
+                "depth_limit"
+            );
+            assert_eq!(vars[2]["value"]["type"], "");
+            assert_eq!(vars[2]["value"]["items"][0]["value"], vars[0]["value"]);
+            let outer = &pair[1];
+            assert_eq!(outer["function"], "outer");
+            let opaque = &outer["locals"]["variables"][0];
+            assert_eq!(opaque["name"], "opaque");
+            assert_eq!(opaque["value"]["type"], "");
+            assert!(opaque["value"]["address"]
+                .as_str()
+                .unwrap()
+                .starts_with("0x"));
+        }
+
+        // Linux resolves relative source paths against the target's working directory.
+        #[cfg(target_os = "linux")]
+        {
+            let output = run_chronon(&["dump", &pid]);
+            assert_chronon_success(&output, "text dump of a source file named ~");
+            assert!(String::from_utf8_lossy(&output.stdout).contains("tilde source line"));
+        }
+    }
+
+    #[test]
     #[cfg(target_os = "linux")]
     fn test_dump_header_reports_live_cmdline() {
         let (fixture, _stream) = setup_python_with_socket(30);

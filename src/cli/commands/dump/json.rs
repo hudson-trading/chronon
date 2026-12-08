@@ -1,4 +1,4 @@
-//! One JSON line per process. Frames are serialized one at a time.
+//! One JSON line per process. Frames and their local variables are serialized one at a time.
 
 use std::collections::HashMap;
 use std::io::{self, Write};
@@ -6,8 +6,15 @@ use std::io::{self, Write};
 use chronon::{FrameRef, NativeThreadId};
 use chronon_formats::opcodes;
 use chronon_process::NativeOffsetOrigin;
-use chronon_unwind::{DumpInterpreterResult, DumpThreadStopIssue, ThreadInfo};
+use chronon_python_engine::objects::locals::FrameScope;
+use chronon_python_engine::preview::{
+    CapturedPart, CapturedValue, ChildItem, MissingData, PythonString, SimpleValue, StopReason,
+    ValueEntry, ValueIndex, ValueStatus,
+};
+use chronon_python_engine::{ValueKind, Variable};
+use chronon_unwind::{DumpInterpreterResult, DumpThreadStopIssue, FrameLocals, ThreadInfo};
 use serde::{Serialize, Serializer};
+use serde_json::{json, Value};
 
 use crate::cli::formatter::DisplayFilters;
 use crate::cli::PythonVersion;
@@ -58,9 +65,14 @@ struct Frames<'a> {
 
 impl Serialize for Frames<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let frames = visible_frames(&self.info.stack, None, self.filters);
-        serializer
-            .collect_seq(frames.map(|(frame, _)| frame_json(frame, self.version, self.opcodes)))
+        let frames = visible_frames(
+            &self.info.stack,
+            self.info.python_frame_locals.as_deref(),
+            self.filters,
+        );
+        serializer.collect_seq(
+            frames.map(|(frame, locals)| frame_json(frame, locals, self.version, self.opcodes)),
+        )
     }
 }
 
@@ -139,6 +151,8 @@ enum Frame<'a> {
         end_column: Option<i32>,
         #[serde(flatten)]
         opcodes: Option<Opcode>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        locals: Option<Locals<'a>>,
     },
     Native {
         function: Option<&'a str>,
@@ -158,7 +172,42 @@ struct Opcode {
     opcode_name: Option<&'static str>,
 }
 
-fn frame_json<'a>(frame: FrameRef<'a>, version: Option<PythonVersion>, opcodes: bool) -> Frame<'a> {
+#[derive(Serialize)]
+struct Locals<'a> {
+    #[serde(flatten)]
+    fields: Value,
+    #[serde(serialize_with = "serialize_variables")]
+    variables: &'a [Variable],
+}
+
+fn locals_json(locals: &FrameLocals) -> Locals<'_> {
+    let scope = match locals.scope() {
+        FrameScope::Locals => Some("locals"),
+        FrameScope::Globals => Some("globals"),
+        FrameScope::Unknown => None,
+    };
+    let mut fields = json!({"scope": scope});
+    coverage(&mut fields, "", locals.coverage());
+    Locals {
+        fields,
+        variables: locals.variables(),
+    }
+}
+
+fn serialize_variables<S: Serializer>(
+    variables: &[Variable],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(variables.iter().map(variable_json))
+}
+
+/// Use the locals paired with this frame by `visible_frames`.
+fn frame_json<'a>(
+    frame: FrameRef<'a>,
+    locals: Option<&'a FrameLocals>,
+    version: Option<PythonVersion>,
+    opcodes: bool,
+) -> Frame<'a> {
     match frame {
         FrameRef::Python(p) => {
             let loc = &p.location;
@@ -176,6 +225,7 @@ fn frame_json<'a>(frame: FrameRef<'a>, version: Option<PythonVersion>, opcodes: 
                         .zip(p.opcode)
                         .and_then(|(v, op)| opcodes::opcode_name(v.major, v.minor, op)),
                 }),
+                locals: locals.map(locals_json),
             }
         }
         FrameRef::Native(n) => {
@@ -195,5 +245,267 @@ fn frame_json<'a>(frame: FrameRef<'a>, version: Option<PythonVersion>, opcodes: 
                 column: symbol.and_then(|s| s.column()),
             }
         }
+    }
+}
+
+#[derive(Serialize)]
+struct NamedValue<'a> {
+    #[serde(flatten)]
+    fields: Value,
+    value: ValueRef<'a>,
+}
+
+fn with_name(mut fields: Value, name: &CapturedPart<PythonString>) -> Value {
+    fields["name"] = python_text(&name.value).into();
+    coverage(&mut fields, "name_", name.omitted);
+    fields
+}
+
+fn variable_json(var: &Variable) -> NamedValue<'_> {
+    NamedValue {
+        fields: with_name(json!({"argument": var.is_argument()}), var.name()),
+        value: ValueRef(var.value(), var.value().root()),
+    }
+}
+
+fn reason_name(reason: StopReason) -> &'static str {
+    match reason {
+        StopReason::ReadError => "read_error",
+        StopReason::WorkLimit => "work_limit",
+        StopReason::StorageLimit => "storage_limit",
+        StopReason::OccurrenceLimit => "occurrence_limit",
+        StopReason::ScanLimit => "scan_limit",
+        StopReason::DepthLimit => "depth_limit",
+        StopReason::InvalidData => "invalid_data",
+    }
+}
+
+fn coverage(obj: &mut Value, prefix: &str, missing: MissingData) {
+    let (key, value) = match missing {
+        MissingData::None | MissingData::Count(0) => return,
+        MissingData::Count(n) => ("omitted", n.into()),
+        MissingData::Unknown => ("omitted", true.into()),
+        MissingData::Unverified(reason) => ("unverified", reason_name(reason).into()),
+    };
+    obj[format!("{prefix}{key}")] = value;
+}
+
+fn python_text(text: &PythonString) -> String {
+    text.codepoints()
+        .iter()
+        .map(|&p| char::from_u32(p).unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect()
+}
+
+fn type_field(obj: &mut Value, name: &CapturedPart<Vec<u8>>) {
+    obj["type"] = String::from_utf8_lossy(&name.value).into_owned().into();
+    coverage(obj, "type_", name.omitted);
+}
+
+#[derive(Serialize)]
+struct TextValue {
+    value: String,
+    #[serde(flatten)]
+    coverage: Value,
+}
+
+fn text_value(value: String, omitted: MissingData) -> TextValue {
+    let mut fields = json!({});
+    coverage(&mut fields, "", omitted);
+    TextValue {
+        value,
+        coverage: fields,
+    }
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Scalar {
+    None,
+    Bool { value: bool },
+    Int { value: i64 },
+    Float { value: Value },
+    Str(TextValue),
+    Bytes(TextValue),
+    Path(Value),
+    Object(Value),
+    Unknown,
+    Recursion,
+    Unavailable { reason: &'static str },
+}
+
+fn simple_json(value: &SimpleValue) -> Scalar {
+    match value {
+        SimpleValue::None => Scalar::None,
+        SimpleValue::Bool(v) => Scalar::Bool { value: *v },
+        SimpleValue::Int(v) => Scalar::Int { value: *v },
+        SimpleValue::Float(bits) => {
+            let f = f64::from_bits(*bits);
+            let value = match f {
+                f64::INFINITY => "inf".into(),
+                f64::NEG_INFINITY => "-inf".into(),
+                f if f.is_nan() => "nan".into(),
+                f => f.into(),
+            };
+            Scalar::Float { value }
+        }
+        SimpleValue::Str(text) => Scalar::Str(text_value(python_text(&text.value), text.omitted)),
+        SimpleValue::Bytes(bytes) => {
+            // Latin-1 gives each byte a distinct JSON character.
+            let text = bytes.value.iter().copied().map(char::from).collect();
+            Scalar::Bytes(text_value(text, bytes.omitted))
+        }
+        SimpleValue::Path {
+            type_name, path, ..
+        } => {
+            let mut obj = json!({});
+            type_field(&mut obj, type_name);
+            obj["value"] = python_text(&path.value).into();
+            coverage(&mut obj, "", path.omitted);
+            Scalar::Path(obj)
+        }
+        SimpleValue::Addr { type_name, addr } => {
+            let mut obj = json!({"address": format!("0x{addr:x}")});
+            type_field(&mut obj, type_name);
+            Scalar::Object(obj)
+        }
+        SimpleValue::Status(ValueStatus::Unknown) => Scalar::Unknown,
+        SimpleValue::Status(ValueStatus::Recursion) => Scalar::Recursion,
+        SimpleValue::Status(ValueStatus::Unavailable(r)) => Scalar::Unavailable {
+            reason: reason_name(*r),
+        },
+    }
+}
+
+struct Items<'a> {
+    table: &'a CapturedValue,
+    items: &'a [ChildItem],
+}
+
+impl Serialize for Items<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        #[serde(untagged)]
+        enum Item<'a> {
+            Value(ValueRef<'a>),
+            Pair {
+                key: ValueRef<'a>,
+                value: ValueRef<'a>,
+            },
+            Attribute(NamedValue<'a>),
+        }
+
+        serializer.collect_seq(self.items.iter().map(|item| match item {
+            ChildItem::Value(id) => Item::Value(ValueRef(self.table, *id)),
+            ChildItem::KeyValue { key, value } => Item::Pair {
+                key: ValueRef(self.table, *key),
+                value: ValueRef(self.table, *value),
+            },
+            ChildItem::Attr { label, value } => Item::Attribute(NamedValue {
+                fields: with_name(json!({}), label),
+                value: ValueRef(self.table, *value),
+            }),
+        }))
+    }
+}
+
+#[derive(Serialize)]
+struct Container<'a> {
+    kind: &'static str,
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    type_name: Option<std::borrow::Cow<'a, str>>,
+    #[serde(flatten)]
+    fields: Value,
+    items: Items<'a>,
+}
+
+/// A child index belongs to the table that contains it.
+struct ValueRef<'a>(&'a CapturedValue, ValueIndex);
+
+impl Serialize for ValueRef<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(table, index) = *self;
+        match table.entry(index) {
+            None => Scalar::Unknown.serialize(serializer),
+            Some(ValueEntry::Simple(value)) => simple_json(value).serialize(serializer),
+            Some(ValueEntry::Children {
+                kind,
+                type_name,
+                items,
+                omitted,
+            }) => {
+                let (kind, name) = match kind {
+                    ValueKind::List => ("list", None),
+                    ValueKind::Dict => ("dict", None),
+                    ValueKind::Tuple => ("tuple", None),
+                    ValueKind::Set => ("set", Some(type_name)),
+                    ValueKind::None
+                    | ValueKind::Bool
+                    | ValueKind::Int
+                    | ValueKind::Float
+                    | ValueKind::String
+                    | ValueKind::Bytes
+                    | ValueKind::Generic => ("object", Some(type_name)),
+                };
+                let mut fields = json!({});
+                let type_name = name.map(|name| {
+                    coverage(&mut fields, "type_", name.omitted);
+                    String::from_utf8_lossy(&name.value)
+                });
+                coverage(&mut fields, "", *omitted);
+                Container {
+                    kind,
+                    type_name,
+                    fields,
+                    items: Items { table, items },
+                }
+                .serialize(serializer)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partial_names_keep_the_stop_reason() {
+        let var = Variable::new(
+            CapturedPart::partial("na".into(), MissingData::Unverified(StopReason::ScanLimit)),
+            CapturedValue::simple(SimpleValue::Addr {
+                type_name: CapturedPart::partial(
+                    vec![],
+                    MissingData::Unverified(StopReason::ReadError),
+                ),
+                addr: 1,
+            }),
+            false,
+        );
+        assert_eq!(
+            serde_json::to_value(variable_json(&var)).unwrap(),
+            json!({
+                "name": "na", "name_unverified": "scan_limit", "argument": false,
+                "value": {"kind": "object", "type": "", "type_unverified": "read_error", "address": "0x1"},
+            })
+        );
+    }
+
+    #[test]
+    fn unreadable_requested_opcode_and_locals_keep_their_fields() {
+        let p = chronon::FrameInfo {
+            file_name: "app.py".into(),
+            ..chronon::FrameInfo::synthetic("work")
+        };
+        let locals = FrameLocals::unavailable(StopReason::StorageLimit);
+        let frame =
+            serde_json::to_value(frame_json(FrameRef::Python(&p), Some(&locals), None, true))
+                .unwrap();
+        assert_eq!(frame.get("opcode"), Some(&Value::Null));
+        assert_eq!(frame.get("opcode_name"), Some(&Value::Null));
+        assert_eq!(
+            frame["locals"],
+            json!({"scope": null, "variables": [], "unverified": "storage_limit"})
+        );
     }
 }

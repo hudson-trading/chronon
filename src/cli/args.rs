@@ -705,7 +705,7 @@ pub(crate) struct DumpArgs {
     pub(crate) opcodes: bool,
 
     /// Write one JSON object per dumped process instead of text
-    #[arg(long, conflicts_with = "locals", help_heading = "Display")]
+    #[arg(long, help_heading = "Display")]
     pub(crate) json: bool,
 
     /// Show the Linux syscall each thread is blocked in, resolving resources and paths

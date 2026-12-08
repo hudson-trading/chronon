@@ -11,7 +11,8 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ### Added
 
-- `chronon dump --json` writes the dump as one JSON object per process.
+- `chronon dump --json` writes the dump as one JSON object per process. The
+  output includes the structured values that `--locals` reads.
 
 ### Fixed
 

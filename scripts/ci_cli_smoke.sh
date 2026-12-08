@@ -178,7 +178,7 @@ chronon dump --pid "$PID" --native-only --native-stack-size 1048576 \
   --native-max-frames 128 --native-all-threads --native-symbols functions \
   >"$TMPDIR/dump-native.txt"
 chronon dump --pid "$PID" --subprocesses >"$TMPDIR/dump-subprocesses.txt"
-chronon dump --pid "$PID" --json --native --subprocesses |
+chronon dump --pid "$PID" --json --native --locals --subprocesses |
   "$PYTHON" -c 'import json, sys; assert json.load(sys.stdin)["pid"] == int(sys.argv[1])' "$PID"
 
 CORE_FILE="$TMPDIR/core.$PID"

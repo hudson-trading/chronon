@@ -514,6 +514,22 @@ meaning requires a new version.
   starts at the module base (`offset_origin` is `module`) or function entry
   (`function`). Both fields are null if the base is unknown.
 
+With `--locals`, each real Python frame has a `locals` object with `scope`
+and `variables`. The scope is `locals`, `globals`, or null if unknown.
+Each variable has a `name`, an `argument` flag, and a typed `value`. Scalars
+have a `kind` and, where applicable, a `value`. Containers have `items`.
+Dictionary items have `key` and `value`. Object attributes have `name` and
+`value`. Opaque objects have a hexadecimal `address`. Bytes use Latin-1.
+Python surrogate code points and invalid UTF-8 in type names become U+FFFD.
+Non-finite floats use the strings `nan`, `inf`, and `-inf`. A cycle has kind
+`recursion`. An unidentified value has kind `unknown`. An unreadable value
+has kind `unavailable` and a `reason`.
+
+`omitted` gives the number of missing items or text units, or `true` if the
+count is unknown. If capture stops before it can confirm an omission,
+`unverified` gives the reason. The same fields use the prefixes `name_` and
+`type_` for partial names.
+
 ### Examples
 
 ```bash
@@ -541,8 +557,8 @@ chronon dump --pid 12345 --source-context 4
 # Show bytecode opcodes in frame headers
 chronon dump --pid 12345 --opcodes
 
-# Machine-readable stacks
-chronon dump --pid 12345 --json | jq '.interpreters[].threads[].frames[0].function'
+# Machine-readable stacks and locals
+chronon dump --pid 12345 --locals --json | jq '.interpreters[].threads[].frames[0].function'
 
 # Show where threads are blocked in the kernel
 chronon dump --pid 12345 --syscalls
