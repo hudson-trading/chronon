@@ -177,14 +177,17 @@ impl CallerPrefix {
         self.source.as_ptr() == Rc::as_ptr(tail) && self.start == start
     }
 
-    fn indices(&mut self, frames: &[CachedFrame]) -> &[u32] {
-        if self.ids.len() != self.visible {
-            self.ids = frames[..self.visible]
-                .iter()
-                .map(|frame| frame.index)
-                .collect();
+    fn append_indices(&mut self, frames: &[CachedFrame], output: &mut Vec<u32>) {
+        let indices = frames[..self.visible].iter().map(|frame| frame.index);
+        // Short caller lists cost less to gather than to allocate and keep.
+        if self.visible <= 8 {
+            output.extend(indices);
+        } else {
+            if self.ids.is_empty() {
+                self.ids = indices.collect();
+            }
+            output.extend_from_slice(&self.ids);
         }
-        &self.ids
     }
 }
 
@@ -313,15 +316,14 @@ fn update_cached_stack(
         cached_stack.frames.clear();
     }
 
-    // Comparing a few callers costs less than allocating a separate array of IDs.
-    let callers = frame_list
-        .shared_callers()
-        .filter(|(tail, start)| tail.len() - start > 8);
+    let callers = frame_list.shared_callers();
     let callers_len = callers.map_or(0, |(tail, start)| tail.len() - start);
     let reuse = !rebuilding
         && callers.is_some_and(|(tail, start)| cached_stack.callers.matches(tail, start));
     let skip = if reuse {
-        frame_indices.extend_from_slice(cached_stack.callers.indices(&cached_stack.frames));
+        cached_stack
+            .callers
+            .append_indices(&cached_stack.frames, frame_indices);
         callers_len
     } else {
         0
