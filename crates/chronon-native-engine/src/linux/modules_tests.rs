@@ -440,6 +440,7 @@ fn test_lazy_framehop_load_failure_leaves_metadata_unset_and_memoizes_path() {
         .iter()
         .all(|module| { module.image_base.is_none() && module.section_info.is_none() }));
 
+    mgr.elf_cache.insert(path, fake_exec_section_info());
     let second = mgr.ensure_unwind_modules_for_address(0x3800);
 
     assert!(second.path_modules.is_none());
@@ -880,7 +881,9 @@ fn periodic_maps_refresh_detects_replacement_despite_an_unchanged_link_map_tail(
         ModuleManager::parse_maps_line("1000-2000 r-xp 00000000 08:01 12345 /removed-library.so")
             .unwrap();
     mgr.replace_modules(SortedModules::new(vec![old]).unwrap());
-    mgr.ensure_unwind_modules_for_address(0x1000);
+    mgr.framehop_attempted_paths
+        .insert(PathBuf::from("/removed-library.so"));
+    assert!(mgr.attempted_mappings.visit(&mgr.modules, 0x1000).is_some());
     mgr.last_maps_refresh = Instant::now() - MAPS_REVALIDATION_INTERVAL;
 
     assert!(mgr.check_for_changes_with(&reader));
