@@ -478,7 +478,7 @@ fn cold_mapping_indices_expire_with_the_module_table() {
     mgr.replace_modules(mappings("/new.so"));
     // The old hot ranges still belong to framehop until the refresh succeeds.
     assert!(mgr.attempted_mappings.visit(&mgr.modules, 8).is_some());
-    assert!(mgr.attempted_mappings.visit(&mgr.modules, 73).is_none());
+    assert!(mgr.attempted_mappings.visit(&mgr.modules, 64).is_none());
 }
 
 #[test]
