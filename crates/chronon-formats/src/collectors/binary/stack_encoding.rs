@@ -313,7 +313,10 @@ fn update_cached_stack(
         cached_stack.frames.clear();
     }
 
-    let callers = frame_list.shared_callers();
+    // Comparing a few callers costs less than allocating a separate array of IDs.
+    let callers = frame_list
+        .shared_callers()
+        .filter(|(tail, start)| tail.len() - start > 8);
     let callers_len = callers.map_or(0, |(tail, start)| tail.len() - start);
     let reuse = !rebuilding
         && callers.is_some_and(|(tail, start)| cached_stack.callers.matches(tail, start));

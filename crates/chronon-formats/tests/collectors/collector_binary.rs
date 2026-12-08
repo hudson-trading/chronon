@@ -81,47 +81,41 @@ mod binary_collector {
     #[test]
     fn shared_caller_ids_match_materialized_stacks() {
         use std::rc::Rc;
-        let dir = tempfile::tempdir().unwrap();
-        let shared_path = dir.path().join("shared.bin");
-        let owned_path = dir.path().join("owned.bin");
-        let mut shared = new_binary_collector(shared_path.to_str().unwrap());
-        let mut owned = new_binary_collector(owned_path.to_str().unwrap());
-        let callers = Rc::new(importlib_mixed_frames());
-        let replacement = Rc::new(vec![
-            make_frame("unused", "app.py", 4),
-            make_frame("replacement", "app.py", 7),
-        ]);
-        // Build the caller IDs, reuse them, then change the slice, filters and allocation.
-        for (tick, (tail, start, hide)) in [
-            (&callers, 0, true),
-            (&callers, 0, true),
-            (&callers, 0, true),
-            (&callers, 1, true),
-            (&callers, 1, false),
-            (&replacement, 1, false),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let filters = FrameFilters {
-                importlib: hide,
-                python_runtime: false,
-            };
-            let leaf = make_frame("leaf", "app.py", tick as i32 + 1);
-            let stack = FrameList::chain(vec![leaf], Rc::clone(tail), start);
-            let materialized = FrameList::owned(stack.iter().cloned().collect());
-            shared = shared.with_filters(filters);
-            owned = owned.with_filters(filters);
-            shared
-                .collect(1, 42, tick as u64, &stack, ThreadStatus::empty())
-                .unwrap();
-            owned
-                .collect(1, 42, tick as u64, &materialized, ThreadStatus::empty())
-                .unwrap();
-        }
-        Box::new(shared).finish().unwrap();
-        Box::new(owned).finish().unwrap();
-        assert!(std::fs::read(shared_path).unwrap() == std::fs::read(owned_path).unwrap());
+        let mut frames = importlib_mixed_frames();
+        frames.resize(16, make_frame("caller", "app.py", 4));
+        let callers = Rc::new(frames);
+        let replacement = Rc::new(vec![make_frame("replacement", "app.py", 7); 16]);
+        let encode = |materialize| {
+            let file = tempfile::NamedTempFile::new().unwrap();
+            let mut collector = new_binary_collector(file.path().to_str().unwrap());
+            for (tick, (tail, start, importlib)) in [
+                (&callers, 0, true),
+                (&callers, 0, true),
+                (&callers, 0, true),
+                (&callers, 1, true),
+                (&callers, 1, false),
+                (&replacement, 1, false),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let leaf = make_frame("leaf", "app.py", tick as i32 + 1);
+                let mut stack = FrameList::chain(vec![leaf], Rc::clone(tail), start);
+                if materialize {
+                    stack = FrameList::owned(stack.iter().cloned().collect());
+                }
+                collector = collector.with_filters(FrameFilters {
+                    importlib,
+                    ..FrameFilters::default()
+                });
+                collector
+                    .collect(1, 42, tick as u64, &stack, ThreadStatus::empty())
+                    .unwrap();
+            }
+            Box::new(collector).finish().unwrap();
+            std::fs::read(file.path()).unwrap()
+        };
+        assert!(encode(false) == encode(true));
     }
 
     #[test]
