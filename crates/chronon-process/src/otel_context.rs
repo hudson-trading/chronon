@@ -14,6 +14,7 @@ mod protocol;
 mod tls;
 
 use std::collections::HashSet;
+use std::io::Read;
 use std::time::{Duration, Instant};
 
 use bytemuck::Pod;
@@ -69,11 +70,12 @@ impl ThreadContextReader {
     /// Discovery parses the target's images, so call this while no target
     /// thread is stopped.
     pub fn refresh<P: ProcessMemory>(&mut self, memory: &P) {
+        if matches!(self.discovery, Discovery::Resolved(_)) {
+            return;
+        }
         let now = Instant::now();
-        match self.discovery {
-            Discovery::Resolved(_) => return,
-            Discovery::Pending { retry_at } if now < retry_at => return,
-            Discovery::Pending { .. } | Discovery::Unsearched => {}
+        if matches!(self.discovery, Discovery::Pending { retry_at } if now < retry_at) {
+            return;
         }
         self.discovery = Discovery::Pending {
             retry_at: now + RETRY_INTERVAL,
@@ -110,7 +112,14 @@ impl ThreadContextReader {
     }
 
     fn resolve<P: ProcessMemory>(&mut self, memory: &P) -> Option<ThreadVariable> {
-        let maps = std::fs::read_to_string(format!("/proc/{}/maps", memory.pid())).ok()?;
+        let mut file = std::fs::File::open(format!("/proc/{}/maps", memory.pid())).ok()?;
+        // procfs reports a file size of zero. Start with a page for the mappings.
+        let mut maps = String::with_capacity(system_page_size() as usize);
+        file.read_to_string(&mut maps).ok()?;
+        // Most processes have no publisher. Skip parsing every mapping on each retry.
+        if !maps.contains("OTEL_CTX") {
+            return None;
+        }
         let entries: Vec<ProcMapEntry> = proc_maps_entries_iter(&maps)
             .filter_map(Result::ok)
             .collect();
