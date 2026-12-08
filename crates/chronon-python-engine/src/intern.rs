@@ -455,13 +455,13 @@ mod tests {
 
         assert_eq!(table.lookup(addr), None);
         let mut code = meta(&mut interner, "func", "file.py");
-        code.linetable = Rc::from([0xf8; 100]);
+        code.linetable = Rc::from([0xff; 100]);
         let id = table.insert(addr, code).unwrap();
         assert_eq!(table.parse_location(id, usize::MAX).unwrap(), None);
         assert!(table.line_checkpoints.is_empty());
-        table.parse_location(id, 40).unwrap();
+        assert!(table.parse_location(id, 799).unwrap().is_some());
         assert!(table.line_checkpoints[&id].is_empty());
-        table.parse_location(id, 50).unwrap();
+        assert!(table.parse_location(id, 798).unwrap().is_some());
         assert!(!table.line_checkpoints[&id].is_empty());
         assert_eq!(table.lookup(addr), Some(id));
         assert_eq!(
@@ -471,7 +471,6 @@ mod tests {
 
         table.check_generation(1);
         assert_eq!(table.meta(id), None);
-        assert!(table.parse_location(id, 0).is_err());
         assert!(table.line_checkpoints.is_empty());
         assert_eq!(table.lookup(addr), None);
         let invalidations = table.stats().invalidations;
@@ -482,6 +481,7 @@ mod tests {
             .insert(addr, meta(&mut interner, "func", "file.py"))
             .unwrap();
         assert_ne!(id2, id);
+        assert!(table.parse_location(id, 0).is_err());
         assert_eq!(
             table.meta(id2).map(|meta| meta.func_name),
             Some(interner.intern("func").unwrap())
