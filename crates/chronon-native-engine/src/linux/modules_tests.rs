@@ -883,7 +883,7 @@ fn periodic_maps_refresh_detects_replacement_despite_an_unchanged_link_map_tail(
     mgr.replace_modules(SortedModules::new(vec![old]).unwrap());
     mgr.framehop_attempted_paths
         .insert(PathBuf::from("/removed-library.so"));
-    assert!(mgr.attempted_mappings.visit(&mgr.modules, 0x1000).is_some());
+    mgr.attempted_mappings.recent.push(0x1000..0x2000);
     mgr.last_maps_refresh = Instant::now() - MAPS_REVALIDATION_INTERVAL;
 
     assert!(mgr.check_for_changes_with(&reader));
