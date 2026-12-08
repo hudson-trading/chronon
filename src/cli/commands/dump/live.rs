@@ -18,9 +18,10 @@ use crate::profiler::dump::{
 };
 use crate::subprocess_tracker::log_subprocess_warning;
 
-use super::model::{attach_syscalls, trace_unwinder_initialized, DumpHeader, RenderedDump};
+use super::model::{attach_syscalls, trace_unwinder_initialized, DumpHeader, NativeThreads};
 use super::render::{
-    primary_thread_id_for_pid, print_results, render_python_results, RenderNativeDump,
+    display_filters, primary_thread_id_for_pid, print_results, render_python_results,
+    visible_frames, CollectNativeDump,
 };
 use super::DumpOptions;
 
@@ -211,7 +212,7 @@ pub(super) fn dump_live_pid(
     role: TargetRole<'_>,
 ) -> io::Result<LiveDumpOutcome> {
     let mut header = None;
-    let mut native_collector = RenderNativeDump { opts };
+    let mut native_collector = CollectNativeDump { opts };
     let result = dump_live_process(
         pid,
         opts.capture.stack_mode(),
@@ -431,7 +432,7 @@ pub(super) fn handle_dump_collection_error(
 pub(super) fn finish_dump_report(
     out: &mut impl Write,
     pid: i32,
-    report: DumpReport<RenderedDump>,
+    report: DumpReport<NativeThreads>,
     header: &DumpHeader<'_>,
     opts: &DumpOptions,
     role: TargetRole<'_>,
@@ -442,42 +443,51 @@ pub(super) fn finish_dump_report(
         attempts,
         complete,
     } = report;
-    let mut rendered = match stacks {
+    let native_only = matches!(&stacks, DumpStacks::Native(_));
+    let (interpreters, version) = match stacks {
         DumpStacks::Python {
             interpreters,
             version,
-        } => {
-            let source = if opts.display.no_source {
-                SourceSnapshot::default()
-            } else {
-                SourceProvider::for_process(pid).capture(
-                    interpreters
-                        .iter()
-                        .flat_map(|interpreter| &interpreter.threads)
-                        .flat_map(|thread| thread.thread_info.stack.iter()),
-                )
-            };
-            let format = FormatOptions {
-                width: output_width(),
-                color: colored::control::SHOULD_COLORIZE.should_colorize(),
-            };
-            render_python_results(&interpreters, opts, version, &source, format)
-        }
-        DumpStacks::Native(rendered) => rendered,
+        } => (interpreters, version),
+        DumpStacks::Native(threads) => (
+            vec![chronon_unwind::DumpInterpreterResult {
+                // Threads without a Python interpreter share group -1.
+                interpreter_id: -1,
+                threads: threads.0,
+            }],
+            None,
+        ),
     };
-    if let Some(syscalls) = syscalls.as_ref() {
-        attach_syscalls(&mut rendered, syscalls);
-    }
-    let (thread_count, frame_count) = rendered.counts();
     tracing::debug!(
         target: "chronon::dump",
         source = header.source_desc,
-        interpreters = rendered.interpreters.len(),
-        threads = thread_count,
-        frames = frame_count,
+        interpreters = interpreters.len(),
+        threads = interpreters.iter().map(|i| i.threads.len()).sum::<usize>(),
+        frames = interpreters.iter().flat_map(|i| &i.threads).map(|thread| {
+            visible_frames(&thread.thread_info.stack, None, display_filters(opts)).count()
+        }).sum::<usize>(),
         attempts,
         "stack trace collected"
     );
+    let source = if native_only || opts.display.no_source {
+        SourceSnapshot::default()
+    } else {
+        SourceProvider::for_process(pid).capture(
+            interpreters
+                .iter()
+                .flat_map(|interpreter| &interpreter.threads)
+                .flat_map(|thread| thread.thread_info.stack.iter()),
+        )
+    };
+    let format = FormatOptions {
+        width: output_width(),
+        color: colored::control::SHOULD_COLORIZE.should_colorize(),
+    };
+    let mut rendered =
+        render_python_results(&interpreters, opts, version, &source, format, !native_only);
+    if let Some(syscalls) = syscalls.as_ref() {
+        attach_syscalls(&mut rendered, syscalls);
+    }
     print_results(out, &rendered, header, primary_thread_id_for_pid(pid))?;
     // Flush the frames before the instability warning (stderr) so the warning
     // follows the dump it describes on a merged stream, not precedes it.

@@ -16,7 +16,7 @@ use super::live::{finish_dump_report, handle_dump_collection_error};
 #[cfg(target_os = "linux")]
 use super::model::{core_file_cmdline, trace_unwinder_initialized, DumpHeader};
 #[cfg(target_os = "linux")]
-use super::render::RenderNativeDump;
+use super::render::CollectNativeDump;
 use super::{DumpOptions, DumpTarget};
 
 pub(super) fn dispatch_dump(
@@ -68,7 +68,7 @@ pub(super) fn dispatch_dump(
                     format!("core file {}", core_path.display()),
                     core_file_cmdline(&core_path),
                 );
-                let mut native_collector = RenderNativeDump { opts };
+                let mut native_collector = CollectNativeDump { opts };
                 let result = dump_core_file(
                     &core_path,
                     method,
