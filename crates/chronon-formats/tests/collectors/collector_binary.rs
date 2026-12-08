@@ -84,7 +84,7 @@ mod binary_collector {
         let mut frames = importlib_mixed_frames();
         frames.resize(16, make_frame("caller", "app.py", 4));
         let callers = Rc::new(frames);
-        let replacement = Rc::new(vec![make_frame("replacement", "app.py", 7); 4]);
+        let replacement = Rc::new(importlib_only_frames());
         let encode = |materialize| {
             let file = tempfile::NamedTempFile::new().unwrap();
             let mut collector = new_binary_collector(file.path().to_str().unwrap());
