@@ -320,21 +320,20 @@ impl CodeTable {
         if offset / 8 >= meta.linetable.len() {
             return Ok(None);
         }
-        if !LineTableCheckpoints::can_index(offset, &meta.linetable) {
-            return Ok(parse_linetable(offset, &meta.linetable, meta.first_lineno));
+        if LineTableCheckpoints::can_index(offset, &meta.linetable) {
+            match self.line_checkpoints.entry(code_id) {
+                Entry::Occupied(mut slot) => {
+                    return Ok(slot
+                        .get_mut()
+                        .locate(offset, &meta.linetable, meta.first_lineno));
+                }
+                Entry::Vacant(slot) => {
+                    // The first lookup has no checkpoints to reuse.
+                    slot.insert(LineTableCheckpoints::default());
+                }
+            }
         }
-        let location = match self.line_checkpoints.entry(code_id) {
-            // A single lookup cannot reuse any checkpoints it would create.
-            Entry::Vacant(slot) => {
-                slot.insert(LineTableCheckpoints::default());
-                parse_linetable(offset, &meta.linetable, meta.first_lineno)
-            }
-            Entry::Occupied(mut slot) => {
-                slot.get_mut()
-                    .locate(offset, &meta.linetable, meta.first_lineno)
-            }
-        };
-        Ok(location)
+        Ok(parse_linetable(offset, &meta.linetable, meta.first_lineno))
     }
 
     #[inline]

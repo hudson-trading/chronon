@@ -121,27 +121,6 @@ fn read_byte_as_i32(ptr: &mut &[u8]) -> i32 {
     }
 }
 
-/// Find the source location for an instruction in a CPython 3.11+ table.
-///
-/// `addrq` is an instruction offset, not a byte offset. Entries cover
-/// half-open ranges. A missing range or arithmetic overflow returns `None`.
-/// Truncated varints keep completed chunks, and missing one-line columns
-/// become `-1`.
-pub fn parse_linetable(addrq: usize, linetable: &[u8], firstlineno: i32) -> Option<LocationInfo> {
-    log_lookup(addrq, linetable, firstlineno);
-    scan_linetable(addrq, linetable, LineCursor::start(firstlineno), |_, _| {})
-}
-
-fn log_lookup(addrq: usize, linetable: &[u8], firstlineno: i32) {
-    chronon_process::debug_log!(
-        "Line table parse start",
-        "parse_linetable: addrq={}, firstlineno={}, linetable_len={}",
-        addrq,
-        firstlineno,
-        linetable.len()
-    );
-}
-
 /// Line-table entries between two recorded decoder positions.
 const CHECKPOINT_STRIDE: usize = 32;
 
@@ -156,22 +135,10 @@ struct LineCursor {
     line: i32,
 }
 
-impl LineCursor {
-    const fn start(firstlineno: i32) -> Self {
-        Self {
-            addr: 0,
-            offset: 0,
-            line: firstlineno,
-        }
-    }
-}
-
 /// Resumable [`parse_linetable`] positions for one code object.
 ///
-/// A position is recorded every `CHECKPOINT_STRIDE` successfully decoded
-/// entries, as far as lookups have scanned. A lookup then decodes at most one
-/// stride of entries behind the scanned frontier instead of the whole prefix.
-/// Memory is bounded by the table's entry count, not by the offsets sampled.
+/// Save a cursor after each full stride. Later lookups in that prefix
+/// start at most one stride before the requested instruction.
 #[derive(Debug, Default)]
 pub(crate) struct LineTableCheckpoints(Vec<LineCursor>);
 
@@ -185,14 +152,6 @@ impl LineTableCheckpoints {
         self.0.is_empty()
     }
 
-    fn resume_at(&self, addrq: usize, firstlineno: i32) -> LineCursor {
-        let next = self.0.partition_point(|cursor| cursor.addr <= addrq);
-        match next.checked_sub(1) {
-            Some(index) => self.0[index],
-            None => LineCursor::start(firstlineno),
-        }
-    }
-
     /// Return exactly what [`parse_linetable`] returns for the same arguments.
     ///
     /// Every call on one value must pass the same `linetable` and
@@ -203,28 +162,45 @@ impl LineTableCheckpoints {
         linetable: &[u8],
         firstlineno: i32,
     ) -> Option<LocationInfo> {
-        log_lookup(addrq, linetable, firstlineno);
-        let start = self.resume_at(addrq, firstlineno);
-        // An indexed lookup returns before the next saved boundary. Only a
-        // scan past the last checkpoint can complete another full stride.
-        scan_linetable(addrq, linetable, start, |entries, cursor| {
-            if entries.is_multiple_of(CHECKPOINT_STRIDE) {
-                self.0.push(cursor);
-            }
+        // A lookup before the next checkpoint cannot complete another full stride.
+        let end = self.0.partition_point(|cursor| cursor.addr <= addrq);
+        let start = self.0[..end].last().copied();
+        scan_linetable(addrq, linetable, firstlineno, start, |cursor| {
+            self.0.push(cursor)
         })
     }
+}
+
+/// Find the source location for an instruction in a CPython 3.11+ table.
+///
+/// `addrq` is an instruction offset, not a byte offset. Entries cover
+/// half-open ranges. A missing range or arithmetic overflow returns `None`.
+/// Truncated varints keep completed chunks, and missing one-line columns
+/// become `-1`.
+pub fn parse_linetable(addrq: usize, linetable: &[u8], firstlineno: i32) -> Option<LocationInfo> {
+    scan_linetable(addrq, linetable, firstlineno, None, |_| {})
 }
 
 fn scan_linetable(
     addrq: usize,
     linetable: &[u8],
-    start: LineCursor,
-    mut entry_boundary: impl FnMut(usize, LineCursor),
+    firstlineno: i32,
+    start: Option<LineCursor>,
+    mut save_checkpoint: impl FnMut(LineCursor),
 ) -> Option<LocationInfo> {
+    chronon_process::debug_log!(
+        "Line table parse start",
+        "parse_linetable: addrq={}, firstlineno={}, linetable_len={}",
+        addrq,
+        firstlineno,
+        linetable.len()
+    );
+
     let mut info = LocationInfo::default();
-    let mut ptr: &[u8] = linetable.get(start.offset..)?;
-    let mut addr: usize = start.addr;
-    let mut computed_line = start.line;
+    let (mut ptr, mut addr, mut computed_line) = match start {
+        Some(cursor) => (linetable.get(cursor.offset..)?, cursor.addr, cursor.line),
+        None => (linetable, 0, firstlineno),
+    };
     let mut entries: usize = 0;
 
     while !ptr.is_empty() && ptr[0] != 0 {
@@ -316,14 +292,13 @@ fn scan_linetable(
         }
         addr = end_addr;
         entries += 1;
-        entry_boundary(
-            entries,
-            LineCursor {
+        if entries.is_multiple_of(CHECKPOINT_STRIDE) {
+            save_checkpoint(LineCursor {
                 addr,
                 offset: linetable.len() - ptr.len(),
                 line: computed_line,
-            },
-        );
+            });
+        }
     }
     None
 }
@@ -357,9 +332,6 @@ mod tests {
                 parse_linetable(offset, &table, 10)
             );
         }
-        let cursor = points.resume_at(192, 10);
-        assert_eq!((cursor.addr, cursor.offset, cursor.line), (192, 128, 74));
-        assert_eq!(points.resume_at(95, 10).offset, 0);
         assert_eq!(points.0.len(), 3);
     }
 
