@@ -250,22 +250,35 @@ fn frame_json<'a>(
 
 #[derive(Serialize)]
 struct NamedValue<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    argument: Option<bool>,
+    name: String,
     #[serde(flatten)]
-    fields: Value,
+    name_coverage: Value,
     value: ValueRef<'a>,
 }
 
-fn with_name(mut fields: Value, name: &CapturedPart<PythonString>) -> Value {
-    fields["name"] = python_text(&name.value).into();
-    coverage(&mut fields, "name_", name.omitted);
-    fields
+fn named_value<'a>(
+    name: &CapturedPart<PythonString>,
+    argument: Option<bool>,
+    value: ValueRef<'a>,
+) -> NamedValue<'a> {
+    let mut name_coverage = json!({});
+    coverage(&mut name_coverage, "name_", name.omitted);
+    NamedValue {
+        argument,
+        name: python_text(&name.value),
+        name_coverage,
+        value,
+    }
 }
 
 fn variable_json(var: &Variable) -> NamedValue<'_> {
-    NamedValue {
-        fields: with_name(json!({"argument": var.is_argument()}), var.name()),
-        value: ValueRef(var.value(), var.value().root()),
-    }
+    named_value(
+        var.name(),
+        Some(var.is_argument()),
+        ValueRef(var.value(), var.value().root()),
+    )
 }
 
 fn reason_name(reason: StopReason) -> &'static str {
@@ -401,10 +414,9 @@ impl Serialize for Items<'_> {
                 key: ValueRef(self.table, *key),
                 value: ValueRef(self.table, *value),
             },
-            ChildItem::Attr { label, value } => Item::Attribute(NamedValue {
-                fields: with_name(json!({}), label),
-                value: ValueRef(self.table, *value),
-            }),
+            ChildItem::Attr { label, value } => {
+                Item::Attribute(named_value(label, None, ValueRef(self.table, *value)))
+            }
         }))
     }
 }
