@@ -448,15 +448,7 @@ impl<'a> Iterator for FrameListAllStackIter<'a> {
 
 impl<'a> DoubleEndedIterator for FrameListAllStackIter<'a> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        match self {
-            FrameListAllStackIter::Owned(iter) => iter.next_back().map(FrameRef::Python),
-            FrameListAllStackIter::Cached(iter) => iter.next_back().map(FrameRef::Python),
-            FrameListAllStackIter::Hybrid(iter) => iter.next_back().map(|frame| match frame {
-                HybridFrame::Python(frame) => FrameRef::Python(frame),
-                HybridFrame::Native(frame) => FrameRef::Native(frame),
-            }),
-            FrameListAllStackIter::Native(iter) => iter.next_back().map(FrameRef::Native),
-        }
+        self.nth_back(0)
     }
 
     fn nth_back(&mut self, n: usize) -> Option<Self::Item> {

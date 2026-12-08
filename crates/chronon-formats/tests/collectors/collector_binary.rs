@@ -102,7 +102,7 @@ mod binary_collector {
                 let leaf = make_frame("leaf", "app.py", tick as i32 + 1);
                 let mut stack = FrameList::chain(vec![leaf], Rc::clone(tail), start);
                 if materialize {
-                    stack = FrameList::owned(stack.iter().cloned().collect());
+                    stack = FrameList::owned(stack.into_vec());
                 }
                 collector = collector.with_filters(FrameFilters {
                     importlib,
