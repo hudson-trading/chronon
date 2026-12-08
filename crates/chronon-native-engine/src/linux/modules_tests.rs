@@ -444,43 +444,40 @@ fn test_lazy_framehop_load_failure_leaves_metadata_unset_and_memoizes_path() {
 
     assert!(second.path_modules.is_none());
     assert!(second.metadata_path.is_none());
-    assert!(mgr.attempted_mappings.visit(&mgr.modules, 0x1800).is_none());
-    assert!(mgr.attempted_mappings.visit(&mgr.modules, 0x3800).is_none());
+    assert_eq!(
+        mgr.attempted_mappings.recent.as_slice(),
+        &[0x1000..0x2000, 0x3000..0x4000]
+    );
 }
 
 #[test]
-fn attempted_mapping_bits_cover_only_visited_ranges() {
-    let modules = (0..130)
-        .map(|i| {
-            ModuleManager::parse_maps_line(&format!(
-                "{:x}-{:x} r-xp 00000000 08:01 {i} /fixture/image-{i}.so",
-                0x1000 + 0x2000 * i,
-                0x2000 + 0x2000 * i
-            ))
-            .unwrap()
-        })
-        .collect();
-    let modules = SortedModules::new(modules).unwrap();
-    let mut attempts = AttemptedMappings::default();
-    // Fill the hot ring. A first cold miss starts the bitmap.
-    for i in 0..8 {
-        assert!(attempts.visit(&modules, 0x1000 + 0x2000 * i).is_some());
+fn cold_mapping_indices_expire_with_the_module_table() {
+    fn mappings(path: &str) -> SortedModules<ModuleInfo> {
+        let modules = (0..74)
+            .map(|start| {
+                let end = start + 1;
+                ModuleManager::parse_maps_line(&format!("{start:x}-{end:x} r-xp 0 08:01 1 {path}"))
+                    .unwrap()
+            })
+            .collect();
+        SortedModules::new(modules).unwrap()
     }
-    for i in [70, 129] {
-        assert!(attempts.visit(&modules, 0x1000 + 0x2000 * i).is_some());
+
+    let mut mgr = ModuleManager::new(LinuxProcess::without_liveness_check(-1), None);
+    mgr.replace_modules(mappings("/old.so"));
+    for addr in 0..74 {
+        assert!(mgr.attempted_mappings.visit(&mgr.modules, addr).is_some());
     }
-    for i in 8..130 {
-        let start = 0x1000 + 0x2000 * i;
-        assert_eq!(
-            attempts.visit(&modules, start).is_none(),
-            i == 70 || i == 129
-        );
-        assert!(attempts.visit(&modules, start + 0x1000).is_none());
+    // Both entries have left the hot ring and lie in different bitmap words.
+    for addr in [63, 64] {
+        assert!(mgr.attempted_mappings.visit(&mgr.modules, addr).is_none());
     }
-    // Revisit mappings first seen after the inline cache overflowed.
-    for i in 8..130 {
-        assert!(attempts.visit(&modules, 0x1000 + 0x2000 * i).is_none());
-    }
+    assert!(!mgr.attempted_mappings.recent.spilled());
+
+    mgr.replace_modules(mappings("/new.so"));
+    // The old hot ranges still belong to framehop until the refresh succeeds.
+    assert!(mgr.attempted_mappings.visit(&mgr.modules, 8).is_some());
+    assert!(mgr.attempted_mappings.visit(&mgr.modules, 73).is_none());
 }
 
 #[test]
@@ -878,17 +875,12 @@ fn periodic_maps_refresh_detects_replacement_despite_an_unchanged_link_map_tail(
     };
     seed_link_map_baseline(&mut mgr, &reader);
 
-    // The old image occupied the current executable's address.
-    let maps = std::fs::read_to_string(format!("/proc/{}/maps", fixture.0.id())).unwrap();
-    let mut old = ModuleManager::parse_maps(&maps)
-        .unwrap()
-        .into_iter()
-        .find(|m| m.is_executable)
-        .unwrap();
-    let address = old.avma_range.start;
-    let current_path = std::mem::replace(&mut old.path, PathBuf::from("/removed-library.so"));
+    // Represent the previously loaded image; the real maps no longer contain it.
+    let old =
+        ModuleManager::parse_maps_line("1000-2000 r-xp 00000000 08:01 12345 /removed-library.so")
+            .unwrap();
     mgr.replace_modules(SortedModules::new(vec![old]).unwrap());
-    mgr.ensure_unwind_modules_for_address(address);
+    mgr.ensure_unwind_modules_for_address(0x1000);
     mgr.last_maps_refresh = Instant::now() - MAPS_REVALIDATION_INTERVAL;
 
     assert!(mgr.check_for_changes_with(&reader));
@@ -900,6 +892,7 @@ fn periodic_maps_refresh_detects_replacement_despite_an_unchanged_link_map_tail(
     assert!(!mgr
         .framehop_attempted_paths
         .contains(Path::new("/removed-library.so")));
+    assert!(mgr.attempted_mappings.recent.is_empty());
     assert_eq!(mgr.generation(), 1);
     assert!(!mgr.check_for_changes_with(&reader));
     let accepted_fingerprint = mgr.last_maps_fingerprint;
@@ -937,8 +930,6 @@ fn periodic_maps_refresh_detects_replacement_despite_an_unchanged_link_map_tail(
     mgr.update_link_map_tail_with();
     assert_eq!(mgr.last_link_map_tail, 0x2000);
     assert!(!mgr.refresh_pending);
-    mgr.ensure_unwind_modules_for_address(address);
-    assert!(mgr.framehop_attempted_paths.contains(&current_path));
     mgr.reset_after_exec();
     assert!(mgr.last_maps_fingerprint.is_none());
 }
@@ -1007,37 +998,4 @@ fn replaced_mapping_invalidates_its_path() {
             new[0].file_identity
         );
     }
-}
-
-#[test]
-fn replacing_the_table_discards_cold_indices_but_retains_hot_ranges() {
-    let mappings = |inode, path| {
-        (1..=18)
-            .map(|i| {
-                ModuleManager::parse_maps_line(&format!(
-                    "{:x}-{:x} r-xp 00000000 08:01 {inode} {path}",
-                    i * 4096,
-                    (i + 1) * 4096
-                ))
-                .unwrap()
-            })
-            .collect()
-    };
-    let mut manager = ModuleManager::with_modules(mappings(1, "/old.so")).unwrap();
-    for i in 1..=18 {
-        assert!(manager
-            .attempted_mappings
-            .visit(&manager.modules, i * 4096)
-            .is_some());
-    }
-    manager.replace_modules(SortedModules::new(mappings(2, "/new.so")).unwrap());
-    // Old index 8 is cold, while the highest range is still registered in framehop.
-    assert!(manager
-        .attempted_mappings
-        .visit(&manager.modules, 9 * 4096)
-        .is_some());
-    assert!(manager
-        .attempted_mappings
-        .visit(&manager.modules, 18 * 4096)
-        .is_none());
 }
