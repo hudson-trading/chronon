@@ -7,8 +7,9 @@
 //!
 //! Discovery is retried until it succeeds, because the writer is usually loaded
 //! after profiling starts. After that, each thread read costs a few remote
-//! reads. Thread pointers and the DTV follow the x86-64 glibc layout.
+//! reads. The target libc ABI determines the layout of thread-local storage.
 
+mod layout;
 mod protocol;
 mod tls;
 
@@ -25,6 +26,7 @@ use crate::elf::{
 use crate::proc_maps::{open_mapped_file, proc_maps_entries_iter, ProcMapEntry};
 use crate::{ProcessMemory, RemoteAddress, TraceContext};
 
+use layout::{Architecture, ThreadLayout};
 use protocol::{read_record, ProcessContext};
 use tls::{TlsAccess, TlsLocation};
 
@@ -52,7 +54,13 @@ enum Discovery {
     Pending {
         retry_at: Instant,
     },
-    Resolved(TlsLocation),
+    Resolved(ThreadVariable),
+}
+
+#[derive(Clone, Copy, Debug)]
+struct ThreadVariable {
+    location: TlsLocation,
+    layout: ThreadLayout,
 }
 
 impl ThreadContextReader {
@@ -82,25 +90,30 @@ impl ThreadContextReader {
 
     /// Read the active span of the thread whose thread pointer is `thread_pointer`.
     pub fn read<P: ProcessMemory>(&self, memory: &P, thread_pointer: u64) -> Option<TraceContext> {
-        let Discovery::Resolved(location) = self.discovery else {
+        let Discovery::Resolved(variable) = self.discovery else {
             return None;
         };
-        let variable = location.variable_address(memory, thread_pointer)?;
-        read_record(memory, variable)
+        let address =
+            variable
+                .location
+                .variable_address(memory, thread_pointer, variable.layout)?;
+        read_record(memory, address)
     }
 
-    fn resolve<P: ProcessMemory>(&mut self, memory: &P) -> Option<TlsLocation> {
+    /// Read the span for a target pthread handle, as stored in CPython's thread_id.
+    /// Returns None until both the TLS location and the target pthread layout are known.
+    pub fn read_pthread<P: ProcessMemory>(&self, memory: &P, pthread: u64) -> Option<TraceContext> {
+        let Discovery::Resolved(variable) = self.discovery else {
+            return None;
+        };
+        self.read(memory, pthread.checked_add(variable.layout.pthread_to_tp)?)
+    }
+
+    fn resolve<P: ProcessMemory>(&mut self, memory: &P) -> Option<ThreadVariable> {
         let maps = std::fs::read_to_string(format!("/proc/{}/maps", memory.pid())).ok()?;
         let entries: Vec<ProcMapEntry> = proc_maps_entries_iter(&maps)
             .filter_map(Result::ok)
             .collect();
-        // musl's DTV has a different layout.
-        if entries
-            .iter()
-            .any(|entry| entry.name().contains("/ld-musl-"))
-        {
-            return None;
-        }
         let has_schema = entries
             .iter()
             .filter(|entry| PROCESS_CONTEXT_NAMES.contains(&entry.name()))
@@ -117,34 +130,24 @@ impl ThreadContextReader {
         &mut self,
         memory: &P,
         entries: &[ProcMapEntry],
-    ) -> Option<TlsLocation> {
+    ) -> Option<ThreadVariable> {
         for entry in entries {
             let identity = (entry.device, entry.inode);
-            if entry.file_offset != 0
-                || entry.inode == 0
-                || self.images_without_variable.contains(&identity)
-            {
+            if self.images_without_variable.contains(&identity) {
                 continue;
             }
-            let Some(path) = entry.path() else {
+            let Some(image) = mapped_image(memory, entry) else {
                 continue;
             };
-            let range = entry.address_range.start as u64..entry.address_range.end as u64;
-            let Ok(file) = open_mapped_file(memory.pid().as_raw(), path, range.clone(), identity)
-            else {
-                continue;
-            };
-            // SAFETY: loaded images are immutable while their read-only mapping is used.
-            let Ok(image) = (unsafe { Mmap::map(&file) }) else {
-                continue;
-            };
-            let Some((access, elf)) = Elf::parse(&image)
-                .ok()
-                .and_then(|elf| Some((TlsAccess::find(&elf)?, elf)))
-            else {
+            let Some((elf, arch, access)) = Elf::parse(&image).ok().and_then(|elf| {
+                let arch = Architecture::from_elf(&elf)?;
+                let access = TlsAccess::find(&elf, arch)?;
+                Some((elf, arch, access))
+            }) else {
                 self.images_without_variable.insert(identity);
                 continue;
             };
+            let range = entry.address_range.start as u64..entry.address_range.end as u64;
             let segments = collect_load_segments(&elf);
             let Some(bias) = compute_vma_bias_for_mapping_strict_pagesz(
                 &segments,
@@ -155,16 +158,32 @@ impl ThreadContextReader {
             ) else {
                 continue;
             };
-            let end = segments
-                .iter()
-                .map(|segment| segment.p_vaddr + segment.p_memsz)
-                .max()
-                .unwrap_or(0);
+            let end = segments.iter().try_fold(0, |end, segment| {
+                Some(end.max(segment.p_vaddr.checked_add(segment.p_memsz)?))
+            })?;
+            let layout = ThreadLayout::detect(memory, entries, arch, access)?;
             // The loader may not have relocated the slot yet; try again later.
-            return access.locate(memory, bias, bias..bias.wrapping_add(end));
+            let location = access.locate(memory, bias, bias..bias.checked_add(end)?, layout)?;
+            return Some(ThreadVariable { location, layout });
         }
         None
     }
+}
+
+fn mapped_image(memory: &impl ProcessMemory, entry: &ProcMapEntry) -> Option<Mmap> {
+    if entry.file_offset != 0 || entry.inode == 0 {
+        return None;
+    }
+    let range = entry.address_range.start as u64..entry.address_range.end as u64;
+    let file = open_mapped_file(
+        memory.pid().as_raw(),
+        entry.path()?,
+        range,
+        (entry.device, entry.inode),
+    )
+    .ok()?;
+    // SAFETY: loaded images are immutable while their read-only mapping is used.
+    unsafe { Mmap::map(&file) }.ok()
 }
 
 fn read<T: Pod>(memory: &impl ProcessMemory, address: u64) -> Option<T> {
