@@ -9,6 +9,11 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Read sets and frozensets on free-threaded CPython 3.13 when the runtime omits
+  the set offsets.
+
 ## 0.17.1 - 2026-11-26
 
 ### Added
