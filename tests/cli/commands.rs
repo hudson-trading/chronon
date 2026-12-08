@@ -1792,6 +1792,21 @@ while True:
 
         assert_chronon_success(&output, "Dump core command");
         assert_dump_header_reports_test_script_cmdline(&output, "Core dump header");
+
+        let output = run_chronon(&[
+            "dump",
+            "--core",
+            core_path.to_str().unwrap(),
+            "--native-only",
+            "--json",
+        ]);
+        assert_chronon_success(&output, "native-only JSON core dump");
+        let dump: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(dump.get("pid"), Some(&serde_json::Value::Null));
+        let threads = dump["interpreters"][0]["threads"].as_array().unwrap();
+        let mut frames = threads.iter().flat_map(|t| t["frames"].as_array().unwrap());
+        assert!(frames.clone().any(|f| f["kind"] == "native"));
+        assert!(frames.all(|f| f["kind"] == "native" || f["file"].is_null()));
     }
 
     #[test]
@@ -1907,6 +1922,26 @@ parent_worker()
             combined.contains(&format!("PID {child_pid} (child 1/1 of {})", fixture.pid())),
             "Subprocess dump should show the child's lineage.\nGot: {preview}"
         );
+
+        let pid = fixture.pid().to_string();
+        let output = run_chronon(&["dump", &pid, "--subprocesses", "--json"]);
+        assert_chronon_success(&output, "subprocess JSON dump");
+        let stdout = std::str::from_utf8(&output.stdout).unwrap();
+        let mut records = stdout
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap());
+        for (pid, name) in [
+            (fixture.pid(), "parent_worker"),
+            (child_pid, "child_worker"),
+        ] {
+            let record = records.next().unwrap();
+            assert_eq!(record["pid"], pid);
+            let frames = record["interpreters"][0]["threads"][0]["frames"]
+                .as_array()
+                .unwrap();
+            assert!(frames.iter().any(|frame| frame["function"] == name));
+        }
+        assert!(records.next().is_none());
     }
 
     #[test]

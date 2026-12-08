@@ -17,7 +17,7 @@ use super::live::{finish_dump_report, handle_dump_collection_error};
 use super::model::{core_file_cmdline, trace_unwinder_initialized, DumpHeader};
 #[cfg(target_os = "linux")]
 use super::render::CollectNativeDump;
-use super::{DumpOptions, DumpTarget};
+use super::{DumpFormat, DumpOptions, DumpTarget};
 
 pub(super) fn dispatch_dump(
     out: &mut impl Write,
@@ -46,12 +46,14 @@ pub(super) fn dispatch_dump(
                 native_only = opts.capture.native_only(),
                 "core file dump requested"
             );
-            writeln!(
-                out,
-                "{} Opening core file: {}",
-                symbols::BULLET.cyan(),
-                core_path.display().to_string().yellow().bold()
-            )?;
+            if matches!(opts.display.format, DumpFormat::Text) {
+                writeln!(
+                    out,
+                    "{} Opening core file: {}",
+                    symbols::BULLET.cyan(),
+                    core_path.display().to_string().yellow().bold()
+                )?;
+            }
 
             #[cfg(target_os = "linux")]
             {

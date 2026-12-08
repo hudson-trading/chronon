@@ -421,6 +421,7 @@ One of these is required:
 | `--no-source` | off | Do not display source code context alongside frames |
 | `--source-context <LINES>` | `0` | Source lines to show before and after the active line (`0` = active line only) |
 | `--opcodes` | off | Show bytecode opcodes for Python frames |
+| `--json` | off | Write one JSON object per dumped process instead of text. See [JSON output](#json-output). |
 | `--syscalls` | off | Show the Linux syscall each thread is blocked in, resolving resources and paths when possible. Live processes only. |
 | `--show-importlib` | off | Show the raw `_find_and_load_unlocked` bootstrap tower instead of the default `<import foo.bar>` synthetic frames. |
 | `--blocking` | off | Suspend threads during the dump for consistent snapshots |
@@ -487,6 +488,31 @@ The dump command prints to stdout. For each thread, it shows:
 - Bytecode opcodes for Python frames (with `--opcodes`)
 - Blocking syscalls and resolved resources (with `--syscalls`, Linux only)
 
+### JSON output
+
+`chronon dump --json` writes one JSON object per process on stdout. With
+`--subprocesses`, each descendant that Chronon can dump gets a separate line.
+Diagnostics go to stderr. The JSON contains source positions without source text.
+
+Each record has `version` (currently 1), `pid` (null for core files),
+`command_line`, `python_version`, `complete`, and `interpreters`. A new field
+or enum value can appear within version 1. Removing a field or changing its
+meaning requires a new version.
+
+- Each interpreter has an `interpreter_id` and `threads`. A native-only group
+  has a null ID. In hybrid mode, the first group can include native threads.
+- Each thread has its OS `thread_id`, `status` flags, `syscall`,
+  `incomplete_reason`, `native_frames_unavailable`, and `frames`, innermost first.
+  `incomplete_reason` is null or a diagnostic message whose wording can change.
+  `complete` describes stack collection. An individual Python stack can be partial.
+- Python frames have `kind` set to `python` and include `function`, `file`,
+  `line`, `end_line`, `column`, and `end_column`. Columns are zero-based UTF-8
+  byte offsets. On real frames, `--opcodes` adds `opcode` and `opcode_name`.
+  Unknown positions and opcodes are null.
+- Native frames have `kind` set to `native` and include `function`, `module`,
+  hexadecimal `pc`, `file`, `line`, and a one-based `column`. The byte `offset`
+  starts at the module base (`offset_origin` is `module`) or function entry
+  (`function`). Both fields are null if the base is unknown.
 
 ### Examples
 
@@ -514,6 +540,9 @@ chronon dump --pid 12345 --source-context 4
 
 # Show bytecode opcodes in frame headers
 chronon dump --pid 12345 --opcodes
+
+# Machine-readable stacks
+chronon dump --pid 12345 --json | jq '.interpreters[].threads[].frames[0].function'
 
 # Show where threads are blocked in the kernel
 chronon dump --pid 12345 --syscalls

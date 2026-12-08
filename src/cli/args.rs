@@ -704,6 +704,10 @@ pub(crate) struct DumpArgs {
     #[arg(long, conflicts_with = "native_only", help_heading = "Display")]
     pub(crate) opcodes: bool,
 
+    /// Write one JSON object per dumped process instead of text
+    #[arg(long, conflicts_with = "locals", help_heading = "Display")]
+    pub(crate) json: bool,
+
     /// Show the Linux syscall each thread is blocked in, resolving resources and paths
     #[cfg_attr(
         target_os = "linux",
@@ -870,6 +874,11 @@ impl DumpArgs {
                 no_source: self.no_source,
                 source_context: self.source_context,
                 syscalls: self.syscalls,
+                format: if self.json {
+                    commands::dump::DumpFormat::Json
+                } else {
+                    commands::dump::DumpFormat::Text
+                },
             },
             capture: CaptureOptions::for_dump(
                 self.base,

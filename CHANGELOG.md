@@ -9,6 +9,10 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ## [Unreleased]
 
+### Added
+
+- `chronon dump --json` writes the dump as one JSON object per process.
+
 ### Fixed
 
 - Preserve the source filename and frame locals in dumps of Python files named `~`.
