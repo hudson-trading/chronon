@@ -182,12 +182,12 @@ impl CallerPrefix {
         // Short caller lists cost less to gather than to allocate and keep.
         if self.visible <= 8 {
             output.extend(indices);
-        } else {
-            if self.ids.is_empty() {
-                self.ids = indices.collect();
-            }
-            output.extend_from_slice(&self.ids);
+            return;
         }
+        if self.ids.is_empty() {
+            self.ids = indices.collect();
+        }
+        output.extend_from_slice(&self.ids);
     }
 }
 
@@ -328,19 +328,19 @@ fn update_cached_stack(
     } else {
         0
     };
-    let mut visible_callers = frame_indices.len();
+    let mut visible_callers = callers_len;
     for (raw_index, frame) in frame_list
         .iter_all_flamegraph_order()
         .enumerate()
         .skip(skip)
     {
         if preprocessor.skip_frame(filters, &frame) {
+            if raw_index < callers_len {
+                visible_callers -= 1;
+            }
             continue;
         }
 
-        if raw_index < callers_len {
-            visible_callers += 1;
-        }
         if !rebuilding {
             let frame_index = frame_indices.len();
             if let Some(cached) = cached_stack.frames.get(frame_index) {
