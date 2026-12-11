@@ -11,6 +11,7 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ### Added
 
+- Add OpenTelemetry span labels to Pyroscope samples for Linux targets that use ARM64 glibc, ARM64 musl, or x86-64 musl.
 - `chronon dump --json` writes the dump as one JSON object per process. The
   output includes the structured values that `--locals` reads.
 
