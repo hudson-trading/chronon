@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/hudson-trading/chronon/main/images/logo.png" alt="" width="128">
+  <img src="https://raw.githubusercontent.com/hudson-trading/chronon/main/images/logo.png" alt="Chronon" width="400">
 </p>
 
 <h1 align="center">Chronon</h1>
