@@ -190,7 +190,7 @@ Binary output also works with `chronon replay`.
 Profile and merge a subprocess tree with a label from the target's environment:
 
 ```bash
-chronon run --subprocesses --merge --label-from-env JOB_ID -- python3 worker.py
+chronon run --subprocesses --merge -f binary --label-from-env JOB_ID -- python3 worker.py
 ```
 
 See the [tutorial](https://hudson-trading.github.io/chronon/guide/tutorial/)

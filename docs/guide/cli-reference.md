@@ -59,7 +59,7 @@ For practical guidance about the modes `wall`, `cpu`, `gil`, `all`, and
 |--------|---------|-------------|
 | `--rate <RATE>`, `-r <RATE>` | `100` | Sample rate per captured thread. Values: `100`, `1k`, `10k`, `100k`, `1m`, decimals like `12.3k`, or `0`/`max` for maximum |
 | `--duration <DURATION>`, `-d <DURATION>` | `0` | Profiling duration. Accepts unit suffixes: `30`, `30s`, `1.5m`, `250ms`, `2h`. Bare numbers are seconds. `0` means until exit or Ctrl+C |
-| `--mode <MODE>` | `wall` | Sampling mode: `wall`, `cpu`, `gil`, `all`, `exception` |
+| `--mode <MODE>` | `wall` | Sampling mode: `wall`, `cpu`, `gil`, `all`, `exception`. For Gecko output, omit `--mode` or use `--mode wall`. With `--perf`, omit `--mode` for all formats. |
 | `--blocking` | off | Suspend threads during each sample for consistent snapshots |
 | `--syscalls` | off | On Linux, add the current blocked syscall as a synthetic leaf frame, resolving resources and paths when possible |
 
@@ -79,7 +79,7 @@ Firefox Profiler shows it beneath the captured stack.
 A conventional flamegraph with its root at the bottom shows it as the top band.
 
 The target and Chronon must use the same Linux syscall ABI.
-The flag conflicts with `--gecko-skip-idle`, which discards the blocked samples that this feature records.
+The flag conflicts with `--mode cpu` and `--gecko-skip-idle`. Both can discard blocked samples.
 
 
 ### Stack options
@@ -166,7 +166,7 @@ For format-specific workflow details, see
 | `--format <FORMAT>`, `-f <FORMAT>` | `flamegraph` | Output format: `flamegraph`, `binary`, `gecko`, `speedscope`, `chrometrace`, `stackcollapse`, `pprof`, `pyroscope`. Repeat once to combine one local format with Pyroscope. |
 | `--output <FILE>`, `-o <FILE>` | auto | Output file path. Default: `profile.<ext>` |
 | `--binary-compression <BOOL>` | `true` | Enable/disable zstd compression for `binary` output |
-| `--gecko-skip-idle` | off | Skip idle threads in Gecko output |
+| `--gecko-skip-idle` | off | Skip idle stack samples in Gecko output. Keep thread-state markers |
 | `--full-filenames` | off | Show full file paths instead of basenames in output (useful when disambiguating identically-named files across packages) |
 | `--label <KEY=VALUE>` | none | Attach a label to the captured profile. Repeat for several. |
 | `--label-from-env <[LABEL=]ENV_VAR>` | none | Attach a label whose value is read from the target process's environment. `RANK` names the label after the variable. `rank=SLURM_PROCID` renames it. Unset variables are skipped. Repeat for several. |
@@ -249,7 +249,7 @@ For recursive child-process behavior and output naming, see
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--subprocesses` | off | Track and profile the whole process tree below the target. This includes Python processes started through non-Python launchers. Normal sampling writes one output per child. Perf mode includes child samples in the same output. |
-| `--merge` | off | Merge a subprocess tree into one final profile (requires `--subprocesses`) |
+| `--merge` | off | Merge a subprocess tree into one profile. Requires `--subprocesses` and one format: `binary`, `gecko`, `speedscope`, `chrometrace`, or `pprof` |
 | `--merge-downsample <N>` | off | Keep every Nth logical sample per process in merged output (requires `--merge`) |
 | `--poll-interval <DURATION>` | `500ms` | How often to scan for new child processes. Accepts unit suffixes (`500ms`, `1s`). Bare numbers are milliseconds. |
 | `--startup-timeout <DURATION>` | `500ms` | How long to poll for the target's Python runtime to become discoverable. Accepts unit suffixes. Bare numbers are milliseconds. |
