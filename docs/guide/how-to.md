@@ -1068,8 +1068,9 @@ undercount samples. A selection strictly between them counts no samples from the
 
 !!! note
 
-    Gecko output collects thread state metadata (GIL, CPU, GC) regardless of `--mode`.
-    Firefox Profiler uses these flags for its timeline markers.
+    Gecko output requires the default wall mode. Chronon collects full
+    thread-state data internally so Firefox Profiler can show GIL, CPU,
+    and GC timeline markers.
 
 ---
 

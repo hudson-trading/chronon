@@ -346,8 +346,8 @@ chronon run -- python3 pipeline.py
 # Attach to a running Jupyter kernel for 60 seconds
 chronon run --pid 12345 --duration 60
 
-# CPU mode with hybrid stacks, output to Firefox Profiler
-chronon run --pid 12345 --mode cpu --native --format gecko -o profile.gecko.json
+# Hybrid stacks, output to Firefox Profiler
+chronon run --pid 12345 --native --format gecko -o profile.gecko.json
 
 # Profile at 10k samples/sec per captured thread for 30 seconds
 chronon run --pid 12345 --rate 10k --duration 30
@@ -362,7 +362,7 @@ chronon run --subprocesses -- python3 parallel_etl.py
 chronon run --native-only -- /usr/bin/myapp arg1 arg2
 
 # GIL contention analysis on a training loop
-chronon run --pid 12345 --mode gil --duration 60 --format gecko -o gil.gecko.json
+chronon run --pid 12345 --duration 60 --format gecko -o gil.gecko.json
 
 # FIFO control channel (fire-and-forget commands)
 chronon run --control fifo:/tmp/chronon-ctl -- python3 app.py
