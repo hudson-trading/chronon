@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/hudson-trading/chronon/main/images/logo.png" alt="" width="128">
+  <img src="https://raw.githubusercontent.com/hudson-trading/chronon/main/images/logo.png" alt="Chronon" width="400">
 </p>
 
 <h1 align="center">Chronon</h1>
@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hudson-trading/chronon/actions/workflows/test.yml?query=branch%3Amain+event%3Apush"><img src="https://img.shields.io/github/check-runs/hudson-trading/chronon/main?nameFilter=CI%20success&amp;label=tests" alt="Tests on main"></a>
+  <a href="https://github.com/hudson-trading/chronon/actions/workflows/test.yml?query=branch%3Amain+event%3Apush"><img src="https://github.com/hudson-trading/chronon/actions/workflows/test.yml/badge.svg?branch=main&amp;event=push" alt="Tests on main"></a>
   <a href="https://github.com/hudson-trading/chronon/actions/workflows/docs-pages.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/hudson-trading/chronon/docs-pages.yml?branch=main&amp;label=docs" alt="Documentation build"></a>
   <a href="https://github.com/hudson-trading/chronon/actions/workflows/release.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/hudson-trading/chronon/release.yml?branch=main&amp;label=release" alt="Release workflow"></a>
   <a href="https://pypi.org/project/chronon-profiler/"><img src="https://img.shields.io/pypi/v/chronon-profiler?label=PyPI" alt="PyPI"></a>
