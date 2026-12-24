@@ -369,7 +369,7 @@ dependencies = [
  "crc32fast",
  "flate2",
  "framehop-stackpulse",
- "gimli 0.34.0",
+ "gimli 0.34.1",
  "goblin",
  "gsym-cache",
  "gsym-rs",
@@ -949,7 +949,7 @@ dependencies = [
  "arrayvec",
  "cfg-if",
  "fallible-iterator",
- "gimli 0.34.0",
+ "gimli 0.34.1",
  "macho-unwind-info",
  "pe-unwind-info",
 ]
@@ -1110,9 +1110,9 @@ dependencies = [
 
 [[package]]
 name = "gimli"
-version = "0.34.0"
+version = "0.34.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10"
+checksum = "2b83c778dfa203a4d6e56e6669997027f9ff599f84068cb77b1384f4f2a6628b"
 dependencies = [
  "stable_deref_trait",
 ]
@@ -1154,7 +1154,7 @@ checksum = "6a9564c8266c7238f590964ea02b14237b809bd9d202572fd540bcf3cd3063bd"
 dependencies = [
  "crc32fast",
  "debuginfod",
- "gimli 0.34.0",
+ "gimli 0.34.1",
  "hashbrown 0.17.2",
  "hex",
  "lzma-rs",
@@ -3036,7 +3036,7 @@ checksum = "ffe3db5568aec05523024f32a7a587d0bc4dcdbe0f030b641bccc0b5f881d7f3"
 dependencies = [
  "bitflags",
  "framehop-stackpulse",
- "gimli 0.34.0",
+ "gimli 0.34.1",
  "goblin",
  "integer-encoding",
  "libc",
@@ -3060,7 +3060,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dccc127699f0f00f20d1332d49fee38bd34124a1c9c46067b133154bf52401ea"
 dependencies = [
  "framehop-stackpulse",
- "gimli 0.34.0",
+ "gimli 0.34.1",
  "goblin",
  "libc",
  "memchr",
