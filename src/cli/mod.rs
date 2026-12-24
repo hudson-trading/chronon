@@ -189,9 +189,9 @@ Examples:
 
     /// Replay a binary profile into different output formats
     ///
-    /// Read a `.bin` or `.chronon` profile and convert it to flamegraph SVG,
-    /// speedscope JSON, or Firefox Profiler JSON as if the session were still
-    /// live.
+    /// Read a `.bin` or `.chronon` profile and convert it to any Chronon output
+    /// format, such as flamegraph SVG, speedscope JSON, or Firefox Profiler
+    /// JSON, as if the session were still live.
     ///
     /// Examples:
     ///   chronon replay profile.bin                              # flamegraph SVG

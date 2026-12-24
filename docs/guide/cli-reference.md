@@ -593,8 +593,10 @@ capture once with `--format binary` (fastest, lowest overhead) and
 produce multiple visualizations later without another capture.
 
 ```
-chronon replay <INPUT> [OPTIONS]
+chronon replay [OPTIONS] <INPUTS>...
 ```
+
+Each input is a binary profile file or a directory to search for them.
 
 The current reader accepts only binary format v5. For older captures, use
 the Chronon version that created the file. See

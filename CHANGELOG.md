@@ -19,6 +19,8 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 - Correct the Gecko examples and notes that combined `--format gecko` with an
   explicit non-wall `--mode`.
+- Correct the `chronon replay` help text, which listed only three of its output
+  formats, and its usage line in the CLI reference, which showed a single input.
 - Preserve the source filename and frame locals in dumps of Python files named `~`.
 - Read sets and frozensets on free-threaded CPython 3.13 when the runtime omits
   the set offsets.
