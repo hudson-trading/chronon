@@ -377,7 +377,7 @@ dependencies = [
  "mach2",
  "memmap2",
  "nix 0.32.0",
- "object 0.41.0",
+ "object 0.41.1",
  "rustc-hash",
  "scroll 0.13.0",
  "smallvec",
@@ -492,7 +492,7 @@ dependencies = [
  "mach2",
  "memchr",
  "memmap2",
- "object 0.41.0",
+ "object 0.41.1",
  "regex",
  "rustc-hash",
  "serde",
@@ -1148,9 +1148,9 @@ dependencies = [
 
 [[package]]
 name = "gsym-rs"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a9564c8266c7238f590964ea02b14237b809bd9d202572fd540bcf3cd3063bd"
+checksum = "72305543edbc403c09952176e822ab6fdb659292abc7305df514fe24ebee3e7d"
 dependencies = [
  "crc32fast",
  "debuginfod",
@@ -1160,7 +1160,7 @@ dependencies = [
  "lzma-rs",
  "memchr",
  "memmap2",
- "object 0.40.0",
+ "object 0.41.1",
  "smallvec",
  "thiserror 2.0.21",
  "zerocopy",
@@ -1957,11 +1957,13 @@ dependencies = [
 
 [[package]]
 name = "object"
-version = "0.41.0"
+version = "0.41.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "11dbdb66876026054e4ffc8d757d862bdf5df5aebd5c0b95a41f17832a94f7d2"
+checksum = "61d294bc254b94d6535104c15fed6c315463ff2fd097f2c8ee4786c70431001b"
 dependencies = [
+ "flate2",
  "memchr",
+ "ruzstd 0.9.1",
 ]
 
 [[package]]
