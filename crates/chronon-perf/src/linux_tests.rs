@@ -41,6 +41,16 @@ fn perf_map_cleanup_defers_removal_until_process_is_gone() {
 }
 
 #[test]
+fn recording_poll_stops_at_the_requested_duration() {
+    let ms = Duration::from_millis;
+    assert_eq!(recording_poll_timeout(Duration::ZERO, ms(250)), ms(100));
+    assert_eq!(recording_poll_timeout(ms(250), ms(100)), ms(100));
+    assert_eq!(recording_poll_timeout(ms(250), ms(249)), ms(1));
+    assert_eq!(recording_poll_timeout(ms(250), ms(250)), Duration::ZERO);
+    assert_eq!(recording_poll_timeout(ms(250), ms(251)), Duration::ZERO);
+}
+
+#[test]
 fn recording_interrupt_is_consumed_without_erasing_a_later_interrupt() {
     let running = AtomicBool::new(false);
 

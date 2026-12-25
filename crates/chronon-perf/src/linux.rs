@@ -350,6 +350,15 @@ fn resolve_stack_size(requested: Option<u32>) -> Result<u32> {
     }
 }
 
+fn recording_poll_timeout(duration: Duration, elapsed: Duration) -> Duration {
+    const POLL_INTERVAL: Duration = Duration::from_millis(100);
+    if duration.is_zero() {
+        POLL_INTERVAL
+    } else {
+        POLL_INTERVAL.min(duration.saturating_sub(elapsed))
+    }
+}
+
 fn run_recording_loop(
     recorder: &mut PerfRecorder,
     running: &AtomicBool,
@@ -367,8 +376,8 @@ fn run_recording_loop(
             }
         }
 
-        if take_recording_interrupt(running) || (!duration.is_zero() && start.elapsed() >= duration)
-        {
+        let timeout = recording_poll_timeout(duration, start.elapsed());
+        if take_recording_interrupt(running) || timeout.is_zero() {
             return Ok(RecordingLoopOutcome {
                 exit_status,
                 stopped: true,
@@ -378,7 +387,7 @@ fn run_recording_loop(
         if services.worker_error.load(Ordering::SeqCst) {
             return Err(OutputWorkerFailed.into());
         }
-        let activity = recorder.poll(Duration::from_millis(100))?;
+        let activity = recorder.poll(timeout)?;
         emit_progress(
             services.progress,
             PerfProgressPhase::Recording,
