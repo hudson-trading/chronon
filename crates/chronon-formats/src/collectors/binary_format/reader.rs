@@ -398,6 +398,17 @@ impl ReplayCursor {
     /// Returned slices expire at the next call. Discard the cursor after an
     /// error.
     pub fn next_record(&mut self) -> Option<Result<ReplayRecordRef<'_>>> {
+        self.next_record_with_stream()
+            .map(|result| result.map(|(_, record)| record))
+    }
+
+    /// Decode a record and return its block-local stream index.
+    ///
+    /// A repeat uses the stack from the last single record at this index.
+    /// Indices can change owners between blocks. Each block starts each
+    /// stream with a single record, even when the thread is unchanged.
+    /// Slices expire at the next call. Discard the cursor after an error.
+    pub fn next_record_with_stream(&mut self) -> Option<Result<(usize, ReplayRecordRef<'_>)>> {
         let kind = match self.primed.take() {
             Some(kind) => kind,
             None => match self.core.decode_next_record()? {
@@ -405,7 +416,7 @@ impl ReplayCursor {
                 Err(e) => return Some(Err(e)),
             },
         };
-        Some(Ok(self.core.record(kind)))
+        Some(Ok((self.core.current_stream, self.core.record(kind))))
     }
 }
 

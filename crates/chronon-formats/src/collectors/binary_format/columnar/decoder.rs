@@ -25,7 +25,7 @@ pub(in super::super) struct BlockDecoder {
     compression: bool,
     // A decoded batch belongs to one stream and shares its unchanged stack.
     // Sample iteration consumes the batch before decoding another record.
-    current_stream: usize,
+    pub(in super::super) current_stream: usize,
     decoded: Vec<DecodedSample>,
     decoded_pos: usize,
     pub(super) stack_cache: FxHashMap<(usize, usize), Vec<u32>>,
