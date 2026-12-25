@@ -17,6 +17,8 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ### Fixed
 
+- On Linux, Chronon could attribute samples in a native function to an unrelated
+  `@plt` symbol when the program stored function pointers in global data.
 - Keep tracking a subprocess that still shares its parent's memory when `kcmp`
   is unavailable (for example under Docker's default seccomp profile), instead
   of attaching to the parent's interpreter in its place.

@@ -40,7 +40,7 @@ flate2 = { version = "1", features = ["zlib-rs"] }
 framehop = { package = "framehop-stackpulse", version = "0.17.2" }
 object.workspace = true
 tokio = { version = "1.38", features = ["rt", "io-util", "sync", "time", "net"] }
-wholesym = { package = "wholesym-stackpulse", version = "0.1.0", features = ["api"] }
+wholesym = { package = "wholesym-stackpulse", version = "0.1.1", features = ["api"] }
 
 [dev-dependencies]
 tempfile = "3.10"

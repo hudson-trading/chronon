@@ -2757,9 +2757,9 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "samply-api-stackpulse"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eba8a90c1ddb5c7f768e7655a3a41fd224f0599932a9d6303ed87678010aa848"
+checksum = "991ba6eaaf660513d6225bbbef93c631732e6668ff7253ac959c59fdba00bf9f"
 dependencies = [
  "samply-debugid-stackpulse",
  "samply-symbols-stackpulse",
@@ -2774,9 +2774,9 @@ dependencies = [
 
 [[package]]
 name = "samply-debugid-stackpulse"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "006546c4b8adfb149097043e1c47b96d710e893c4f0fdfe73289e0a1d02b9fde"
+checksum = "0f1d454159a620c09e573f4cdfc29631910ba321a1fe6843bcfcb9dd5caf8339"
 dependencies = [
  "debugid",
  "uuid",
@@ -2784,9 +2784,9 @@ dependencies = [
 
 [[package]]
 name = "samply-object-stackpulse"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09fae814943eaa6d4e9f61ce0b4f92214c6ae22b35fe95ef3fcfd2adbdefba21"
+checksum = "40d2507daaa22cedde076d5c4dd8afcaa80d4d5f94a3851736637ed2ebc39e43"
 dependencies = [
  "debugid",
  "object 0.39.1",
@@ -2796,9 +2796,9 @@ dependencies = [
 
 [[package]]
 name = "samply-symbols-stackpulse"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bb4936c06d131c23917327b073c849a8da5d63f4ce3a462a25fe7485ff7140c4"
+checksum = "780dfb69bd7b21f0b7f30b2ce8ea63b98c2104806ad3d8e3b3aec4b126289929"
 dependencies = [
  "addr2line",
  "bitflags",
@@ -3796,9 +3796,9 @@ dependencies = [
 
 [[package]]
 name = "wholesym-stackpulse"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82ebf6f8e3ad01fee74565c1483a9fdbe91b9cb3ac395a7524fe78f69b1989c9"
+checksum = "f103588e8c83d0c96ca46c5fdbbed5c41b280cfc9c3835218152855ed320c5af"
 dependencies = [
  "bytes",
  "core-foundation",
