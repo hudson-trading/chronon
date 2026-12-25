@@ -201,9 +201,6 @@ impl<'p, Progress: FnMut(u64)> ReplayDriver<'p, Progress> {
     }
 
     fn remember_stack(&mut self, stream: usize, stack: Option<PreparedStackId>) {
-        if stream >= STACK_CACHE_LIMIT {
-            return;
-        }
         if self.stream_stacks.len() <= stream {
             self.stream_stacks.resize(stream + 1, None);
         }

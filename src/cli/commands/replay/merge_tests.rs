@@ -252,6 +252,27 @@ fn single_and_merged_replay_share_record_ingestion() {
 }
 
 #[test]
+fn repeat_after_stack_cache_reset_prepares_the_stack_again() {
+    let dir = TempDir::new().expect("tempdir");
+    let spool = dir.path().join("reset.bin");
+    let status = ThreadStatus::ON_CPU;
+    let mut samples = vec![(1, 1, 1_000_000, status, "first")];
+    // Fill the prepared stack cache on another thread without changing thread 1.
+    let names: Vec<_> = (0..16_384).map(|i| i.to_string()).collect();
+    for (time, name) in (1_000_001..).zip(&names) {
+        samples.push((1, 2, time, status, name));
+    }
+    samples.push((1, 1, 1_020_000, status, "first"));
+    write_binary_spool(&spool, &samples).expect("write spool");
+
+    let reader = ProfileReader::open(&spool).expect("open spool");
+    let frames = FrameTableBuilder::default().build(&reader).expect("frames");
+    let output = binary_replay(&dir.path().join("output.bin"));
+    let replay = replay_with_collector_hidden(&reader, &frames, output).expect("replay");
+    assert_eq!(replay.sample_count(), samples.len() as u64);
+}
+
+#[test]
 fn merged_replay_downsamples_per_process_with_stride() {
     let temp_dir = TempDir::new().expect("tempdir");
     let spool_a = temp_dir.path().join("a.bin");
