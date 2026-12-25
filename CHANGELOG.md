@@ -17,6 +17,9 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ### Fixed
 
+- Keep tracking a subprocess that still shares its parent's memory when `kcmp`
+  is unavailable (for example under Docker's default seccomp profile), instead
+  of attaching to the parent's interpreter in its place.
 - Correct the Gecko examples and notes that combined `--format gecko` with an
   explicit non-wall `--mode`.
 - Correct the `chronon replay` help text, which listed only three of its output
@@ -24,6 +27,12 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 - Preserve the source filename and frame locals in dumps of Python files named `~`.
 - Read sets and frozensets on free-threaded CPython 3.13 when the runtime omits
   the set offsets.
+- `chronon run --subprocesses` profiles child processes on Linux when
+  `ptrace_scope` is 1, the default on Ubuntu. Every child failed with
+  `attach failed: permission denied`. `--blocking`, `--native`, `--native-only`,
+  and `--syscalls` still need more privileges there.
+- On Linux, `--subprocesses` could profile the parent in place of a Python child
+  that had not called `exec` yet. Chronon now waits for the `exec`.
 
 ## 0.17.1 - 2026-11-26
 

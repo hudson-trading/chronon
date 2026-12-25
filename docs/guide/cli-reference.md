@@ -596,7 +596,8 @@ produce multiple visualizations later without another capture.
 chronon replay [OPTIONS] <INPUTS>...
 ```
 
-Each input is a binary profile file or a directory to search for them.
+Without `--merge`, pass one binary profile file. With `--merge`, inputs can be
+files or directories.
 
 The current reader accepts only binary format v5. For older captures, use
 the Chronon version that created the file. See
