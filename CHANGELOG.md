@@ -20,8 +20,9 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ### Changed
 
-- On Linux, `chronon run --perf` reuses common caller frames to reduce the
-  cost of recording repeated stacks.
+- On Linux, `chronon run --perf` reduces the cost of recording repeated
+  stacks by reusing common caller frames and skipping hash lookups for
+  consecutive stack nodes.
 
 ### Fixed
 

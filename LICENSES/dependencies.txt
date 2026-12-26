@@ -1277,10 +1277,10 @@ Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/stable_deref_trait/stable_deref_trait-1.2.1.crate
 
-stackpulse 0.12.4
+stackpulse 0.12.5
 Declared license: MIT
 Included license terms: MIT
-Source: https://static.crates.io/crates/stackpulse/stackpulse-0.12.4.crate
+Source: https://static.crates.io/crates/stackpulse/stackpulse-0.12.5.crate
 
 stackpulse-jit 0.1.2
 Declared license: MIT
@@ -4945,7 +4945,7 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 MIT
-Packages: samply-api-stackpulse 0.1.1, samply-debugid-stackpulse 0.1.1, samply-object-stackpulse 0.1.1, samply-symbols-stackpulse 0.1.1, stackpulse 0.12.4, stackpulse-jit 0.1.2, symsrv 0.5.6
+Packages: samply-api-stackpulse 0.1.1, samply-debugid-stackpulse 0.1.1, samply-object-stackpulse 0.1.1, samply-symbols-stackpulse 0.1.1, stackpulse 0.12.5, stackpulse-jit 0.1.2, symsrv 0.5.6
 License source (samply-api-stackpulse 0.1.1, samply-debugid-stackpulse 0.1.1, samply-object-stackpulse 0.1.1, samply-symbols-stackpulse 0.1.1): https://github.com/mstange/samply/blob/1920bd32c569de5650d1129eb035f43bd28ace27/LICENSE-MIT
 License text from the locked source package.
 
