@@ -122,6 +122,7 @@ impl Drop for SpoolDir {
 /// Keeps the first spool write failure so later operations cannot resume after
 /// an unknown amount of data reached disk.
 struct WriterPool {
+    record_bytes: Vec<u8>,
     writers: HashMap<PathBuf, BufWriter<File>>,
     failure: Option<Arc<io::Error>>,
 }
@@ -156,8 +157,11 @@ impl WriterPool {
             .map_err(|error| self.remember_failure(error))?;
         // Keep the cached set stable. Replacing one writer here makes a
         // round-robin workload above the limit reopen every spool.
+        // Encode the whole record before writing to the unbuffered file.
+        self.record_bytes.clear();
         record
-            .write_to(&mut file)
+            .write_to(&mut self.record_bytes)
+            .and_then(|()| file.write_all(&self.record_bytes))
             .map_err(|error| self.remember_failure(error))
     }
 
