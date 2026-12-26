@@ -6,14 +6,17 @@ The analysis fits in one short script.
 
 !!! tip "Prerequisites"
 
-    Install Chronon into the Python environment used for this tutorial.
-    Use upstream CPython 3.13–3.15, or a Chronon-patched CPython 3.12 build.
-    On Linux, ensure you have ptrace
-    permissions. See
+    This tutorial uses uv to set up CPython 3.14.
+    On Linux, ensure you have ptrace permissions. See
     [Platform permissions](../guide/how-to.md#how-to-set-up-platform-permissions).
 
+[Install uv](https://docs.astral.sh/uv/getting-started/installation/), then
+create a project for the tutorial. Save both scripts in the `chronon-api` directory.
+
 ```bash
-python3 -m pip install chronon-profiler
+uv init --bare --python 3.14 chronon-api
+cd chronon-api
+uv add chronon-profiler
 ```
 
 For an unreleased checkout or an unavailable package, use the
@@ -70,7 +73,7 @@ This script mixes three workload types on purpose:
 Run it once to verify:
 
 ```bash
-python3 target.py
+uv run python target.py
 ```
 
 ```
@@ -109,7 +112,7 @@ print(f"Collected {result.sample_count} samples in {result.duration_secs:.1f}s")
 Run it:
 
 ```bash
-python3 analyze.py
+uv run python analyze.py
 ```
 
 ```
@@ -143,7 +146,7 @@ print(f"Interval:       {interval_us}us")
 ```
 
 ```
-Python version: 3.13.2
+Python version: 3.14.6
 Samples:        4523
 Interval:       1000us
 ```

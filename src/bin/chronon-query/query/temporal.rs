@@ -19,7 +19,7 @@ struct TemporalBuckets<'a> {
     scope: &'a QueryScope,
 }
 
-pub fn timeline(
+pub(crate) fn timeline(
     profile: &Path,
     bucket_us: u64,
     scope: &QueryScope,
@@ -203,7 +203,7 @@ fn timeline_json(
     }))
 }
 
-pub fn windows(
+pub(crate) fn windows(
     profile: &Path,
     bucket_us: u64,
     sort: TopSort,

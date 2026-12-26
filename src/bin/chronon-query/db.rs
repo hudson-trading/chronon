@@ -11,7 +11,7 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Transaction};
 const INDEX_DIR_SUFFIX: &str = ".chrononq";
 pub(crate) const FRAME_BUCKET_US: u64 = 1_000_000;
 
-pub fn index_path(profile: &Path) -> PathBuf {
+pub(crate) fn index_path(profile: &Path) -> PathBuf {
     let mut sidecar_name = profile
         .file_name()
         .unwrap_or_else(|| OsStr::new("profile"))

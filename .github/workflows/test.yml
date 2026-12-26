@@ -425,20 +425,21 @@ jobs:
           target/nextest/default/junit.xml
           "Static Linux / ${{ matrix.target }}"
 
-      - name: Verify static release binary
+      - name: Verify static release binaries
         run: |
-          binary="target/$TARGET/release/chronon"
-          test -x "$binary"
-          dynamic="$(readelf -d "$binary")"
-          program_headers="$(readelf -l "$binary")"
-          if grep -q '(NEEDED)' <<<"$dynamic"; then
-            echo "$dynamic" >&2
-            exit 1
-          fi
-          if grep -q 'INTERP' <<<"$program_headers"; then
-            echo "$program_headers" >&2
-            exit 1
-          fi
+          for binary in target/"$TARGET"/release/{chronon,chronon-query}; do
+            test -x "$binary"
+            dynamic="$(readelf -d "$binary")"
+            program_headers="$(readelf -l "$binary")"
+            if grep -q '(NEEDED)' <<<"$dynamic"; then
+              echo "$dynamic" >&2
+              exit 1
+            fi
+            if grep -q 'INTERP' <<<"$program_headers"; then
+              echo "$program_headers" >&2
+              exit 1
+            fi
+          done
 
       - name: Run release binary CLI matrix
         env:

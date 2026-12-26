@@ -23,20 +23,20 @@ use crate::types::{u64_to_i64, usize_to_i64};
 const INDEX_SCHEMA_VERSION: &str = "9";
 
 #[derive(Debug, Serialize)]
-pub struct IndexReport {
-    pub profile: String,
-    pub index: String,
+pub(crate) struct IndexReport {
+    pub(crate) profile: String,
+    pub(crate) index: String,
     #[serde(flatten)]
-    pub state: IndexState,
-    pub elapsed_ms: u128,
-    pub samples: i64,
-    pub runs: i64,
-    pub unique_stacks: i64,
-    pub frames: i64,
+    pub(crate) state: IndexState,
+    pub(crate) elapsed_ms: u128,
+    pub(crate) samples: i64,
+    pub(crate) runs: i64,
+    pub(crate) unique_stacks: i64,
+    pub(crate) frames: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RebuildReason {
+pub(crate) enum RebuildReason {
     Forced,
     MissingIndex,
     SchemaChanged,
@@ -46,7 +46,7 @@ pub enum RebuildReason {
 
 impl RebuildReason {
     #[must_use]
-    pub fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         match self {
             Self::Forced => "forced rebuild",
             Self::MissingIndex => "missing index",
@@ -58,19 +58,19 @@ impl RebuildReason {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum IndexState {
+pub(crate) enum IndexState {
     Current,
     Rebuilt(RebuildReason),
 }
 
 impl IndexState {
     #[must_use]
-    pub const fn was_rebuilt(&self) -> bool {
+    pub(crate) const fn was_rebuilt(&self) -> bool {
         matches!(self, Self::Rebuilt(_))
     }
 
     #[must_use]
-    pub fn stale_reason(&self) -> Option<&str> {
+    pub(crate) fn stale_reason(&self) -> Option<&str> {
         match self {
             Self::Current => None,
             Self::Rebuilt(reason) => Some(reason.as_str()),
@@ -104,7 +104,7 @@ pub(crate) struct OpenedIndex {
     pub(crate) meta: crate::db::NumericMeta,
 }
 
-pub fn ensure_index(profile: &Path) -> Result<IndexReport> {
+pub(crate) fn ensure_index(profile: &Path) -> Result<IndexReport> {
     match open_validated_index(profile)? {
         ValidatedIndex::Rebuilt { report, .. } => Ok(report),
         ValidatedIndex::Current(connection) => {
@@ -185,7 +185,7 @@ fn report_from_meta(profile: &Path, meta: &crate::db::NumericMeta) -> IndexRepor
     }
 }
 
-pub fn rebuild_index(profile: &Path) -> Result<IndexReport> {
+pub(crate) fn rebuild_index(profile: &Path) -> Result<IndexReport> {
     build_index(profile, RebuildReason::Forced)
 }
 

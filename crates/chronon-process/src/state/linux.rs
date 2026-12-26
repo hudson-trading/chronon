@@ -259,20 +259,25 @@ fn read_thread_stat<T>(
     let key = (pid, tid.as_u64());
     THREAD_STAT_FILES.with(|cache| {
         let mut cache = cache.borrow_mut();
-        let file = cache
-            .try_get_or_insert(key, || {
-                File::open(format!("/proc/{pid}/task/{}/stat", tid.as_u64()))
-            })
-            .ok()?;
+        let file = match cache.try_get_or_insert(key, || {
+            let stat_path = format!("/proc/{pid}/task/{}/stat", tid.as_u64());
+            File::open(&stat_path)
+        }) {
+            Ok(file) => file,
+            Err(_) => return None,
+        };
 
         let mut buffer = [0u8; 2048];
-        match file.read_at(&mut buffer, 0) {
-            Ok(0) | Err(_) => {
-                cache.pop(&key);
-                None
-            }
-            Ok(n) => parse(&buffer[..n]),
+        let Ok(bytes_read) = file.read_at(&mut buffer, 0) else {
+            cache.pop(&key);
+            return None;
+        };
+        if bytes_read == 0 {
+            cache.pop(&key);
+            return None;
         }
+
+        parse(&buffer[..bytes_read])
     })
 }
 

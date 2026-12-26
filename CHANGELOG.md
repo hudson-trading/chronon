@@ -11,12 +11,17 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ### Added
 
+- Python wheels, prebuilt archives, and `cargo install chronon-profiler` now
+  include `chronon-query`. Run `chronon-query summary profile.bin` to get a
+  JSON summary of a binary profile.
 - Add OpenTelemetry span labels to Pyroscope samples for Linux targets that use ARM64 glibc, ARM64 musl, or x86-64 musl.
 - `chronon dump --json` writes the dump as one JSON object per process. The
   output includes the structured values that `--locals` reads.
 
 ### Fixed
 
+- On Linux, Chronon could attribute samples in a native function to an unrelated
+  `@plt` symbol when the program stored function pointers in global data.
 - Keep tracking a subprocess that still shares its parent's memory when `kcmp`
   is unavailable (for example under Docker's default seccomp profile), instead
   of attaching to the parent's interpreter in its place.
@@ -187,10 +192,9 @@ page](https://hudson-trading.github.io/chronon/changelog/).
   functions from supported runtimes, including Numba code compiled with
   `NUMBA_DEBUGINFO=1`. Perf recordings and core-file dumps can also recover
   these frames when the required debug information is available.
-- An experimental interface lets LLM agents investigate Chronon binary
-  profiles. The `chronon-query` command returns bounded JSON answers and
-  suggested follow-up queries about hot frames, call paths, and changes over
-  time. The command is available when building from source.
+- Source builds include `chronon-query`, which lets LLM agents analyze
+  Chronon binary profiles. The command returns bounded JSON results and
+  suggests follow-up queries about hot frames, call paths, and changes over time.
 
 ### Changed
 

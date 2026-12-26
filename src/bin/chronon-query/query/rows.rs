@@ -91,7 +91,7 @@ pub(crate) fn top_rows(
         thread_id: thread,
         process_id: process,
     } = scope.sql_bounds()?;
-    let overlap = if scope.from_us().is_none() && scope.to_us().is_none() {
+    let overlap = if from.is_none() && to.is_none() {
         "r.sample_count"
     } else {
         "run_overlap_count(r.start_rel_us, r.sample_count, r.interval_us, ?1, ?2)"
@@ -231,7 +231,7 @@ pub(crate) fn edge_rows(
         thread_id: thread,
         process_id: process,
     } = scope.sql_bounds()?;
-    let overlap = if scope.from_us().is_none() && scope.to_us().is_none() {
+    let overlap = if from.is_none() && to.is_none() {
         "r.sample_count"
     } else {
         "run_overlap_count(r.start_rel_us, r.sample_count, r.interval_us, ?2, ?3)"
@@ -388,7 +388,7 @@ pub(crate) fn stack_rows(
         thread_id: thread,
         process_id: process,
     } = scope.sql_bounds()?;
-    let overlap = if scope.from_us().is_none() && scope.to_us().is_none() {
+    let overlap = if from.is_none() && to.is_none() {
         "r.sample_count"
     } else {
         "run_overlap_count(r.start_rel_us, r.sample_count, r.interval_us, ?1, ?2)"
@@ -621,7 +621,7 @@ fn count_frame_samples(conn: &Connection, frame_id: i64, scope: &QueryScope) -> 
     let to_filter = to.map_or("", |_| "AND r.start_rel_us < ?3");
     let thread_filter = thread.map_or("", |_| "AND r.thread_id = ?4");
     let process_filter = process.map_or("", |_| "AND r.process_id = ?5");
-    let overlap = if scope.from_us().is_none() && scope.to_us().is_none() {
+    let overlap = if from.is_none() && to.is_none() {
         "r.sample_count"
     } else {
         "run_overlap_count(r.start_rel_us, r.sample_count, r.interval_us, ?2, ?3)"
@@ -644,7 +644,7 @@ fn count_frame_samples(conn: &Connection, frame_id: i64, scope: &QueryScope) -> 
 }
 
 pub(crate) fn count_samples(conn: &Connection, scope: &QueryScope) -> Result<i64> {
-    if scope.from_us().is_none() && scope.to_us().is_none() {
+    if scope.start_us().is_none() && scope.end_us().is_none() {
         return match (scope.thread_id(), scope.process_id()) {
             (Some(thread_id), process_id) => Ok(conn.query_row(
                 "SELECT COALESCE(SUM(sample_count), 0)
@@ -726,7 +726,7 @@ fn count_samples_from_buckets(conn: &Connection, scope: &QueryScope) -> Result<i
 }
 
 fn can_use_frame_buckets(scope: &QueryScope) -> bool {
-    [scope.from_us(), scope.to_us()]
+    [scope.start_us(), scope.end_us()]
         .into_iter()
         .flatten()
         .all(|value| value % FRAME_BUCKET_US == 0)
@@ -740,15 +740,13 @@ pub(crate) fn can_use_frame_bucket_windows(scope: &QueryScope, bucket: BucketWid
 
 pub(crate) fn time_bounds(conn: &Connection, scope: &QueryScope) -> Result<QueryBounds> {
     let SqlScope {
+        from_us,
+        to_us,
         thread_id: thread,
         process_id: process,
-        ..
     } = scope.sql_bounds()?;
-    if let (Some(from_us), Some(to_us)) = (scope.from_us(), scope.to_us()) {
-        return Ok(QueryBounds {
-            from_us: u64_to_i64(from_us, "from_us")?,
-            to_us: u64_to_i64(to_us, "to_us")?,
-        });
+    if let (Some(from_us), Some(to_us)) = (from_us, to_us) {
+        return Ok(QueryBounds { from_us, to_us });
     }
 
     let (indexed_from, indexed_to): (Option<i64>, Option<i64>) = match (thread, process) {
@@ -768,18 +766,8 @@ pub(crate) fn time_bounds(conn: &Connection, scope: &QueryScope) -> Result<Query
         )?,
         (None, Some(_)) => unreachable!("QueryScope requires a thread with a process"),
     };
-    let from_us = scope
-        .from_us()
-        .map(|value| u64_to_i64(value, "from_us"))
-        .transpose()?
-        .or(indexed_from)
-        .unwrap_or(0);
-    let to_us = scope
-        .to_us()
-        .map(|value| u64_to_i64(value, "to_us"))
-        .transpose()?
-        .or(indexed_to)
-        .unwrap_or(from_us);
+    let from_us = from_us.or(indexed_from).unwrap_or(0);
+    let to_us = to_us.or(indexed_to).unwrap_or(from_us);
     Ok(QueryBounds { from_us, to_us })
 }
 

@@ -31,30 +31,43 @@ Rust frames in the same flamegraph.
 
 ## Installation
 
-For the **CLI and Python API**, install [`chronon-profiler` from PyPI](https://pypi.org/project/chronon-profiler/)
-in your Python environment.
+To use the **command-line tools** across projects, install
+[`chronon-profiler` from PyPI](https://pypi.org/project/chronon-profiler/)
+with [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ```bash
-python3 -m pip install chronon-profiler
+uv tool install chronon-profiler
 chronon --version
 ```
 
-Use `import chronon` in Python. For Jupyter support, use
-`python3 -m pip install "chronon-profiler[jupyter]"`.
+If your shell cannot find `chronon`, run `uv tool update-shell` and open a new terminal.
 
-For the **CLI only**, [download a binary](#supported-platforms) or install it
-from [crates.io](https://crates.io/crates/chronon-profiler) with Cargo.
+To use the **Python API and command-line tools** in a uv project, run these
+commands in the project directory.
+
+```bash
+uv add chronon-profiler
+source .venv/bin/activate
+```
+
+Use `import chronon` in Python. For Jupyter support, run
+`uv add "chronon-profiler[jupyter]"`.
+
+You can also [download an archive](#supported-platforms) or install the
+command-line tools from [crates.io](https://crates.io/crates/chronon-profiler) with Cargo.
+If you installed the old standalone `chronon-query` crate, run
+`cargo uninstall chronon-query` first.
 
 ```bash
 cargo install --locked chronon-profiler
 ```
 
-To use the latest code on `main`, [build from source](#build-from-source).
+Use `chronon` to record profiles and `chronon-query` to read binary profiles as JSON.
+If your release lacks `chronon-query`, [build from source](#build-from-source).
 
 ## Supported platforms
 
-Each download contains the standalone CLI. Choose the static Linux build for
-Alpine Linux or systems with glibc older than 2.34.
+Use the static Linux build on Alpine Linux and on systems with glibc older than 2.34.
 
 | Platform | x86-64 | Arm64 | Python wheels |
 |---|---|---|---|
@@ -99,14 +112,16 @@ archive=chronon-profiler-aarch64-apple-darwin.tar.gz
 sed '/^[[:space:]]*$/d' "$archive.sha256" | shasum -a 256 -c -
 ```
 
-If the result is `OK`, install the CLI. Add its directory to your `PATH`.
+If the result is `OK`, install both commands in a directory on your `PATH`.
 
 ```bash
 tar -xzf "$archive"
 mkdir -p "$HOME/.local/bin"
-install -m 0755 "${archive%.tar.gz}/chronon" "$HOME/.local/bin/chronon"
+dir=${archive%.tar.gz}
+install -m 0755 "$dir/chronon" "$dir/chronon-query" "$HOME/.local/bin/"
 export PATH="$HOME/.local/bin:$PATH"
 chronon --version
+chronon-query --version
 ```
 
 </details>
@@ -190,7 +205,7 @@ documents every flag, default, interaction, and environment variable.
 
 For profile analysis with an LLM agent, see the
 [LLM Support guide](https://hudson-trading.github.io/chronon/guide/llm-support/).
-It explains installation of `chronon-query` and its skill for Codex or Claude Code.
+It explains how to use `chronon-query` and install its skill for Codex or Claude Code.
 
 ## Output formats
 
@@ -276,24 +291,24 @@ gh release verify-asset v0.17.1 chronon-profiler-aarch64-apple-darwin.tar.gz \
 
 ### Build from source
 
-Install a stable Rust toolchain and a C compiler. Then build the CLI.
+Install a stable Rust toolchain and a C compiler. Then build both commands.
 
 ```bash
 git clone https://github.com/hudson-trading/chronon.git
 cd chronon
-cargo build --release --locked --bin chronon
+cargo build --release --locked -p chronon-profiler --bins
 ```
 
-On macOS, you can sign the binary with the debugger entitlement before installation.
+On macOS, you can sign `chronon` with the debugger entitlement before installation.
 
 ```bash
 scripts/codesign_macos_debugger.sh target/release/chronon
 ```
 
-Install the CLI in a directory on your `PATH`.
+Install both commands in a directory on your `PATH`.
 
 ```bash
-sudo install -m 0755 target/release/chronon /usr/local/bin/chronon
+sudo install -m 0755 target/release/chronon target/release/chronon-query /usr/local/bin/
 ```
 
 To build the Python package from the same checkout, use [uv](https://docs.astral.sh/uv/).
@@ -302,6 +317,7 @@ To build the Python package from the same checkout, use [uv](https://docs.astral
 uv sync --extra dev
 uv run python -c "import chronon; print(chronon.__version__)"
 uv run chronon --version
+uv run chronon-query --version
 ```
 
 Use `uv run` for each command or activate the environment once.

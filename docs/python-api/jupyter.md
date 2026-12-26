@@ -10,23 +10,20 @@ integration effectively, from first setup to advanced workflows.
 
 ## Setup and installation
 
-Install Chronon with the `jupyter` optional dependency into the notebook
-kernel's Python environment. The `%%profile` magic is then ready as soon as
-you load the extension.
+In your [uv project](tutorial.md), install Chronon with the `jupyter` extra
+and start JupyterLab from the same environment. Run these commands in a terminal.
 
-```python
-%pip install "chronon-profiler[jupyter]"
+```bash
+uv add "chronon-profiler[jupyter]" jupyterlab
+uv run jupyter lab
 ```
+
+Select the project's Python kernel. If you already run JupyterLab elsewhere,
+run `uv add "chronon-profiler[jupyter]"` in the kernel's project and restart
+the kernel.
 
 For an unreleased checkout, use the
 [source build instructions](https://github.com/hudson-trading/chronon#build-from-source).
-The kernel's environment must also contain IPython for the cell magic.
-
-!!! tip "Virtual environments"
-
-    Install Chronon into the Python environment of the notebook kernel.
-    The server can use a different environment.
-    The extension runs inside the kernel process.
 
 Load the extension in a notebook cell:
 

@@ -2,40 +2,45 @@
 
 Use an LLM agent to analyze Chronon binary profiles with `chronon-query`.
 The tool returns JSON with limits on rows and output size.
-The bundled `chronon-query-profile` skill teaches the agent to find hot frames,
+The optional `chronon-query-profile` skill teaches the agent to find hot frames,
 inspect call paths, and support its conclusions with query results.
 
 This guide covers installation, an example capture, and a first analysis request.
 The later sections explain the commands that the agent uses.
 You can also run those commands directly from a terminal.
 
-!!! note "Experimental, source installation only"
-
-    `chronon-query` is a separate executable. Python wheels, the
-    `chronon-profiler` Cargo package, and prebuilt CLI archives do not include it.
-    Commands and JSON fields can change between revisions.
-
 
 ## Install the query tool
 
-You need a Rust toolchain, a C compiler, and the `chronon` CLI.
-See [Installation](tutorial.md#installation) for the CLI.
-
-Install the query tool from source:
+Use [uv](https://docs.astral.sh/uv/getting-started/installation/) to install
+both `chronon` and `chronon-query` for your agent.
 
 ```bash
-git clone https://github.com/hudson-trading/chronon.git
-cd chronon
-cargo install --locked --path crates/chronon-query
-chronon-query --help
+uv tool install chronon-profiler
 ```
+
+The [installation guide](https://github.com/hudson-trading/chronon#installation)
+also covers prebuilt archives and Cargo. If your release lacks `chronon-query`,
+[build from source](https://github.com/hudson-trading/chronon#build-from-source).
+If you installed the old standalone crate with Cargo, run
+`cargo uninstall chronon-query` before you install `chronon-profiler` with Cargo.
+
+Check that both commands report the same version.
+
+```bash
+chronon --version
+chronon-query --version
+```
+
+To install only the query tool from a source checkout, run
+`cargo install --locked --path . --no-default-features --features query`.
 
 
 ## Install the agent skill
 
-The source checkout contains the skill at
-`crates/chronon-query/skills/chronon-query-profile/SKILL.md`.
-The skill is a separate installation from the `chronon-query` executable.
+The agent skill is optional. Download
+[`SKILL.md`](https://github.com/hudson-trading/chronon/blob/main/skills/chronon-query-profile/SKILL.md)
+or use the copy in the Chronon source checkout.
 
 From the Chronon checkout, copy the skill into your agent's personal skill directory:
 
@@ -43,7 +48,7 @@ From the Chronon checkout, copy the skill into your agent's personal skill direc
 
     ```bash
     mkdir -p "$HOME/.agents/skills/chronon-query-profile"
-    cp crates/chronon-query/skills/chronon-query-profile/SKILL.md \
+    cp skills/chronon-query-profile/SKILL.md \
       "$HOME/.agents/skills/chronon-query-profile/SKILL.md"
     ```
 
@@ -51,7 +56,7 @@ From the Chronon checkout, copy the skill into your agent's personal skill direc
 
     ```bash
     mkdir -p "$HOME/.claude/skills/chronon-query-profile"
-    cp crates/chronon-query/skills/chronon-query-profile/SKILL.md \
+    cp skills/chronon-query-profile/SKILL.md \
       "$HOME/.claude/skills/chronon-query-profile/SKILL.md"
     ```
 
@@ -268,7 +273,7 @@ The `frame` table describes frames. `stack_frame` describes their order in stack
 `sample_run` stores runs of repeated samples, with `sample_count` as their weight.
 A row count from `sample_run` is therefore not a logical sample count.
 Use the standard query commands for temporal analysis unless you need custom SQL.
-The experimental schema can change.
+If you use custom SQL, check the index schema after you upgrade Chronon.
 
 
 ## Commands and output limits
