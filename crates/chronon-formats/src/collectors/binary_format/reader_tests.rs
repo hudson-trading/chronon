@@ -349,6 +349,16 @@ fn test_replay_records_preserve_repeat_boundaries() {
 }
 
 #[test]
+fn primed_record_keeps_its_stream_index() {
+    let (reader, _path) = create_test_profile();
+    let mut cursor = reader.replay_records().unwrap();
+    let (first, _) = cursor.next_record_with_stream().unwrap().unwrap();
+    let (mut cursor, _) = cursor.prime().unwrap();
+    let (second, _) = cursor.next_record_with_stream().unwrap().unwrap();
+    assert_ne!(first, second);
+}
+
+#[test]
 fn test_replay_cursor_priming_propagates_decode_errors() {
     let cursor = ReplayCursor {
         core: BlockDecoder::new(Box::new(Cursor::new(vec![0])), 1, 0, false).unwrap(),

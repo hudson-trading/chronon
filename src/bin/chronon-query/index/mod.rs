@@ -291,10 +291,18 @@ fn build_index(profile: &Path, rebuild_reason: RebuildReason) -> Result<IndexRep
                 interval_us, sample_count, process_id, thread_id, status_bits, stack_id
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         )?;
-        while let Some(record) = cursor.next_record() {
-            match record.map_err(|err| anyhow!("failed to decode profile sample: {err}"))? {
+        // The first sample in each block replaces the previous owner's stack ID.
+        let mut stream_stacks = Vec::new();
+        while let Some(record) = cursor.next_record_with_stream() {
+            let (stream, record) =
+                record.map_err(|err| anyhow!("failed to decode profile sample: {err}"))?;
+            match record {
                 ReplayRecordRef::Sample(sample) => {
                     let stack_id = stacks.intern(&tx, sample.frames)?;
+                    if stream_stacks.len() <= stream {
+                        stream_stacks.resize(stream + 1, None);
+                    }
+                    stream_stacks[stream] = Some(stack_id);
                     run_state.push(
                         &tx,
                         &mut insert_run,
@@ -309,7 +317,11 @@ fn build_index(profile: &Path, rebuild_reason: RebuildReason) -> Result<IndexRep
                     )?;
                 }
                 ReplayRecordRef::Repeat(run) => {
-                    let stack_id = stacks.intern(&tx, run.frames)?;
+                    let stack_id = stream_stacks
+                        .get(stream)
+                        .copied()
+                        .flatten()
+                        .context("repeat without an indexed stack")?;
                     for entry in run.entries {
                         run_state.push(
                             &tx,

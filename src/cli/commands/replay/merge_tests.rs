@@ -251,6 +251,48 @@ fn single_and_merged_replay_share_record_ingestion() {
     assert_eq!(single, binary_output_samples(&merged_output));
 }
 
+fn sample_labels(reader: &ProfileReader) -> Vec<(u32, u64, &str)> {
+    let mut cursor = reader.samples().expect("open sample stream");
+    let mut collected = Vec::new();
+    while let Some(sample) = cursor.next_sample() {
+        let sample = sample.expect("read sample");
+        let frame = reader.resolve(sample.frames[0]).expect("resolve frame");
+        collected.push((
+            sample.process_id.as_u32(),
+            sample.timestamp_us,
+            frame.func_name,
+        ));
+    }
+    collected
+}
+
+#[test]
+fn repeat_after_stack_cache_reset_prepares_the_stack_again() {
+    let dir = TempDir::new().expect("tempdir");
+    let spool = dir.path().join("reset.bin");
+    let status = ThreadStatus::ON_CPU;
+    let mut samples = vec![(1, 1, 1_000_000, status, "first")];
+    // Fill the prepared stack cache on another thread without changing thread 1.
+    let names: Vec<_> = (0..16_384).map(|i| i.to_string()).collect();
+    for (time, name) in (1_000_001..).zip(&names) {
+        samples.push((1, 2, time, status, name));
+    }
+    samples.push((1, 1, 1_020_000, status, "first"));
+    write_binary_spool(&spool, &samples).expect("write spool");
+
+    let reader = ProfileReader::open(&spool).expect("open spool");
+    let frames = FrameTableBuilder::default().build(&reader).expect("frames");
+    let output = dir.path().join("output.bin");
+    replay_with_collector_hidden(&reader, &frames, binary_replay(&output))
+        .expect("replay")
+        .finish()
+        .expect("finish replay");
+    let replay = ProfileReader::open(&output).expect("open replay");
+    let labels = sample_labels(&replay);
+    assert_eq!(labels.len(), samples.len());
+    assert_eq!(labels.last(), Some(&(1, 1_020_000, "first")));
+}
+
 #[test]
 fn merged_replay_downsamples_per_process_with_stride() {
     let temp_dir = TempDir::new().expect("tempdir");
@@ -260,8 +302,9 @@ fn merged_replay_downsamples_per_process_with_stride() {
         &spool_a,
         &[
             (101, 101, 1_001_000, ThreadStatus::HAS_GIL, "parent"),
-            (101, 101, 1_001_500, ThreadStatus::HAS_GIL, "parent"),
-            (101, 101, 1_002_000, ThreadStatus::HAS_GIL, "parent"),
+            // The stride skips the stack change but keeps its first repeat.
+            (101, 101, 1_001_500, ThreadStatus::HAS_GIL, "changed"),
+            (101, 101, 1_002_000, ThreadStatus::HAS_GIL, "changed"),
             (101, 101, 1_002_500, ThreadStatus::HAS_GIL, "parent"),
         ],
     )
@@ -297,17 +340,14 @@ fn merged_replay_downsamples_per_process_with_stride() {
     .finish()
     .expect("finish merged replay");
 
-    let collected: Vec<_> = binary_output_samples(&output)
-        .into_iter()
-        .map(|(pid, _, timestamp)| (pid, timestamp))
-        .collect();
+    let reader = ProfileReader::open(&output).expect("open merged binary");
     assert_eq!(
-        collected,
+        sample_labels(&reader),
         vec![
-            (101, 1_001_000),
-            (101, 1_002_000),
-            (202, 1_001_100),
-            (202, 1_002_100),
+            (101, 1_001_000, "parent"),
+            (101, 1_002_000, "changed"),
+            (202, 1_001_100, "child"),
+            (202, 1_002_100, "child"),
         ]
     );
 }

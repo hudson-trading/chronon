@@ -212,10 +212,10 @@ impl BlockDecoder {
         Ok(DecodedRecordKind::Repeat)
     }
 
-    pub(in super::super) fn record(&self, kind: DecodedRecordKind) -> ReplayRecordRef<'_> {
+    pub(in super::super) fn record(&self, kind: DecodedRecordKind) -> (usize, ReplayRecordRef<'_>) {
         let first = &self.decoded[0];
         let frames = &self.states[self.current_stream].stack;
-        match kind {
+        let record = match kind {
             DecodedRecordKind::Single => ReplayRecordRef::Sample(SampleRef {
                 thread_id: first.thread_id,
                 process_id: first.process_id,
@@ -229,7 +229,8 @@ impl BlockDecoder {
                 frames,
                 entries: &self.decoded,
             }),
-        }
+        };
+        (self.current_stream, record)
     }
 
     #[inline]

@@ -62,6 +62,8 @@ pub struct ReplayDriver<'p, Progress: FnMut(u64)> {
     /// Prepared stack for each frame-index sequence of the current source;
     /// `None` marks a stack the collector filtered.
     stacks: FxHashMap<Box<[u32]>, Option<PreparedStackId>>,
+    /// Last prepared stack per block-local stream. A repeat can use it without hashing frames.
+    stream_stacks: Vec<Option<PreparedStackId>>,
 }
 
 impl<'p, Progress: FnMut(u64)> ReplayDriver<'p, Progress> {
@@ -72,6 +74,7 @@ impl<'p, Progress: FnMut(u64)> ReplayDriver<'p, Progress> {
             pending_progress: 0,
             prepared: Vec::with_capacity(8),
             stacks: FxHashMap::default(),
+            stream_stacks: Vec::new(),
         }
     }
 
@@ -96,20 +99,26 @@ impl<'p, Progress: FnMut(u64)> ReplayDriver<'p, Progress> {
         frame_table: &[HybridFrame],
         policy: &mut P,
     ) -> Result<(), ReplayError> {
-        while let Some(result) = cursor.next_record() {
-            let record = result?;
+        while let Some(result) = cursor.next_record_with_stream() {
+            let (stream, record) = result?;
             if self.stacks.len() >= STACK_CACHE_LIMIT {
                 // Each record prepares at most one stack, and no sample of
                 // this record has been prepared yet.
                 self.release_stacks()?;
             }
+            if self.stream_stacks.len() <= stream {
+                self.stream_stacks.resize(stream + 1, None);
+            }
             match record {
                 ReplayRecordRef::Sample(sample) => {
                     let identity = policy.map_identity(sample.process_id, sample.thread_id)?;
+                    // Even a skipped sample replaces the decoder's stack.
+                    self.stream_stacks[stream] = None;
                     if let Some(prepared) =
                         self.prepare_sample(policy, identity, sample.timestamp_us, sample.status)?
                     {
                         if let Some(stack) = self.prepare_stack(frame_table, sample.frames)? {
+                            self.stream_stacks[stream] = Some(stack);
                             self.replay.collect_sample(stack, prepared)?;
                         }
                     }
@@ -125,11 +134,11 @@ impl<'p, Progress: FnMut(u64)> ReplayDriver<'p, Progress> {
                         {
                             self.prepared.push(prepared);
                             if self.prepared.len() >= REPEAT_PREPARE_LIMIT {
-                                self.collect_prepared(frame_table, run.frames)?;
+                                self.collect_prepared(frame_table, run.frames, stream)?;
                             }
                         }
                     }
-                    self.collect_prepared(frame_table, run.frames)?;
+                    self.collect_prepared(frame_table, run.frames, stream)?;
                     self.advance_progress(run.entries.len() as u64);
                 }
             }
@@ -138,6 +147,7 @@ impl<'p, Progress: FnMut(u64)> ReplayDriver<'p, Progress> {
     }
 
     fn release_stacks(&mut self) -> Result<(), ReplayError> {
+        self.stream_stacks.clear();
         self.stacks.clear();
         self.replay.reset_stacks()?;
         Ok(())
@@ -196,11 +206,15 @@ impl<'p, Progress: FnMut(u64)> ReplayDriver<'p, Progress> {
         &mut self,
         frame_table: &[HybridFrame],
         frames: &[u32],
+        stream: usize,
     ) -> Result<(), ReplayError> {
         if self.prepared.is_empty() {
             return Ok(());
         }
-        let Some(stack) = self.prepare_stack(frame_table, frames)? else {
+        if self.stream_stacks[stream].is_none() {
+            self.stream_stacks[stream] = self.prepare_stack(frame_table, frames)?;
+        }
+        let Some(stack) = self.stream_stacks[stream] else {
             // The collector filtered this stack, so its samples are dropped.
             self.prepared.clear();
             return Ok(());
