@@ -3,6 +3,7 @@
 //! Thread iteration, frame walking, and locals extraction for live processes
 //! and core files, built on the CPython readers in `chronon-python-engine`.
 
+mod arguments;
 mod locals;
 mod objects {
     //! Python object parsing from remote memory.
@@ -21,5 +22,6 @@ pub(crate) mod stack {
     pub use threads::{ActivityRank, ThreadInfo, ThreadStatus};
 }
 
+pub use arguments::{CallablePattern, FrameArgumentCapture};
 pub(crate) use locals::collect_thread_frame_locals;
 pub use locals::FrameLocals;

@@ -358,8 +358,7 @@ fn read_thread_state_for_sample<P: ProcessMemory>(
     // Saved `[A, B, C]` predicts top A. Read A before the thread-state snapshot;
     // if `current_frame` still says A, the cache hit needs no later frame read.
     let predicted_frame = unwinder_state
-        .caches
-        .frame_cache()
+        .reusable_frame_cache()
         .filter(|_| predict_frame)
         .and_then(|cache| cache.predicted_top_frame(current_tstate));
 
@@ -598,8 +597,12 @@ pub(crate) fn unwind_stack_for_thread<P: ProcessMemory>(
     };
 
     // Other threads can change GC markers and objects referenced by locals.
-    let quiet_stack =
-        quiet_stack.filter(|_| !collect_locals && !ctx.track_entry_frames && gc_frame.is_null());
+    let quiet_stack = quiet_stack.filter(|_| {
+        !collect_locals
+            && unwinder_state.argument_capture.is_none()
+            && !ctx.track_entry_frames
+            && gc_frame.is_null()
+    });
     let saved_stack = saved_stack.filter(|stack| quiet_stack.is_some() && stack.matches(ctx, tid));
     let collected_frames = if let Some(stack) = &saved_stack {
         Ok(CollectedFrames::Complete(stack.frame_list()))

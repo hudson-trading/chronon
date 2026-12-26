@@ -152,6 +152,7 @@ fn run_profiling_loop(
     session: &ProfilingSession<'_>,
     tracker: Option<&mut super::lifecycle::TrackerGuard>,
 ) -> Result<SessionCompletion, CliDiagnostic> {
+    session.config.opts.argument_capture.configure(unwinder)?;
     let output_plan = profiler_session::SessionOutputPlan::new(
         session.pid,
         &session.config.output,

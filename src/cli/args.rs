@@ -458,6 +458,10 @@ fn pyroscope_auth_from_env() -> Option<PyroscopeAuth> {
 #[derive(Args)]
 /// Raw command-line arguments for a profiling run.
 pub(crate) struct RunArgs {
+    /// Callable selectors whose arguments become part of sampled frame names.
+    #[command(flatten)]
+    pub(crate) argument_capture: super::capture_args::ArgumentCaptureOptions,
+
     /// PID of running process to attach to
     #[arg(short = 'p', long, value_parser = parse_positive_i32, allow_hyphen_values = true)]
     pub(crate) pid: Option<i32>,
@@ -852,6 +856,7 @@ impl RunArgs {
                 binary_compression: self.binary_compression,
                 gecko_skip_idle: self.gecko_skip_idle,
                 full_filenames: self.full_filenames,
+                argument_capture: self.argument_capture,
                 labels: self.labels,
                 labels_from_env: self.labels_from_env,
                 pyroscope,

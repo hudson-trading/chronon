@@ -72,6 +72,7 @@ pub(crate) struct RemoteUnwinderState<P: ProcessMemory> {
     pub(crate) thread_selection: ThreadSelection,
     pub(crate) include_native_threads: bool,
     pub(crate) python_config: PythonRuntimeConfig,
+    pub(crate) argument_capture: Option<crate::FrameArgumentCapture>,
     pub(crate) collect_stats: bool,
 
     pub(crate) stats: UnwinderStats,
@@ -334,6 +335,7 @@ impl<P: ProcessMemory> RemoteUnwinderState<P> {
             thread_selection: ThreadSelection::AllThreads,
             include_native_threads: config.native.include_native_threads,
             python_config: config.python.into(),
+            argument_capture: None,
             collect_stats: config.collect_stats,
             stats: UnwinderStats::default(),
             defer_sample_errors: false,
@@ -395,9 +397,16 @@ impl<P: ProcessMemory> RemoteUnwinderState<P> {
         })
     }
 
+    /// Cached callers cannot provide fresh argument values.
+    pub(crate) fn reusable_frame_cache(&self) -> Option<&FrameCache> {
+        self.caches
+            .frame_cache()
+            .filter(|_| self.argument_capture.is_none())
+    }
+
     /// Bookmark offsets when the frame cache is enabled for this runtime.
     pub(crate) fn frame_cache_offsets(&self) -> Option<BookmarkOffsets> {
-        self.caches.frame_cache()?;
+        self.reusable_frame_cache()?;
         self.bookmark_offsets()
     }
 }
@@ -878,6 +887,13 @@ impl HybridUnwinder {
 }
 
 impl<P: ProcessMemory, C: ThreadCapture, S> RemoteUnwinder<P, C, S> {
+    /// Capture arguments and rename selected Python frames on each sample.
+    /// While enabled, caller-frame reuse is bypassed so argument values stay fresh.
+    /// Passing `None` or an empty selection restores ordinary frame collection.
+    pub fn set_argument_capture(&mut self, capture: Option<crate::FrameArgumentCapture>) {
+        self.state.argument_capture = capture.filter(|capture| !capture.is_empty());
+    }
+
     pub(crate) fn native_enabled(&self) -> bool {
         self.state.native_enabled()
     }

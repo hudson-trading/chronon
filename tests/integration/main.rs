@@ -43,7 +43,11 @@ mod support;
 mod value_render;
 
 mod api;
+mod argument_capture;
 mod caching;
+#[path = "../../src/cli/capture_args/labels.rs"]
+#[allow(dead_code)]
+mod capture_args;
 mod children;
 mod exception;
 mod frame_info;

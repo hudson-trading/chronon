@@ -50,6 +50,11 @@ macro_rules! dispatch {
     };
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("Argument capture requires a Python process.")]
+/// Argument capture was requested for a native-only process.
+pub struct ArgumentCaptureRequiresPython;
+
 impl InitializedAnyUnwinder {
     pub fn get_stack_trace(&mut self) -> Result<Vec<chronon::InterpreterResult>> {
         match self {
@@ -89,6 +94,19 @@ impl InitializedAnyUnwinder {
             InitializedAnyUnwinder::Hybrid(u) => u.debug_offsets().supports_exception_detection(),
             InitializedAnyUnwinder::NativeOnly(_) => false,
         }
+    }
+
+    /// Install argument capture on unwinders that inspect Python frames.
+    pub fn set_argument_capture(
+        &mut self,
+        capture: chronon_unwind::FrameArgumentCapture,
+    ) -> std::result::Result<(), ArgumentCaptureRequiresPython> {
+        match self {
+            Self::Python(unwinder) => unwinder.set_argument_capture(Some(capture)),
+            Self::Hybrid(unwinder) => unwinder.set_argument_capture(Some(capture)),
+            Self::NativeOnly(_) => return Err(ArgumentCaptureRequiresPython),
+        }
+        Ok(())
     }
 
     pub fn deferred_native_setup(&self) -> Option<chronon_unwind::DeferredNativeSetup> {

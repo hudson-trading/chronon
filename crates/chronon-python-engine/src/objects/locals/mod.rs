@@ -1,5 +1,6 @@
 //! Bounded capture of local variables, independent of display layout.
 
+mod arguments;
 mod cell_setup;
 mod layout;
 mod values;
@@ -166,6 +167,9 @@ impl LocalsReader {
         }
         let layout = &self.layouts[&key];
         if !layout.optimized {
+            if policy.arguments_only {
+                return Ok(FrameVariables::default());
+            }
             return read_frame_mapping_bindings(
                 handle,
                 offsets,
@@ -185,13 +189,15 @@ impl LocalsReader {
         let mut coverage = layout.coverage;
         for (index, (name, raw)) in layout.names.iter().zip(slots.iter().copied()).enumerate() {
             let kind = layout.kinds[index];
-            if raw.is_null() || kind & CO_FAST_HIDDEN != 0 {
+            if (raw.is_null() && !policy.arguments_only) || kind & CO_FAST_HIDDEN != 0 {
                 continue;
             }
             if kind & (CO_FAST_LOCAL | CO_FAST_CELL | CO_FAST_FREE) == 0 {
                 continue;
             }
-            let address = if kind & (CO_FAST_CELL | CO_FAST_FREE) != 0 {
+            let address = if raw.is_null() {
+                Ok(None)
+            } else if kind & (CO_FAST_CELL | CO_FAST_FREE) != 0 {
                 match layout
                     .cell_setup
                     .as_ref()
@@ -210,6 +216,7 @@ impl LocalsReader {
                 Ok(Some(raw))
             };
             let result = match address {
+                Ok(None) if policy.arguments_only => capture_unknown(budget),
                 Ok(None) => continue,
                 Ok(Some(address)) => reader.capture(address),
                 Err(_) => capture_unknown(budget),
@@ -254,6 +261,21 @@ fn capture_unknown(budget: &CaptureBudget) -> std::result::Result<CapturedValue,
     )))
 }
 
+fn argument_count(code: &RemoteCodeObject, flags: u32) -> Result<usize> {
+    let nonnegative = |value: i32| {
+        usize::try_from(value)
+            .map_err(|_| crate::Error::InvalidData("negative code argument count".into()))
+    };
+    nonnegative(code.argcount()?)?
+        .checked_add(nonnegative(code.kwonlyargcount()?)?)
+        .and_then(|count| {
+            count.checked_add(
+                usize::from(flags & CO_VARARGS != 0) + usize::from(flags & CO_VARKEYWORDS != 0),
+            )
+        })
+        .ok_or_else(|| crate::Error::InvalidData("code argument count overflow".into()))
+}
+
 fn read_locals_layout<P: ProcessMemory>(
     handle: &P,
     offsets: &PyDebugOffsets,
@@ -263,28 +285,27 @@ fn read_locals_layout<P: ProcessMemory>(
 ) -> Result<LocalsLayout> {
     let code = RemoteCodeObject::read(handle, code_addr, offsets)?;
     let flags = code.locals_flags()?;
-    if flags & CO_OPTIMIZED == 0 {
+    let optimized = flags & CO_OPTIMIZED != 0;
+    let arguments = if optimized || policy.arguments_only {
+        argument_count(&code, flags)?
+    } else {
+        0
+    };
+    if policy.arguments_only && arguments > MAX_LOCALS {
+        return Err(crate::Error::InvalidData(
+            "excessive code argument count".into(),
+        ));
+    }
+    if !optimized || (policy.arguments_only && arguments == 0) {
         return Ok(LocalsLayout {
             arguments: 0,
             names: Vec::new(),
             kinds: Vec::new(),
-            optimized: false,
+            optimized,
             coverage: MissingData::None,
             cell_setup: None,
         });
     }
-    let nonnegative = |value: i32| {
-        usize::try_from(value)
-            .map_err(|_| crate::Error::InvalidData("negative code argument count".into()))
-    };
-    let arguments = nonnegative(code.argcount()?)?
-        .checked_add(nonnegative(code.kwonlyargcount()?)?)
-        .and_then(|count| {
-            count.checked_add(
-                usize::from(flags & CO_VARARGS != 0) + usize::from(flags & CO_VARKEYWORDS != 0),
-            )
-        })
-        .ok_or_else(|| crate::Error::InvalidData("code argument count overflow".into()))?;
     let names_address = code.localsplusnames()?;
     let total = if names_address.is_null() {
         0
@@ -296,7 +317,12 @@ fn read_locals_layout<P: ProcessMemory>(
             "argument slots exceed local names".into(),
         ));
     }
-    let count = total.min(MAX_LOCALS);
+    let requested = if policy.arguments_only {
+        arguments
+    } else {
+        total
+    };
+    let count = requested.min(MAX_LOCALS);
     let mut names = Vec::new();
     reserve_storage(
         budget,
@@ -326,27 +352,37 @@ fn read_locals_layout<P: ProcessMemory>(
         };
         names.push(name);
     }
+    // MAKE_CELL and COPY_FREE_VARS can refer to slots after the arguments.
+    // Read their kinds without reading the names or values of those locals.
+    let kind_count = total.min(MAX_LOCALS);
     let kinds = crate::objects::reading::read_py_bytes_raw(
         handle,
         offsets,
         code.localspluskinds()?,
-        count,
+        kind_count,
     )?;
-    if kinds.len() != count {
+    if kinds.len() != kind_count {
         return Err(crate::Error::InvalidData(
             "local kind/name count mismatch".into(),
         ));
     }
-    let cell_setup = cell_setup::CellSetup::read(handle, offsets, &code, code_addr, &kinds, budget)
-        .ok()
-        .flatten();
+    let cell_setup = if kinds[..count]
+        .iter()
+        .any(|kind| kind & (CO_FAST_CELL | CO_FAST_FREE) != 0)
+    {
+        cell_setup::CellSetup::read(handle, offsets, &code, code_addr, &kinds, budget)
+            .ok()
+            .flatten()
+    } else {
+        None
+    };
     Ok(LocalsLayout {
         arguments,
         names,
         kinds,
         cell_setup,
         optimized: true,
-        coverage: if total > count {
+        coverage: if requested > count {
             MissingData::Unverified(StopReason::ScanLimit)
         } else {
             MissingData::None

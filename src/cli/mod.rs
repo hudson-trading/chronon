@@ -4,6 +4,7 @@
 //! arguments, output-format parsing, and help styling.
 
 mod args;
+pub(crate) mod capture_args;
 pub(crate) mod child_command;
 pub(crate) mod child_env;
 pub(crate) mod commands;
@@ -167,7 +168,7 @@ Examples:
                                               Write SVG and stream to Pyroscope
   chronon run --subprocesses -- gunicorn  Track child workers"
     )]
-    Run(RunArgs),
+    Run(Box<RunArgs>),
 
     /// One-shot stack dump of all Python interpreters with source context
     #[command(after_help = "\

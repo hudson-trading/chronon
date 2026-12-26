@@ -11,6 +11,8 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ### Added
 
+- `chronon run --capture-args '[FILE:]QUALNAME'` includes sampled argument
+  values in the profile labels of matching Python functions.
 - Python wheels, prebuilt archives, and `cargo install chronon-profiler` now
   include `chronon-query`. Run `chronon-query summary profile.bin` to get a
   JSON summary of a binary profile.

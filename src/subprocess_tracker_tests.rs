@@ -518,3 +518,32 @@ fn profiler_command_preserves_gecko_capture_mode_for_bundle_spools() {
         .windows(2)
         .any(|arg| arg[0] == "--mode" && arg[1] == "all"));
 }
+
+#[test]
+fn subprocess_forwards_capture_args_patterns() {
+    let mut config = subprocess_config(OutputFormat::Binary);
+    use clap::Parser;
+    let cli = crate::cli::Cli::try_parse_from([
+        "chronon",
+        "run",
+        "--capture-args",
+        "Worker.*",
+        "--capture-args",
+        "tasks.py:handle_?",
+        "-p",
+        "123",
+    ])
+    .unwrap();
+    let crate::cli::Commands::Run(args) = cli.command else {
+        panic!("expected run")
+    };
+    config.opts.argument_capture = args.argument_capture;
+    let cmd = build_profiler_command(Path::new("chronon"), 123, "child.bin", &config);
+    let args: Vec<_> = cmd.get_args().map(|arg| arg.to_string_lossy()).collect();
+    let patterns: Vec<_> = args
+        .windows(2)
+        .filter(|pair| pair[0] == "--capture-args")
+        .map(|pair| pair[1].as_ref())
+        .collect();
+    assert_eq!(patterns, ["Worker.*", "tasks.py:handle_?"]);
+}

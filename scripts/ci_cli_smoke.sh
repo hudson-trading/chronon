@@ -70,6 +70,7 @@ fi
 assert_surface run "
 --binary-compression
 --blocking
+--capture-args
 --control
 --control-mode
 --duration

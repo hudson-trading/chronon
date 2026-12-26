@@ -901,8 +901,7 @@ impl<C: ThreadCapture> RemoteUnwinder<Process, C, Initialized> {
         let predicted_tstate = self.predicted_tstate_for_interpreter(addr)?;
         let predicted_frame = self
             .state
-            .caches
-            .frame_cache()?
+            .reusable_frame_cache()?
             .predicted_top_frame(predicted_tstate);
         Some((predicted_tstate, predicted_frame))
     }

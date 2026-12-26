@@ -4077,3 +4077,66 @@ os.waitpid(child, 0)
         );
     }
 }
+
+#[test]
+fn capture_args_spawn_and_binary_replay() {
+    capture_args_roundtrip(false);
+}
+
+#[test]
+fn capture_args_hybrid_and_binary_replay() {
+    capture_args_roundtrip(true);
+}
+
+fn capture_args_roundtrip(native: bool) {
+    let dir = TempDir::new().unwrap();
+    let binary = dir.path().join("arguments.bin");
+    let folded = dir.path().join("arguments.folded");
+    let script = r#"
+import time
+
+def work(task):
+    time.sleep(0.05)
+
+while True:
+    work('alpha;part')
+    work('alpha%3Bpart')
+"#;
+    let python = common::python_path();
+    let mut args = vec![
+        "run",
+        "--capture-args",
+        "work",
+        "-d",
+        "1",
+        "-r",
+        "100",
+        "-f",
+        "binary",
+        "-o",
+        binary.to_str().unwrap(),
+    ];
+    if native {
+        args.push("--native");
+    }
+    args.extend(["--", &python, "-c", script]);
+    let output = run_chronon(&args);
+    assert_chronon_success(&output, "Argument capture for a spawned process");
+    let output = run_chronon(&[
+        "replay",
+        binary.to_str().unwrap(),
+        "-f",
+        "stackcollapse",
+        "-o",
+        folded.to_str().unwrap(),
+    ]);
+    assert_chronon_success(&output, "Replay argument labels");
+    let text = std::fs::read_to_string(folded).unwrap();
+    for name in [
+        r#"work(task="alpha%3Bpart")"#,
+        r#"work(task="alpha%253Bpart")"#,
+    ] {
+        assert!(text.contains(name), "missing {name}: {text}");
+    }
+    assert!(!text.contains('\x1b'));
+}

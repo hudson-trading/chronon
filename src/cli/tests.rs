@@ -1323,3 +1323,34 @@ fn dump_cli_rejects_zero_native_max_frames() {
     assert_eq!(err.kind(), ErrorKind::ValueValidation);
     assert!(err.to_string().contains("value must be at least 1"));
 }
+
+#[test]
+fn run_cli_validates_capture_args() {
+    for pattern in ["", ":worker", "tasks.py:", "worker\n"] {
+        assert!(
+            Cli::try_parse_from(["chronon", "run", "--capture-args", pattern, "-p", "123"])
+                .is_err()
+        );
+    }
+    assert!(Cli::try_parse_from([
+        "chronon",
+        "run",
+        "--capture-args",
+        "*",
+        "--native-only",
+        "-p",
+        "123"
+    ])
+    .is_err());
+    #[cfg(target_os = "linux")]
+    assert!(Cli::try_parse_from([
+        "chronon",
+        "run",
+        "--capture-args",
+        "*",
+        "--perf",
+        "-p",
+        "123"
+    ])
+    .is_err());
+}
