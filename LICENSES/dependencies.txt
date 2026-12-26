@@ -1,7 +1,7 @@
 Dependency licenses
 ===================
 
-Cargo.lock SHA-256: 97618906ff9852a972429099f197291b29373335ce2e45469ffaadfabbf0ffe6
+Cargo.lock SHA-256: 978391d6df7e1b5266b1c8d59ea3f153a77cea6de5696498b8e1b90fffeadfd8
 Inventory tool: cargo-about 0.9.3. Reviewed license texts supplement its output.
 
 This inventory covers the workspace with all features for the release targets.
@@ -102,11 +102,6 @@ Declared license: MIT OR Apache-2.0
 Included license terms: Apache-2.0
 Source: https://static.crates.io/crates/binary-merge/binary-merge-0.1.2.crate
 
-bindgen 0.72.1
-Declared license: BSD-3-Clause
-Included license terms: BSD-3-Clause
-Source: https://static.crates.io/crates/bindgen/bindgen-0.72.1.crate
-
 bitflags 2.13.2
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
@@ -162,11 +157,6 @@ Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/cc/cc-1.2.58.crate
 
-cexpr 0.6.0
-Declared license: Apache-2.0 OR MIT
-Included license terms: MIT
-Source: https://static.crates.io/crates/cexpr/cexpr-0.6.0.crate
-
 cfg-if 1.0.4
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
@@ -177,20 +167,15 @@ Declared license: MIT
 Included license terms: MIT
 Source: https://static.crates.io/crates/cfg_aliases/cfg_aliases-0.2.2.crate
 
-clang-sys 1.9.1
-Declared license: Apache-2.0
-Included license terms: Apache-2.0
-Source: https://static.crates.io/crates/clang-sys/clang-sys-1.9.1.crate
-
-clap 4.6.9
+clap 4.6.10
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
-Source: https://static.crates.io/crates/clap/clap-4.6.9.crate
+Source: https://static.crates.io/crates/clap/clap-4.6.10.crate
 
-clap_builder 4.6.7
+clap_builder 4.6.10
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
-Source: https://static.crates.io/crates/clap_builder/clap_builder-4.6.7.crate
+Source: https://static.crates.io/crates/clap_builder/clap_builder-4.6.10.crate
 
 clap_derive 4.6.9
 Declared license: MIT OR Apache-2.0
@@ -207,10 +192,10 @@ Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/colorchoice/colorchoice-1.0.5.crate
 
-colored 2.2.0
+colored 3.1.1
 Declared license: MPL-2.0
 Included license terms: MPL-2.0
-Source: https://static.crates.io/crates/colored/colored-2.2.0.crate
+Source: https://static.crates.io/crates/colored/colored-3.1.1.crate
 
 compression-codecs 0.4.37
 Declared license: MIT OR Apache-2.0
@@ -252,10 +237,10 @@ Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/crc-catalog/crc-catalog-2.4.0.crate
 
-crc32fast 1.5.5
+crc32fast 1.5.6
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
-Source: https://static.crates.io/crates/crc32fast/crc32fast-1.5.5.crate
+Source: https://static.crates.io/crates/crc32fast/crc32fast-1.5.6.crate
 
 crossbeam-channel 0.5.17
 Declared license: MIT OR Apache-2.0
@@ -267,10 +252,10 @@ Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/crossbeam-utils/crossbeam-utils-0.8.22.crate
 
-ctrlc 3.5.3
+ctrlc 3.5.4
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
-Source: https://static.crates.io/crates/ctrlc/ctrlc-3.5.3.crate
+Source: https://static.crates.io/crates/ctrlc/ctrlc-3.5.4.crate
 
 debugid 0.8.0
 Declared license: Apache-2.0
@@ -286,6 +271,11 @@ deranged 0.5.8
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/deranged/deranged-0.5.8.crate
+
+diffy 0.4.2
+Declared license: MIT OR Apache-2.0
+Included license terms: MIT
+Source: https://static.crates.io/crates/diffy/diffy-0.4.2.crate
 
 dirs 6.0.0
 Declared license: MIT OR Apache-2.0
@@ -362,10 +352,10 @@ Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/form_urlencoded/form_urlencoded-1.2.2.crate
 
-framehop-stackpulse 0.17.2
+framehop-stackpulse 0.17.3
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
-Source: https://static.crates.io/crates/framehop-stackpulse/framehop-stackpulse-0.17.2.crate
+Source: https://static.crates.io/crates/framehop-stackpulse/framehop-stackpulse-0.17.3.crate
 
 fs4 0.13.1
 Declared license: MIT OR Apache-2.0
@@ -442,15 +432,10 @@ Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/gimli/gimli-0.33.0.crate
 
-gimli 0.34.0
+gimli 0.34.1
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
-Source: https://static.crates.io/crates/gimli/gimli-0.34.0.crate
-
-glob 0.3.4
-Declared license: MIT OR Apache-2.0
-Included license terms: MIT
-Source: https://static.crates.io/crates/glob/glob-0.3.4.crate
+Source: https://static.crates.io/crates/gimli/gimli-0.34.1.crate
 
 goblin 0.10.7
 Declared license: MIT
@@ -462,10 +447,10 @@ Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/gsym-cache/gsym-cache-0.1.2.crate
 
-gsym-rs 0.2.1
+gsym-rs 0.2.2
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
-Source: https://static.crates.io/crates/gsym-rs/gsym-rs-0.2.1.crate
+Source: https://static.crates.io/crates/gsym-rs/gsym-rs-0.2.2.crate
 
 hashbrown 0.16.1
 Declared license: MIT OR Apache-2.0
@@ -632,11 +617,6 @@ Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/is_terminal_polyfill/is_terminal_polyfill-1.70.2.crate
 
-itertools 0.13.0
-Declared license: MIT OR Apache-2.0
-Included license terms: MIT
-Source: https://static.crates.io/crates/itertools/itertools-0.13.0.crate
-
 itertools 0.14.0
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
@@ -661,11 +641,6 @@ libc 0.2.191
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/libc/libc-0.2.191.crate
-
-libloading 0.8.9
-Declared license: ISC
-Included license terms: ISC
-Source: https://static.crates.io/crates/libloading/libloading-0.8.9.crate
 
 libmimalloc-sys 0.1.49
 Declared license: MIT
@@ -712,10 +687,10 @@ Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/log/log-0.4.29.crate
 
-lru 0.19.1
+lru 0.19.2
 Declared license: MIT
 Included license terms: MIT
-Source: https://static.crates.io/crates/lru/lru-0.19.1.crate
+Source: https://static.crates.io/crates/lru/lru-0.19.2.crate
 
 lzma-rs 0.3.0
 Declared license: MIT
@@ -727,10 +702,10 @@ Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/lzxd/lzxd-0.2.6.crate
 
-mach2 0.7.0
+mach2 0.8.0
 Declared license: BSD-2-Clause OR MIT OR Apache-2.0
 Included license terms: MIT
-Source: https://static.crates.io/crates/mach2/mach2-0.7.0.crate
+Source: https://static.crates.io/crates/mach2/mach2-0.8.0.crate
 
 macho-unwind-info 0.5.0
 Declared license: MIT OR Apache-2.0
@@ -747,10 +722,10 @@ Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/maybe-owned/maybe-owned-0.3.4.crate
 
-memchr 2.8.3
+memchr 2.8.4
 Declared license: Unlicense OR MIT
 Included license terms: MIT
-Source: https://static.crates.io/crates/memchr/memchr-2.8.3.crate
+Source: https://static.crates.io/crates/memchr/memchr-2.8.4.crate
 
 memmap2 0.9.12
 Declared license: MIT OR Apache-2.0
@@ -852,10 +827,10 @@ Declared license: Apache-2.0 OR MIT
 Included license terms: MIT
 Source: https://static.crates.io/crates/object/object-0.40.0.crate
 
-object 0.41.0
+object 0.41.1
 Declared license: Apache-2.0 OR MIT
 Included license terms: MIT
-Source: https://static.crates.io/crates/object/object-0.41.0.crate
+Source: https://static.crates.io/crates/object/object-0.41.1.crate
 
 once_cell 1.21.4
 Declared license: MIT OR Apache-2.0
@@ -897,10 +872,10 @@ Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/percent-encoding/percent-encoding-2.3.2.crate
 
-perf-event-open 0.6.5
+perf-event-open 0.7.3
 Declared license: MIT
 Included license terms: MIT
-Source: https://static.crates.io/crates/perf-event-open/perf-event-open-0.6.5.crate
+Source: https://static.crates.io/crates/perf-event-open/perf-event-open-0.7.3.crate
 
 perf-event-open-sys 7.0.0
 Declared license: MIT OR Apache-2.0
@@ -941,11 +916,6 @@ powerfmt 0.2.0
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/powerfmt/powerfmt-0.2.0.crate
-
-prettyplease 0.2.37
-Declared license: MIT OR Apache-2.0
-Included license terms: MIT
-Source: https://static.crates.io/crates/prettyplease/prettyplease-0.2.37.crate
 
 proc-macro2 1.0.107
 Declared license: MIT OR Apache-2.0
@@ -1137,10 +1107,10 @@ Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/rustc-demangle/rustc-demangle-0.1.27.crate
 
-rustc-hash 2.1.3
+rustc-hash 2.1.5
 Declared license: Apache-2.0 OR MIT
 Included license terms: MIT
-Source: https://static.crates.io/crates/rustc-hash/rustc-hash-2.1.3.crate
+Source: https://static.crates.io/crates/rustc-hash/rustc-hash-2.1.5.crate
 
 rustix 0.38.44
 Declared license: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
@@ -1187,25 +1157,25 @@ Declared license: Apache-2.0 OR BSL-1.0
 Included license terms: Apache-2.0
 Source: https://static.crates.io/crates/ryu/ryu-1.0.23.crate
 
-samply-api-stackpulse 0.1.0
+samply-api-stackpulse 0.1.1
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
-Source: https://static.crates.io/crates/samply-api-stackpulse/samply-api-stackpulse-0.1.0.crate
+Source: https://static.crates.io/crates/samply-api-stackpulse/samply-api-stackpulse-0.1.1.crate
 
-samply-debugid-stackpulse 0.1.0
+samply-debugid-stackpulse 0.1.1
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
-Source: https://static.crates.io/crates/samply-debugid-stackpulse/samply-debugid-stackpulse-0.1.0.crate
+Source: https://static.crates.io/crates/samply-debugid-stackpulse/samply-debugid-stackpulse-0.1.1.crate
 
-samply-object-stackpulse 0.1.0
+samply-object-stackpulse 0.1.1
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
-Source: https://static.crates.io/crates/samply-object-stackpulse/samply-object-stackpulse-0.1.0.crate
+Source: https://static.crates.io/crates/samply-object-stackpulse/samply-object-stackpulse-0.1.1.crate
 
-samply-symbols-stackpulse 0.1.0
+samply-symbols-stackpulse 0.1.1
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
-Source: https://static.crates.io/crates/samply-symbols-stackpulse/samply-symbols-stackpulse-0.1.0.crate
+Source: https://static.crates.io/crates/samply-symbols-stackpulse/samply-symbols-stackpulse-0.1.1.crate
 
 scala-native-demangle 0.0.6
 Declared license: Apache-2.0
@@ -1257,10 +1227,10 @@ Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/serde_derive/serde_derive-1.0.229.crate
 
-serde_json 1.0.154
+serde_json 1.0.157
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
-Source: https://static.crates.io/crates/serde_json/serde_json-1.0.154.crate
+Source: https://static.crates.io/crates/serde_json/serde_json-1.0.157.crate
 
 serde_urlencoded 0.7.1
 Declared license: MIT OR Apache-2.0
@@ -1307,15 +1277,15 @@ Declared license: MIT OR Apache-2.0
 Included license terms: MIT
 Source: https://static.crates.io/crates/stable_deref_trait/stable_deref_trait-1.2.1.crate
 
-stackpulse 0.12.3
+stackpulse 0.12.4
 Declared license: MIT
 Included license terms: MIT
-Source: https://static.crates.io/crates/stackpulse/stackpulse-0.12.3.crate
+Source: https://static.crates.io/crates/stackpulse/stackpulse-0.12.4.crate
 
-stackpulse-jit 0.1.1
+stackpulse-jit 0.1.2
 Declared license: MIT
 Included license terms: MIT
-Source: https://static.crates.io/crates/stackpulse-jit/stackpulse-jit-0.1.1.crate
+Source: https://static.crates.io/crates/stackpulse-jit/stackpulse-jit-0.1.2.crate
 
 str_stack 0.1.0
 Declared license: MIT OR Apache-2.0
@@ -1447,10 +1417,10 @@ Declared license: Unicode-3.0
 Included license terms: Unicode-3.0
 Source: https://static.crates.io/crates/tinystr/tinystr-0.8.2.crate
 
-tokio 1.54.1
+tokio 1.54.2
 Declared license: MIT
 Included license terms: MIT
-Source: https://static.crates.io/crates/tokio/tokio-1.54.1.crate
+Source: https://static.crates.io/crates/tokio/tokio-1.54.2.crate
 
 tokio-macros 2.7.2
 Declared license: MIT
@@ -1602,10 +1572,10 @@ Declared license: MIT
 Included license terms: MIT
 Source: https://static.crates.io/crates/which/which-4.4.2.crate
 
-wholesym-stackpulse 0.1.0
+wholesym-stackpulse 0.1.1
 Declared license: MIT OR Apache-2.0
 Included license terms: MIT
-Source: https://static.crates.io/crates/wholesym-stackpulse/wholesym-stackpulse-0.1.0.crate
+Source: https://static.crates.io/crates/wholesym-stackpulse/wholesym-stackpulse-0.1.1.crate
 
 writeable 0.6.2
 Declared license: Unicode-3.0
@@ -1692,20 +1662,20 @@ Declared license: MIT
 Included license terms: MIT
 Source: https://static.crates.io/crates/zmij/zmij-1.0.21.crate
 
-zstd 0.14.4
+zstd 0.14.5
 Declared license: BSD-3-Clause
 Included license terms: BSD-3-Clause
-Source: https://static.crates.io/crates/zstd/zstd-0.14.4.crate
+Source: https://static.crates.io/crates/zstd/zstd-0.14.5.crate
 
-zstd-safe 8.3.0
+zstd-safe 8.4.0
 Declared license: BSD-3-Clause
 Included license terms: BSD-3-Clause
-Source: https://static.crates.io/crates/zstd-safe/zstd-safe-8.3.0.crate
+Source: https://static.crates.io/crates/zstd-safe/zstd-safe-8.4.0.crate
 
-zstd-sys 2.1.3+zstd.1.5.7
+zstd-sys 2.2.0+zstd.1.6.0
 Declared license: BSD-3-Clause AND BSD-2-Clause
 Included license terms: BSD-2-Clause AND BSD-3-Clause
-Source: https://static.crates.io/crates/zstd-sys/zstd-sys-2.1.3+zstd.1.5.7.crate
+Source: https://static.crates.io/crates/zstd-sys/zstd-sys-2.2.0+zstd.1.6.0.crate
 
 ========================================================================
 0BSD
@@ -2153,7 +2123,7 @@ Apache License
 
 ========================================================================
 Apache-2.0
-Packages: binary-merge 0.1.2, clang-sys 1.9.1, inplace-vec-builder 0.1.1, miette 7.6.0, scala-native-demangle 0.0.6, unicode-linebreak 0.1.5
+Packages: binary-merge 0.1.2, inplace-vec-builder 0.1.1, miette 7.6.0, scala-native-demangle 0.0.6, unicode-linebreak 0.1.5
 License source (scala-native-demangle 0.0.6): https://github.com/indoorvivants/scala-native-demangle-rs/blob/034bf5e003437d3f15bf685311e3146fa93932b3/Cargo.toml
 License source (binary-merge 0.1.2): https://github.com/rklaehn/binary-merge/blob/8cc484abe1efdaf72a9bb6ff19fe200a6c5afaec/Cargo.toml
 License source (inplace-vec-builder 0.1.1): https://github.com/rklaehn/inplace-vec-builder/blob/af53b724809d406806322c4c386c8a99722fe816/Cargo.toml
@@ -3566,41 +3536,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
 BSD-3-Clause
-Packages: bindgen 0.72.1
-License text from the locked source package.
-
-BSD 3-Clause License
-
-Copyright (c) 2013, Jyun-Yan You
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-* Redistributions of source code must retain the above copyright notice, this
-  list of conditions and the following disclaimer.
-
-* Redistributions in binary form must reproduce the above copyright notice,
-  this list of conditions and the following disclaimer in the documentation
-  and/or other materials provided with the distribution.
-
-* Neither the name of the copyright holder nor the names of its
-  contributors may be used to endorse or promote products derived from
-  this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-========================================================================
-BSD-3-Clause
 Packages: alloc-no-stdlib 2.0.4, alloc-stdlib 0.2.2, brotli 8.0.2, brotli-decompressor 5.0.0
 License source (brotli-decompressor 5.0.0): https://docs.rs/crate/brotli-decompressor/5.0.0/source/LICENSE
 License source (alloc-stdlib 0.2.2): https://raw.githubusercontent.com/dropbox/rust-alloc-no-stdlib/6032b6a9b20e03737135c55a0270ccffcc1438ef/LICENSE
@@ -4794,24 +4729,6 @@ CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ========================================================================
 ISC
-Packages: libloading 0.8.9
-License text from the locked source package.
-
-Copyright © 2015, Simonas Kazlauskas
-
-Permission to use, copy, modify, and/or distribute this software for any purpose with or without
-fee is hereby granted, provided that the above copyright notice and this permission notice appear
-in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
-SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
-AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
-NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
-THIS SOFTWARE.
-
-========================================================================
-ISC
 Packages: rustls-webpki 0.103.17
 License text from the locked source package.
 
@@ -4887,37 +4804,6 @@ The `cfg_aliases!` macro uses a lot of the code from [`tectonic_cfg_support::tar
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
 ---
-
-========================================================================
-MIT
-Packages: cexpr 0.6.0
-License text from the locked source package.
-
-(C) Copyright 2016 Jethro G. Beekman
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 MIT
@@ -5059,8 +4945,8 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 MIT
-Packages: samply-api-stackpulse 0.1.0, samply-debugid-stackpulse 0.1.0, samply-object-stackpulse 0.1.0, samply-symbols-stackpulse 0.1.0, stackpulse 0.12.3, stackpulse-jit 0.1.1, symsrv 0.5.6
-License source (samply-api-stackpulse 0.1.0, samply-debugid-stackpulse 0.1.0, samply-object-stackpulse 0.1.0, samply-symbols-stackpulse 0.1.0): https://github.com/mstange/samply/blob/1920bd32c569de5650d1129eb035f43bd28ace27/LICENSE-MIT
+Packages: samply-api-stackpulse 0.1.1, samply-debugid-stackpulse 0.1.1, samply-object-stackpulse 0.1.1, samply-symbols-stackpulse 0.1.1, stackpulse 0.12.4, stackpulse-jit 0.1.2, symsrv 0.5.6
+License source (samply-api-stackpulse 0.1.1, samply-debugid-stackpulse 0.1.1, samply-object-stackpulse 0.1.1, samply-symbols-stackpulse 0.1.1): https://github.com/mstange/samply/blob/1920bd32c569de5650d1129eb035f43bd28ace27/LICENSE-MIT
 License text from the locked source package.
 
 Copyright (c) 2012-2020 Mozilla Foundation
@@ -5091,7 +4977,7 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 MIT
-Packages: wholesym-stackpulse 0.1.0
+Packages: wholesym-stackpulse 0.1.1
 License text from the locked source package.
 
 Copyright (c) 2012-2022 the samply authors
@@ -5297,7 +5183,7 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 MIT
-Packages: bitflags 2.13.2, glob 0.3.4, log 0.4.29, num-traits 0.2.19, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12
+Packages: bitflags 2.13.2, log 0.4.29, num-traits 0.2.19, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12
 License text from the locked source package.
 
 Copyright (c) 2014 The Rust Project Developers
@@ -5468,7 +5354,7 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 MIT
-Packages: either 1.15.0, itertools 0.13.0, itertools 0.14.0
+Packages: either 1.15.0, itertools 0.14.0
 License text from the locked source package.
 
 Copyright (c) 2015
@@ -5530,7 +5416,7 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 MIT
-Packages: object 0.39.1, object 0.40.0, object 0.41.0
+Packages: object 0.39.1, object 0.40.0, object 0.41.1
 License text from the locked source package.
 
 Copyright (c) 2015 The Gimli Developers
@@ -5561,7 +5447,7 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 MIT
-Packages: cpp_demangle 0.5.1, fs4 0.13.1, gimli 0.33.0, gimli 0.34.0, heck 0.5.0, linear-map 1.2.0, unicode-width 0.1.14, unicode-width 0.2.3
+Packages: cpp_demangle 0.5.1, fs4 0.13.1, gimli 0.33.0, gimli 0.34.1, heck 0.5.0, linear-map 1.2.0, unicode-width 0.1.14, unicode-width 0.2.3
 License text from the locked source package.
 
 Copyright (c) 2015 The Rust Project Developers
@@ -6407,7 +6293,7 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 MIT
-Packages: framehop-stackpulse 0.17.2, linux-perf-data 0.13.0, linux-perf-event-reader 0.10.2, macho-unwind-info 0.5.0, pdb-addr2line 0.12.0, srcsrv 0.2.3
+Packages: framehop-stackpulse 0.17.3, linux-perf-data 0.13.0, linux-perf-event-reader 0.10.2, macho-unwind-info 0.5.0, pdb-addr2line 0.12.0, srcsrv 0.2.3
 License text from the locked source package.
 
 Copyright (c) 2018 Markus Stange <mstange@themasta.com>
@@ -6753,7 +6639,7 @@ SOFTWARE.
 
 ========================================================================
 MIT
-Packages: mach2 0.7.0
+Packages: mach2 0.8.0
 License text from the locked source package.
 
 Copyright (c) 2019 Nick Fitzgerald, 2021 Yuki Okushi
@@ -7191,7 +7077,7 @@ SOFTWARE.
 
 ========================================================================
 MIT
-Packages: anstream 1.0.0, anstyle 1.0.14, anstyle-parse 1.0.0, anstyle-query 1.1.5, clap 4.6.9, clap_builder 4.6.7, clap_derive 4.6.9, clap_lex 1.1.0, colorchoice 1.0.5, is_terminal_polyfill 1.70.2
+Packages: anstream 1.0.0, anstyle 1.0.14, anstyle-parse 1.0.0, anstyle-query 1.1.5, clap 4.6.10, clap_builder 4.6.10, clap_derive 4.6.9, clap_lex 1.1.0, colorchoice 1.0.5, is_terminal_polyfill 1.70.2
 License text from the locked source package.
 
 Copyright (c) Individual contributors
@@ -7535,7 +7421,7 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 MIT
-Packages: lru 0.19.1
+Packages: lru 0.19.2
 License text from the locked source package.
 
 MIT License
@@ -7779,7 +7665,7 @@ SOFTWARE.
 
 ========================================================================
 MIT
-Packages: crc32fast 1.5.5
+Packages: crc32fast 1.5.6
 License text from the locked source package.
 
 MIT License
@@ -8226,7 +8112,7 @@ SOFTWARE.
 
 ========================================================================
 MIT
-Packages: perf-event-open 0.6.5
+Packages: perf-event-open 0.7.3
 License text from the locked source package.
 
 MIT License
@@ -8253,7 +8139,7 @@ SOFTWARE.
 
 ========================================================================
 MIT
-Packages: gsym-cache 0.1.2, gsym-rs 0.2.1
+Packages: gsym-cache 0.1.2, gsym-rs 0.2.2
 License text from the locked source package.
 
 MIT License
@@ -8347,7 +8233,7 @@ Xcode you have already agreed to the Xcode license).
 
 ========================================================================
 MIT
-Packages: tokio 1.54.1, tokio-util 0.7.18
+Packages: tokio 1.54.2, tokio-util 0.7.18
 License text from the locked source package.
 
 MIT License
@@ -8462,7 +8348,7 @@ SOFTWARE.
 
 ========================================================================
 MIT
-Packages: adler2 2.0.1, allocator-api2 0.2.21, anyhow 1.0.105, atomic-waker 1.1.2, ctrlc 3.5.3, displaydoc 0.2.5, fastrand 2.5.0, home 0.5.12, itoa 1.0.19, linux-raw-sys 0.12.1, linux-raw-sys 0.4.15, minimal-lexical 0.2.1, once_cell 1.21.4, perf-event-open-sys 7.0.0, pin-project-lite 0.2.17, portable-atomic 1.13.1, prettyplease 0.2.37, proc-macro2 1.0.107, quote 1.0.47, ref-cast 1.0.25, ref-cast-impl 1.0.25, rustc-hash 2.1.3, rustix 0.38.44, rustix 1.1.6, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, syn 2.0.117, syn 3.0.10, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.24, zmij 1.0.21
+Packages: adler2 2.0.1, allocator-api2 0.2.21, anyhow 1.0.105, atomic-waker 1.1.2, ctrlc 3.5.4, diffy 0.4.2, displaydoc 0.2.5, fastrand 2.5.0, home 0.5.12, itoa 1.0.19, linux-raw-sys 0.12.1, linux-raw-sys 0.4.15, minimal-lexical 0.2.1, once_cell 1.21.4, perf-event-open-sys 7.0.0, pin-project-lite 0.2.17, portable-atomic 1.13.1, proc-macro2 1.0.107, quote 1.0.47, ref-cast 1.0.25, ref-cast-impl 1.0.25, rustc-hash 2.1.5, rustix 0.38.44, rustix 1.1.6, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.157, syn 2.0.117, syn 3.0.10, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.24, zmij 1.0.21
 License source (perf-event-open-sys 7.0.0): https://raw.githubusercontent.com/jimblandy/perf-event/a335d887dc6ebc6130ea2e71c0d11e66c0f406f2/LICENSE-MIT
 License text from the locked source package.
 
@@ -8546,7 +8432,7 @@ THE SOFTWARE.
 
 ========================================================================
 MIT
-Packages: aho-corasick 1.1.4, byteorder 1.5.0, memchr 2.8.3
+Packages: aho-corasick 1.1.4, byteorder 1.5.0, memchr 2.8.4
 License text from the locked source package.
 
 The MIT License (MIT)
@@ -8995,7 +8881,7 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 MPL-2.0
-Packages: colored 2.2.0
+Packages: colored 3.1.1
 License text from the locked source package.
 
 Mozilla Public License Version 2.0
@@ -9962,10 +9848,10 @@ DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 BSD-2-Clause
-Packages: zstd-sys 2.1.3+zstd.1.5.7
+Packages: zstd-sys 2.2.0+zstd.1.6.0
 License text from the locked source package.
-Bundled native code: zstd-sys 2.1.3+zstd.1.5.7 / LICENSE.BSD-2-Clause
-Source: https://static.crates.io/crates/zstd-sys/zstd-sys-2.1.3+zstd.1.5.7.crate
+Bundled native code: zstd-sys 2.2.0+zstd.1.6.0 / LICENSE.BSD-2-Clause
+Source: https://static.crates.io/crates/zstd-sys/zstd-sys-2.2.0+zstd.1.6.0.crate
 
 The decoders for legacy formats, in zstd/lib/legacy/, include code under the
 2-clause BSD license:
@@ -9999,7 +9885,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
 BSD-3-Clause
-Packages: zstd 0.14.4, zstd-safe 8.3.0, zstd-sys 2.1.3+zstd.1.5.7
+Packages: zstd 0.14.5, zstd-safe 8.4.0, zstd-sys 2.2.0+zstd.1.6.0
 License text from the locked source package.
 
 BSD 3-Clause License
@@ -10033,10 +9919,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
 BSD-3-Clause
-Packages: zstd-sys 2.1.3+zstd.1.5.7
+Packages: zstd-sys 2.2.0+zstd.1.6.0
 License text from the locked source package.
-Bundled native code: zstd-sys 2.1.3+zstd.1.5.7 / zstd/LICENSE
-Source: https://static.crates.io/crates/zstd-sys/zstd-sys-2.1.3+zstd.1.5.7.crate
+Bundled native code: zstd-sys 2.2.0+zstd.1.6.0 / zstd/LICENSE
+Source: https://static.crates.io/crates/zstd-sys/zstd-sys-2.2.0+zstd.1.6.0.crate
 
 BSD License
 
@@ -10071,10 +9957,10 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
 BSD-3-Clause
-Packages: zstd-sys 2.1.3+zstd.1.5.7
+Packages: zstd-sys 2.2.0+zstd.1.6.0
 License text from the locked source package.
-Bundled native code: zstd-sys 2.1.3+zstd.1.5.7 / LICENSE.BSD-3-Clause
-Source: https://static.crates.io/crates/zstd-sys/zstd-sys-2.1.3+zstd.1.5.7.crate
+Bundled native code: zstd-sys 2.2.0+zstd.1.6.0 / LICENSE.BSD-3-Clause
+Source: https://static.crates.io/crates/zstd-sys/zstd-sys-2.2.0+zstd.1.6.0.crate
 
 The auto-generated bindings are under the 3-clause BSD license:
 
