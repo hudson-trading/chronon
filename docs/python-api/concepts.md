@@ -359,7 +359,7 @@ Use them to start and stop capture and handle errors.
 `profile_process()` returns immediately with a
 [`ProfileProcessJob`](reference.md#chronon.types.ProfileProcessJob). The
 sampling runs in a background thread. You interact with the job through
-three methods:
+four methods:
 
 - **`poll()`** returns the current
   [`JobState`](reference.md#chronon.types.JobState) (`Pending`, `Running`,
@@ -493,7 +493,7 @@ Opcode data provides more detail than function or line totals.
 ### What opcodes reveal
 
 Every line of Python source code compiles to one or more bytecode
-instructions. A line like `result = a + b * c` can compile to
+instructions. A line like `result = a * b + c` can compile to
 `LOAD_FAST`, `LOAD_FAST`, `BINARY_OP` (multiply), `LOAD_FAST`,
 `BINARY_OP` (add), `STORE_FAST`. With opcode profiling, you can see
 which of those instructions is actually hot.

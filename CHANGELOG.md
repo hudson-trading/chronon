@@ -25,6 +25,8 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 - Keep tracking a subprocess that still shares its parent's memory when `kcmp`
   is unavailable (for example under Docker's default seccomp profile), instead
   of attaching to the parent's interpreter in its place.
+- Correct the Python API native frame example and the Jupyter guide's description
+  of the runtime stats bars and flamegraph search.
 - Correct the Gecko examples and notes that combined `--format gecko` with an
   explicit non-wall `--mode`.
 - Correct the `chronon replay` help text, which listed only three of its output

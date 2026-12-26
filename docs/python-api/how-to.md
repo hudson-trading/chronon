@@ -549,7 +549,7 @@ for sample in profile:
         continue
     print(f"Thread {sample.thread_id} ({len(sample)} frames):")
     for frame in sample:
-        native_tag = " [native]" if frame.file.startswith("/") else ""
+        native_tag = " [native]" if frame.is_native else ""
         print(f"  {frame.function} @ {frame.file}:{frame.line}{native_tag}")
     break  # just show the first sample
 ```

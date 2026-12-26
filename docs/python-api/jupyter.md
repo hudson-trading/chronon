@@ -164,17 +164,17 @@ aggregated runtime statistics across all samples:
 
 | Bar | Meaning |
 |-----|---------|
-| **GIL** | Percentage of samples where the thread held the global interpreter lock. |
-| **CPU** | Percentage of samples with the CPU flag. |
+| **GIL Held** | Percentage of samples where the thread held the global interpreter lock. |
+| **GIL Free** | Percentage of samples where the thread did not hold the GIL. |
+| **GIL Wait** | Percentage of samples where the thread was waiting for the GIL. Shown only when the profiled Python is 3.15 or later. |
 | **GC** | Percentage of samples where garbage collection was active. |
-| **Exception** | Percentage of samples where an active exception was present. |
+| **EXC** | Percentage of samples where an active exception was present. |
 
-The default `wall` mode does not collect CPU state, so its CPU bar remains zero.
 With `--mode cpu`, the profile retains only on-CPU samples.
 That filtered profile cannot show the fraction of elapsed time on CPU.
 For that measurement, use a CLI `--mode all` capture and the
 [Python analysis recipe](how-to.md#how-to-understand-whether-your-code-is-cpu-bound-or-io-bound).
-The other bars describe the status flags in the retained samples.
+The bars describe the status flags in the retained samples.
 
 ### The flamegraph tab
 
@@ -185,7 +185,7 @@ that represent the call stack, with width proportional to time:
 - **Hover** over a rectangle to see the function name, file, line, and
   sample count.
 - **Click** to zoom into that subtree.
-- **Ctrl+F** (or Cmd+F) to search for a function by name.
+- Use the **Search functions...** box to search for a function by name.
 - Click the **root** to zoom back out.
 
 The heatmap and flamegraph are two views of the same profile data. Use
