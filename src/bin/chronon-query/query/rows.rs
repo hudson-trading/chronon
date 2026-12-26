@@ -1228,6 +1228,28 @@ mod tests {
     }
 
     #[test]
+    fn bucket_counts_include_a_stack_seen_again_after_a_flush() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let profile = temp.path().join("flush.bin");
+        let mut writer = new_test_writer(&profile)?;
+        let frames = &[("app.py", "work", 1)];
+        // Fill the 256-entry buffer, then revisit the first key in the same bucket.
+        for tid in 1..=256 {
+            write_sample(&mut writer, tid, 1_000_000, ThreadStatus::ON_CPU, frames)?;
+        }
+        write_sample(&mut writer, 1, 1_001_000, ThreadStatus::ON_CPU, frames)?;
+        finish_test_writer(writer)?;
+        rebuild_index(&profile)?;
+
+        let conn = open_index_readonly(&profile)?;
+        let scope = query_scope(Some(0), Some(FRAME_BUCKET_US), Some(1));
+        assert_eq!(count_samples_from_buckets(&conn, &scope)?, 2);
+        let rows = top_rows(&conn, TopSort::SelfTime, &scope, 2, 1)?;
+        assert_eq!(rows[0]["samples"], 2);
+        Ok(())
+    }
+
+    #[test]
     fn bucket_totals_include_empty_stacks() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let profile = temp.path().join("empty-stack.bin");

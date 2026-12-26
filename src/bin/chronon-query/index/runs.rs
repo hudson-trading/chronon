@@ -10,6 +10,7 @@ use crate::db::run_overlap_count;
 use crate::types::{u64_to_i64, usize_to_i64, StackId, TopSort};
 
 const BUCKET_FLUSH_ENTRIES: usize = 100_000;
+const STACK_FLUSH_ENTRIES: usize = 256;
 
 #[derive(Clone, Debug)]
 struct PendingRun {
@@ -67,6 +68,7 @@ struct BucketEdge {
 #[derive(Debug)]
 struct BucketAccumulator {
     bucket_us: NonZeroU64,
+    stack_counts: FxHashMap<(BucketThread, StackId), i64>,
     total_counts: FxHashMap<BucketThread, i64>,
     self_counts: FxHashMap<BucketFrame, i64>,
     cumulative_counts: FxHashMap<BucketFrame, i64>,
@@ -116,6 +118,7 @@ impl BucketAccumulator {
     fn new(bucket_us: NonZeroU64) -> Self {
         Self {
             bucket_us,
+            stack_counts: FxHashMap::default(),
             total_counts: FxHashMap::default(),
             self_counts: FxHashMap::default(),
             cumulative_counts: FxHashMap::default(),
@@ -142,22 +145,30 @@ impl BucketAccumulator {
         &mut self,
         tx: &Transaction<'_>,
         run: &PendingRun,
-        shape: &StackShape,
+        stacks: &StackInterner,
     ) -> Result<()> {
         let bucket_us = self.bucket_us.get();
+        let bucket_at = |bucket_start| BucketThread {
+            bucket_start,
+            thread_id: run.thread_id,
+            process_id: run.process_id,
+        };
+        let first_bucket = (run.start_rel_us / bucket_us) * bucket_us;
         if run.interval_us.get() >= bucket_us {
+            // Each sample in this run falls in a different bucket.
+            let shape = stacks.shape(run.stack_id)?;
             let mut sample_rel_us = run.start_rel_us;
-            self.add_bucket_count(tx, run, shape, (sample_rel_us / bucket_us) * bucket_us, 1)?;
+            self.add_bucket_count(tx, bucket_at(first_bucket), shape, 1)?;
             for _ in 1..run.count {
                 sample_rel_us = sample_rel_us
                     .checked_add(run.interval_us.get())
                     .ok_or_else(|| anyhow::anyhow!("sample timestamp overflow"))?;
-                self.add_bucket_count(tx, run, shape, (sample_rel_us / bucket_us) * bucket_us, 1)?;
+                let bucket_start = (sample_rel_us / bucket_us) * bucket_us;
+                self.add_bucket_count(tx, bucket_at(bucket_start), shape, 1)?;
             }
             return Ok(());
         }
 
-        let first_bucket = (run.start_rel_us / bucket_us) * bucket_us;
         let last_bucket = (run.last_rel_us / bucket_us) * bucket_us;
         let run_start_rel_us = u64_to_i64(run.start_rel_us, "start_rel_us")?;
         let interval_us = u64_to_i64(run.interval_us.get(), "interval_us")?;
@@ -176,7 +187,12 @@ impl BucketAccumulator {
                 )?),
             );
             if count > 0 {
-                self.add_bucket_count(tx, run, shape, bucket_start, count)?;
+                // Only the aggregate tables can combine a stack across intervening runs.
+                let key = (bucket_at(bucket_start), run.stack_id);
+                *self.stack_counts.entry(key).or_default() += count;
+                if self.stack_counts.len() >= STACK_FLUSH_ENTRIES {
+                    self.expand_stack_counts(tx, stacks)?;
+                }
             }
             let Some(next_bucket) = bucket_start.checked_add(bucket_us) else {
                 break;
@@ -186,19 +202,22 @@ impl BucketAccumulator {
         Ok(())
     }
 
+    fn expand_stack_counts(&mut self, tx: &Transaction<'_>, stacks: &StackInterner) -> Result<()> {
+        let mut pending = std::mem::take(&mut self.stack_counts);
+        for ((bucket, stack_id), count) in pending.drain() {
+            self.add_bucket_count(tx, bucket, stacks.shape(stack_id)?, count)?;
+        }
+        self.stack_counts = pending;
+        Ok(())
+    }
+
     fn add_bucket_count(
         &mut self,
         tx: &Transaction<'_>,
-        run: &PendingRun,
+        bucket: BucketThread,
         shape: &StackShape,
-        bucket_start: u64,
         count: i64,
     ) -> Result<()> {
-        let bucket = BucketThread {
-            bucket_start,
-            thread_id: run.thread_id,
-            process_id: run.process_id,
-        };
         *self.total_counts.entry(bucket).or_insert(0) += count;
         self.flush_if_needed(tx)?;
 
@@ -314,6 +333,7 @@ impl RunState {
         stacks: &StackInterner,
     ) -> Result<()> {
         self.flush(tx, stmt, stacks)?;
+        self.bucket_accumulator.expand_stack_counts(tx, stacks)?;
         insert_bucket_counts(tx, &mut self.bucket_accumulator)
     }
 
@@ -349,8 +369,7 @@ impl RunState {
             i64::from(run.status.bits()),
             run.stack_id.get(),
         ])?;
-        let shape = stacks.shape(run.stack_id)?;
-        self.bucket_accumulator.add_run(tx, &run, shape)
+        self.bucket_accumulator.add_run(tx, &run, stacks)
     }
 
     pub(super) fn next_run_id(&self) -> i64 {
