@@ -27,6 +27,8 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 - On Linux, Chronon could attribute samples in a native function to an unrelated
   `@plt` symbol when the program stored function pointers in global data.
+- Limit the final wait for perf events to the time left in a timed recording.
+  An idle target could extend a recording by up to 100 ms.
 - Keep tracking a subprocess that still shares its parent's memory when `kcmp`
   is unavailable (for example under Docker's default seccomp profile), instead
   of attaching to the parent's interpreter in its place.
