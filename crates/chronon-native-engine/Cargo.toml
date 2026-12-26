@@ -24,7 +24,7 @@ bytemuck.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-stackpulse-jit = "0.1.1"
+stackpulse-jit = "0.1.2"
 crc32fast = "1"
 gsym-cache = { workspace = true, features = ["lookup"] }
 gsym-rs.workspace = true
@@ -37,7 +37,7 @@ mach2 = "0.8"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 flate2 = { version = "1", features = ["zlib-rs"] }
-framehop = { package = "framehop-stackpulse", version = "0.17.2" }
+framehop = { package = "framehop-stackpulse", version = "0.17.3" }
 object.workspace = true
 tokio = { version = "1.38", features = ["rt", "io-util", "sync", "time", "net"] }
 wholesym = { package = "wholesym-stackpulse", version = "0.1.1", features = ["api"] }

@@ -18,6 +18,11 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 - `chronon dump --json` writes the dump as one JSON object per process. The
   output includes the structured values that `--locals` reads.
 
+### Changed
+
+- On Linux, `chronon run --perf` reuses common caller frames to reduce the
+  cost of recording repeated stacks.
+
 ### Fixed
 
 - On Linux, Chronon could attribute samples in a native function to an unrelated
