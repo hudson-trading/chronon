@@ -1414,11 +1414,22 @@ mod tests {
         }
         finish_test_writer(writer)?;
 
-        let scope = query_scope(Some(FRAME_BUCKET_US), Some(2 * FRAME_BUCKET_US), None);
-        let response = timeline(&profile, 2 * FRAME_BUCKET_US, &scope, limit(5))?;
-        assert_eq!(response["rows"].as_array().map(Vec::len), Some(1));
-        assert_eq!(response["rows"][0]["samples"], 1);
-        assert_eq!(response["rows"][0]["percent"], 100.0);
+        let width = 2 * FRAME_BUCKET_US;
+        for scope in [
+            query_scope(Some(FRAME_BUCKET_US), Some(width), None),
+            query_scope(None, Some(FRAME_BUCKET_US), None),
+        ] {
+            let response = timeline(&profile, width, &scope, limit(5))?;
+            assert_eq!(response["rows"].as_array().map(Vec::len), Some(1));
+            assert_eq!(response["rows"][0]["samples"], 1);
+            assert_eq!(response["rows"][0]["percent"], 100.0);
+        }
+
+        // The first sample starts 500 µs into the first frame bucket.
+        let response = timeline(&profile, width, &QueryScope::default(), limit(5))?;
+        assert_eq!(response["rows"][0]["bucket_start_us"], 500);
+        assert_eq!(response["rows"][0]["samples"], 2);
+        assert_eq!(response["rows"][1]["samples"], 1);
         Ok(())
     }
 

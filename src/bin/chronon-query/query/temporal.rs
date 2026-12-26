@@ -110,16 +110,13 @@ fn timeline_from_buckets(
     limit: usize,
 ) -> Result<serde_json::Value> {
     let SqlScope {
-        from_us: from,
-        to_us: to,
         thread_id: thread,
         process_id: process,
+        ..
     } = scope.sql_bounds()?;
     let bucket_sql = bucket.sql();
     let bounds = time_bounds(conn, scope)?;
     let total = count_samples(conn, scope)?;
-    let from_filter = from.map_or("", |_| "AND sb.bucket_start_us >= ?8");
-    let to_filter = to.map_or("AND ?9 IS ?9", |_| "AND sb.bucket_start_us < ?9");
     let thread_filter = thread.map_or("", |_| "AND sb.thread_id = ?3");
     let process_filter = process.map_or("AND ?7 IS ?7", |_| "AND sb.process_id = ?7");
     let sample_index = if process.is_some() {
@@ -143,10 +140,8 @@ fn timeline_from_buckets(
          FROM buckets b
          LEFT JOIN sample_bucket AS sb INDEXED BY {sample_index}
            ON sb.bucket_us = ?2
-          AND sb.bucket_start_us >= b.bucket_start_us
-          AND sb.bucket_start_us < b.bucket_start_us + ?1
-          {from_filter}
-          {to_filter}
+          AND sb.bucket_start_us >= MAX(b.bucket_start_us, (?4 / ?2) * ?2)
+          AND sb.bucket_start_us < MIN(b.bucket_start_us + ?1, ?5)
           {thread_filter}
           {process_filter}
          GROUP BY b.bucket_start_us
@@ -161,9 +156,7 @@ fn timeline_from_buckets(
                 bounds.from_us,
                 bounds.to_us,
                 usize_to_i64(limit.saturating_add(1), "limit")?,
-                process,
-                from,
-                to
+                process
             ],
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
         )?
