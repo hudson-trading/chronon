@@ -8,7 +8,7 @@ use anyhow::{bail, Result};
 use rustc_hash::FxHashMap;
 use serde_json::{json, Map};
 
-pub use temporal::{timeline, windows};
+pub(crate) use temporal::{timeline, windows};
 
 #[derive(Clone, Copy, Debug, Default)]
 struct ComparisonCounts {
@@ -45,7 +45,7 @@ use crate::json::{
 };
 use crate::types::{FrameId, QueryScope, StackFilter, ThreadScope, TimeRange, TopSort};
 
-pub fn manifest(profile: Option<&Path>) -> Result<serde_json::Value> {
+pub(crate) fn manifest(profile: Option<&Path>) -> Result<serde_json::Value> {
     let index = if let Some(profile) = profile {
         let report = ensure_index(profile)?;
         Some(json!({
@@ -96,7 +96,7 @@ pub fn manifest(profile: Option<&Path>) -> Result<serde_json::Value> {
     }))
 }
 
-pub fn summary(profile: &Path, budget_bytes: usize) -> Result<serde_json::Value> {
+pub(crate) fn summary(profile: &Path, budget_bytes: usize) -> Result<serde_json::Value> {
     let opened = open_index_and_report(profile)?;
     let conn = opened.connection;
     let report = opened.report;
@@ -158,7 +158,7 @@ pub fn summary(profile: &Path, budget_bytes: usize) -> Result<serde_json::Value>
     }))
 }
 
-pub fn top(
+pub(crate) fn top(
     profile: &Path,
     sort: TopSort,
     scope: &QueryScope,
@@ -192,7 +192,7 @@ pub fn top(
     }))
 }
 
-pub fn callers(
+pub(crate) fn callers(
     profile: &Path,
     frame_id: FrameId,
     scope: &QueryScope,
@@ -201,7 +201,7 @@ pub fn callers(
     edge_query(profile, frame_id, scope, limit, EdgeDirection::Callers)
 }
 
-pub fn callees(
+pub(crate) fn callees(
     profile: &Path,
     frame_id: FrameId,
     scope: &QueryScope,
@@ -248,7 +248,7 @@ fn edge_query(
     }))
 }
 
-pub fn stacks(
+pub(crate) fn stacks(
     profile: &Path,
     filter: Option<StackFilter>,
     scope: &QueryScope,
@@ -282,7 +282,7 @@ pub fn stacks(
     }))
 }
 
-pub fn diff(
+pub(crate) fn diff(
     profile: &Path,
     a: &TimeRange,
     b: &TimeRange,
@@ -291,8 +291,8 @@ pub fn diff(
 ) -> Result<serde_json::Value> {
     let limit = limit.get();
     let conn = open_index_for_query(profile)?;
-    let a_scope = QueryScope::new(Some(a.from_us()), Some(a.to_us()), thread)?;
-    let b_scope = QueryScope::new(Some(b.from_us()), Some(b.to_us()), thread)?;
+    let a_scope = QueryScope::new(Some(a.start_us()), Some(a.end_us()), thread)?;
+    let b_scope = QueryScope::new(Some(b.start_us()), Some(b.end_us()), thread)?;
     let total_a = count_samples(&conn, &a_scope)?;
     let total_b = count_samples(&conn, &b_scope)?;
     let a_counts = cumulative_counts_by_frame(&conn, &a_scope)?;
@@ -381,7 +381,7 @@ fn truncate_rows(rows: &mut Vec<serde_json::Value>, limit: usize) -> bool {
     truncated
 }
 
-pub fn sql_query(
+pub(crate) fn sql_query(
     profile: &Path,
     sql: &str,
     max_rows: NonZeroUsize,

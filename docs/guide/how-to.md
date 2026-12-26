@@ -305,10 +305,10 @@ runtime publishes GDB JIT registrations and unwind information.
 
 ### Numba example
 
-Install Numba into a supported Python environment:
+Add Numba to the [uv project from the tutorial](tutorial.md#installation).
 
 ```bash
-python3 -m pip install numba
+uv add numba
 ```
 
 Save this program as `jit_demo.py`:
@@ -321,7 +321,7 @@ Enable Numba debug information before compilation.
 Capture hybrid stacks:
 
 ```bash
-NUMBA_DEBUGINFO=1 chronon run --native -o jit.svg -- python3 jit_demo.py
+NUMBA_DEBUGINFO=1 uv run chronon run --native -o jit.svg -- python jit_demo.py
 ```
 
 Open `jit.svg` and search for `accumulate`.

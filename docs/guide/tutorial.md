@@ -7,57 +7,35 @@ Start here if you are new to Chronon.
 
 !!! info "Prerequisites"
 
-    A terminal and upstream CPython 3.13+, or a Chronon-patched CPython 3.12
-    build. On Linux, ensure you have ptrace permissions. See
+    This tutorial uses uv to set up CPython 3.14.
+    On Linux, ensure you have ptrace permissions. See
     [How to set up platform permissions](how-to.md#how-to-set-up-platform-permissions).
 
 
 ## Installation
 
-Install the CLI and Python API into your Python environment:
+[Install uv](https://docs.astral.sh/uv/getting-started/installation/), then
+create a project for the tutorial. The example uses NumPy to process a signal.
 
 ```bash
-python3 -m pip install chronon-profiler
-```
-
-For Jupyter support, install `chronon-profiler[jupyter]` instead.
-The Python import name is `chronon`.
-
-Package installation requires a published release in your package index.
-For an unreleased checkout, follow the
-[source build instructions](https://github.com/hudson-trading/chronon#build-from-source).
-
-If you only need the CLI, you can install it with Cargo:
-
-```bash
-cargo install --locked chronon-profiler
-```
-
-You can also download a prebuilt archive from
-[GitHub Releases](https://github.com/hudson-trading/chronon/releases).
-Release archives support x86-64 and Arm64 Linux and Apple Silicon macOS.
-For source builds and platform requirements, see the
-[project README](https://github.com/hudson-trading/chronon#installation).
-
-Verify the installation:
-
-```bash
+uv init --bare --python 3.14 chronon-tutorial
+cd chronon-tutorial
+uv add chronon-profiler numpy
+source .venv/bin/activate
 chronon --help
 ```
 
-The help text confirms that the CLI is available.
+Run the remaining commands in the same terminal so that `chronon` and
+`python3` use the project environment.
+
+For prebuilt archives, Cargo, and source builds, see the
+[installation guide](https://github.com/hudson-trading/chronon#installation).
+To read binary profiles as JSON, see [chronon-query](llm-support.md).
 
 
 ## Your first profile
 
-Install NumPy into the Python environment that will run the example:
-
-```bash
-python3 -m pip install numpy
-```
-
-Create a signal processing pipeline that generates, smooths, and analyzes
-data:
+Save this program as `first_profile.py` in the `chronon-tutorial` directory.
 
 ```python
 # first_profile.py

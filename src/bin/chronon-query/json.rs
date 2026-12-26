@@ -43,8 +43,8 @@ fn collect_handles_from_value(
 
 pub(crate) fn scope_json(scope: &QueryScope) -> serde_json::Value {
     json!({
-        "from_us": scope.from_us(),
-        "to_us": scope.to_us(),
+        "from_us": scope.start_us(),
+        "to_us": scope.end_us(),
         "thread_id": scope.thread_id().map(|id| id.as_u64()),
         "process_id": scope.process_id().map(|id| id.as_u32())
     })
@@ -52,8 +52,8 @@ pub(crate) fn scope_json(scope: &QueryScope) -> serde_json::Value {
 
 pub(crate) fn range_json(range: &TimeRange) -> serde_json::Value {
     json!({
-        "from_us": range.from_us(),
-        "to_us": range.to_us()
+        "from_us": range.start_us(),
+        "to_us": range.end_us()
     })
 }
 

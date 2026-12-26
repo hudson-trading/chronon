@@ -3,7 +3,6 @@ members = [
     ".",
     "crates/chronon-formats",
     "crates/chronon-model",
-    "crates/chronon-query",
     "crates/chronon-native-engine",
     "crates/chronon-perf",
     "crates/chronon-py",
@@ -17,7 +16,6 @@ default-members = [
     ".",
     "crates/chronon-formats",
     "crates/chronon-model",
-    "crates/chronon-query",
     "crates/chronon-native-engine",
     "crates/chronon-perf",
     "crates/chronon-py",
@@ -62,6 +60,7 @@ tracing = "0.1"
 [package]
 autobenches = false
 name = "chronon-profiler"
+default-run = "chronon"
 description = "High-performance out-of-process sampling profiler for Python (3.12+) and hybrid native stacks"
 version.workspace = true
 edition.workspace = true
@@ -86,12 +85,29 @@ path = "src/main.rs"
 bench = false
 required-features = ["cli"]
 
+[[bin]]
+name = "chronon-query"
+path = "src/bin/chronon-query/main.rs"
+bench = false
+required-features = ["query"]
+
 [[test]]
 name = "cli"
 required-features = ["cli"]
 
 [features]
-default = ["cli"]
+default = ["cli", "query"]
+query = [
+    "dep:anyhow",
+    "dep:chronon-formats",
+    "dep:chronon-model",
+    "dep:clap",
+    "dep:rusqlite",
+    "dep:rustc-hash",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:tempfile",
+]
 experimental-event-wait = ["chronon-suspend/experimental-event-wait"]
 # Instrument only the benchmark allocator; production binaries keep mimalloc.
 bench-alloc = []
@@ -135,6 +151,7 @@ cli = [
 [dependencies]
 mimalloc = { version = "0.1", default-features = false, optional = true }
 # Workspace crates
+chronon-model = { version = "=0.17.1", path = "crates/chronon-model", optional = true }
 chronon-native-engine = { version = "=0.17.1", path = "crates/chronon-native-engine", optional = true }
 chronon-process = { version = "=0.17.1", path = "crates/chronon-process" }
 chronon-python-engine = { version = "=0.17.1", path = "crates/chronon-python-engine" }
@@ -143,6 +160,9 @@ chronon-unwind = { version = "=0.17.1", path = "crates/chronon-unwind" }
 chronon-formats = { version = "=0.17.1", path = "crates/chronon-formats", default-features = false, optional = true }
 
 # Core dependencies
+anyhow = { version = "1.0", optional = true }
+rusqlite = { version = "0.43", features = ["bundled", "functions"], optional = true }
+tempfile = { workspace = true, optional = true }
 libc = { workspace = true, optional = true }
 nix = { workspace = true, features = ["process", "fs", "signal", "socket"], optional = true }
 # NOTE: release_max_level_debug compiles debug!() into release builds. Avoid adding debug!() on hot paths.

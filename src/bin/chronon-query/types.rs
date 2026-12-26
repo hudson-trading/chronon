@@ -6,7 +6,7 @@ use chronon_formats::collectors::binary_format::ProfileProcessId;
 use chronon_model::NativeThreadId;
 
 #[derive(Debug, thiserror::Error)]
-pub enum QueryInputError {
+pub(crate) enum QueryInputError {
     #[error("invalid frame handle {input:?}: {source}")]
     InvalidFrameHandle {
         input: String,
@@ -53,10 +53,10 @@ pub(crate) struct SqlScope {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(transparent)]
-pub struct FrameId(i64);
+pub(crate) struct FrameId(i64);
 
 impl FrameId {
-    pub fn new(value: i64) -> std::result::Result<Self, QueryInputError> {
+    pub(crate) fn new(value: i64) -> std::result::Result<Self, QueryInputError> {
         if value < 0 {
             return Err(QueryInputError::NegativeFrameId { value });
         }
@@ -64,7 +64,7 @@ impl FrameId {
     }
 
     #[must_use]
-    pub const fn get(self) -> i64 {
+    pub(crate) const fn get(self) -> i64 {
         self.0
     }
 }
@@ -101,10 +101,10 @@ impl std::fmt::Display for FrameId {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(transparent)]
-pub struct StackId(i64);
+pub(crate) struct StackId(i64);
 
 impl StackId {
-    pub fn new(value: i64) -> std::result::Result<Self, QueryInputError> {
+    pub(crate) fn new(value: i64) -> std::result::Result<Self, QueryInputError> {
         if value < 0 {
             return Err(QueryInputError::NegativeStackId { value });
         }
@@ -112,7 +112,7 @@ impl StackId {
     }
 
     #[must_use]
-    pub const fn get(self) -> i64 {
+    pub(crate) const fn get(self) -> i64 {
         self.0
     }
 
@@ -156,7 +156,7 @@ impl std::fmt::Display for StackId {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StackFilter {
+pub(crate) enum StackFilter {
     Contains(FrameId),
     Stack(StackId),
 }
@@ -187,14 +187,14 @@ impl BucketWidth {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TopSort {
+pub(crate) enum TopSort {
     SelfTime,
     Cumulative,
 }
 
 impl TopSort {
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::SelfTime => "self",
             Self::Cumulative => "cumulative",
@@ -203,7 +203,7 @@ impl TopSort {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ThreadScope {
+pub(crate) enum ThreadScope {
     Thread(NativeThreadId),
     Stream {
         process_id: ProfileProcessId,
@@ -213,14 +213,14 @@ pub enum ThreadScope {
 
 impl ThreadScope {
     #[must_use]
-    pub const fn thread_id(self) -> NativeThreadId {
+    pub(crate) const fn thread_id(self) -> NativeThreadId {
         match self {
             Self::Thread(thread_id) | Self::Stream { thread_id, .. } => thread_id,
         }
     }
 
     #[must_use]
-    pub const fn process_id(self) -> Option<ProfileProcessId> {
+    pub(crate) const fn process_id(self) -> Option<ProfileProcessId> {
         match self {
             Self::Thread(_) => None,
             Self::Stream { process_id, .. } => Some(process_id),
@@ -229,14 +229,14 @@ impl ThreadScope {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct QueryScope {
+pub(crate) struct QueryScope {
     from_us: Option<u64>,
     to_us: Option<u64>,
     thread: Option<ThreadScope>,
 }
 
 impl QueryScope {
-    pub fn new(
+    pub(crate) fn new(
         from_us: Option<u64>,
         to_us: Option<u64>,
         thread: Option<ThreadScope>,
@@ -260,22 +260,17 @@ impl QueryScope {
     }
 
     #[must_use]
-    pub const fn from_us(&self) -> Option<u64> {
+    pub(crate) const fn start_us(&self) -> Option<u64> {
         self.from_us
     }
 
     #[must_use]
-    pub const fn to_us(&self) -> Option<u64> {
+    pub(crate) const fn end_us(&self) -> Option<u64> {
         self.to_us
     }
 
     #[must_use]
-    pub const fn thread(&self) -> Option<ThreadScope> {
-        self.thread
-    }
-
-    #[must_use]
-    pub const fn thread_id(&self) -> Option<NativeThreadId> {
+    pub(crate) const fn thread_id(&self) -> Option<NativeThreadId> {
         match self.thread {
             Some(thread) => Some(thread.thread_id()),
             None => None,
@@ -283,7 +278,7 @@ impl QueryScope {
     }
 
     #[must_use]
-    pub const fn process_id(&self) -> Option<ProfileProcessId> {
+    pub(crate) const fn process_id(&self) -> Option<ProfileProcessId> {
         match self.thread {
             Some(thread) => thread.process_id(),
             None => None,
@@ -304,13 +299,13 @@ impl QueryScope {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TimeRange {
+pub(crate) struct TimeRange {
     from_us: u64,
     to_us: u64,
 }
 
 impl TimeRange {
-    pub fn new(from_us: u64, to_us: u64) -> std::result::Result<Self, QueryInputError> {
+    pub(crate) fn new(from_us: u64, to_us: u64) -> std::result::Result<Self, QueryInputError> {
         if to_us <= from_us {
             return Err(QueryInputError::InvalidRange { from_us, to_us });
         }
@@ -320,21 +315,17 @@ impl TimeRange {
     }
 
     #[must_use]
-    pub const fn from_us(&self) -> u64 {
+    pub(crate) const fn start_us(&self) -> u64 {
         self.from_us
     }
 
     #[must_use]
-    pub const fn to_us(&self) -> u64 {
+    pub(crate) const fn end_us(&self) -> u64 {
         self.to_us
     }
 }
 
-pub fn parse_frame_handle(value: &str) -> std::result::Result<FrameId, QueryInputError> {
-    value.parse()
-}
-
-pub fn parse_time_spec(value: &str) -> std::result::Result<u64, QueryInputError> {
+pub(crate) fn parse_time_spec(value: &str) -> std::result::Result<u64, QueryInputError> {
     let value = value.trim();
     if value.is_empty() {
         return Err(QueryInputError::InvalidTime {
@@ -358,10 +349,6 @@ pub fn parse_time_spec(value: &str) -> std::result::Result<u64, QueryInputError>
             input: value.to_string(),
         },
     })
-}
-
-pub fn parse_range(value: &str) -> std::result::Result<TimeRange, QueryInputError> {
-    value.parse()
 }
 
 impl FromStr for TimeRange {
@@ -447,13 +434,16 @@ mod tests {
         assert_eq!(parse_time_spec("1.9us")?, 2);
         assert_eq!(parse_time_spec("0.0000009s")?, 1);
         assert_eq!(parse_time_spec("0.4us")?, 0);
-        assert_eq!(parse_frame_handle("f123")?, FrameId::new(123)?);
+        assert_eq!(FrameId::from_str("f123")?, FrameId::new(123)?);
         assert_eq!("s456".parse::<StackId>()?, StackId::new(456)?);
         assert!(matches!(
-            parse_frame_handle("f-1"),
+            FrameId::from_str("f-1"),
             Err(QueryInputError::NegativeFrameId { value: -1 })
         ));
-        assert_eq!(parse_range("1ms..2ms")?, TimeRange::new(1_000, 2_000)?);
+        assert_eq!(
+            TimeRange::from_str("1ms..2ms")?,
+            TimeRange::new(1_000, 2_000)?
+        );
         assert!(matches!(
             parse_time_spec("1e30s"),
             Err(QueryInputError::InvalidTime { .. })

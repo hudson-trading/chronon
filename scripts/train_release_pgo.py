@@ -213,7 +213,13 @@ def main() -> None:
     if not any(result["cached_frames"] for result in results):
         raise RuntimeError("PGO training did not exercise the Python frame cache")
 
+    query = binary.with_name("chronon-query")
     for corpus in corpora:
+        summary = run(
+            query, directory, f"query-{corpus.stem}", ["summary", str(corpus)]
+        )
+        if json.loads(summary)["counts"]["samples"] == 0:
+            raise RuntimeError(f"chronon-query found no samples in {corpus}")
         for format in OUTPUT_EXTENSIONS:
             name = f"replay-{corpus.stem}-{format}"
             output = directory / f"{name}.{OUTPUT_EXTENSIONS[format]}"
