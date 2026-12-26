@@ -3807,6 +3807,62 @@ profiled_sleep()
         assert_quiet_spawn_python_script("Spawn Python script with --quiet");
     }
 
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[test]
+    fn test_run_spawn_setgid_with_traced_worker() {
+        let python = common::python_path();
+        let script = r"
+import os
+import threading
+import time
+
+# Join the test process group so its timeout kills both Chronon and this script.
+os.setpgid(0, os.getppid())
+
+def traced(tid):
+    with open(f'/proc/self/task/{tid}/status') as status:
+        return any(line.startswith('TracerPid:') and int(line.split()[1]) for line in status)
+
+done = threading.Event()
+worker = threading.Thread(target=done.wait)
+worker.start()
+try:
+    deadline = time.monotonic() + 10
+    while not traced(worker.native_id):
+        if time.monotonic() >= deadline:
+            raise RuntimeError('worker was never traced')
+        time.sleep(0.01)
+
+    os.setgid(os.getgid())
+    assert traced(worker.native_id)
+    print('setgid returned', flush=True)
+finally:
+    done.set()
+    worker.join()
+
+assert traced(os.getpid())
+print('finished', flush=True)
+";
+        for mode in ["--native", "--native-only", "--blocking"] {
+            let profile = NamedTempFile::new().unwrap();
+            // The test must time out before Chronon detaches and releases a stuck worker.
+            let child = spawn_chronon_run_with_options(
+                &[mode, "-f", "stackcollapse"],
+                profile.path().to_str().unwrap(),
+                "60",
+                &[&python, "-c", script],
+            );
+            let output =
+                wait_for_controlled_exit_or_panic(child, std::time::Duration::from_secs(20), mode);
+            assert_chronon_success(&output, mode);
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                stdout.contains("setgid returned\nfinished\n"),
+                "{mode}: {stdout}"
+            );
+        }
+    }
+
     #[test]
     #[cfg(unix)]
     fn test_run_spawn_python_script_blocking() {

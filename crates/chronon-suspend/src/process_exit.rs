@@ -29,22 +29,6 @@ impl ProcessExit {
 
         Self::Disappeared
     }
-
-    #[cfg(target_os = "linux")]
-    #[must_use]
-    pub(crate) fn from_wait_status_with_pid(
-        status: nix::sys::wait::WaitStatus,
-    ) -> Option<(i32, Self)> {
-        match status {
-            nix::sys::wait::WaitStatus::Exited(pid, code) => {
-                Some((pid.as_raw(), Self::Exited(code)))
-            }
-            nix::sys::wait::WaitStatus::Signaled(pid, signal, _) => {
-                Some((pid.as_raw(), Self::Signaled(signal as i32)))
-            }
-            _ => None,
-        }
-    }
 }
 
 impl fmt::Display for ProcessExit {

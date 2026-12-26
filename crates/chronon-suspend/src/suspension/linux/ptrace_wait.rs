@@ -1,13 +1,14 @@
 //! Shared Linux ptrace wait and detach rules.
 
-use crate::Error;
+use crate::{Error, ProcessExit};
 use chronon_process::state::{is_terminal_linux_state, proc_stat_state};
+use nix::errno::Errno;
 use nix::libc;
-use nix::sys::wait::{waitpid, WaitPidFlag, WaitStatus};
+use nix::sys::signal::Signal;
+use nix::sys::wait::{WaitPidFlag, WaitStatus as NixWaitStatus};
 use nix::unistd::Pid;
 use std::time::Duration;
 
-const PTRACE_LISTEN: libc::c_uint = 0x4208;
 pub(super) const DETACH_WAIT_TIMEOUT: Duration = Duration::from_millis(250);
 const DETACH_TOTAL_TIMEOUT_CAP: Duration = Duration::from_secs(10);
 const DETACH_YIELD_BEFORE_SLEEP: u32 = 16;
@@ -60,22 +61,67 @@ pub(super) fn ptrace_error(operation: impl Into<String>, error: nix::errno::Errn
         .into()
 }
 
-/// Resume a seized group-stop while keeping the tracee under ptrace control.
-pub(super) fn ptrace_listen(pid: Pid) -> nix::Result<()> {
-    // SAFETY: PTRACE_LISTEN ignores its address and data arguments. The caller
-    // supplies the positive TID of a seized tracee in a ptrace stop.
+/// CONT and DETACH take a kernel signal number, or zero for no signal.
+pub(super) enum Restart {
+    Continue(i32),
+    Detach(i32),
+    Listen,
+}
+
+pub(super) fn ptrace_restart(pid: Pid, restart: Restart) -> nix::Result<()> {
+    let (request, signal) = match restart {
+        Restart::Continue(signal) => (libc::PTRACE_CONT, signal),
+        Restart::Detach(signal) => (libc::PTRACE_DETACH, signal),
+        Restart::Listen => (libc::PTRACE_LISTEN, 0),
+    };
+    // SAFETY: These requests ignore the address and take a signal number
+    // or zero as data. LISTEN ignores data too.
     let result = unsafe {
         libc::ptrace(
-            PTRACE_LISTEN as _,
+            request,
             pid.as_raw(),
             std::ptr::null_mut::<libc::c_void>(),
-            std::ptr::null_mut::<libc::c_void>(),
+            signal as usize as *mut libc::c_void,
         )
     };
-    if result == -1 {
-        Err(nix::errno::Errno::last())
-    } else {
-        Ok(())
+    Errno::result(result).map(|_| ())
+}
+
+/// Linux can report signals that do not fit in nix's Signal enum.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum WaitStatus {
+    StillAlive,
+    Stopped(Pid, i32),
+    PtraceEvent(Pid, Signal, i32),
+    Terminal(Pid, ProcessExit),
+    Other(NixWaitStatus),
+}
+
+impl WaitStatus {
+    fn from_raw(pid: Pid, status: i32) -> nix::Result<Self> {
+        match NixWaitStatus::from_raw(pid, status) {
+            Ok(NixWaitStatus::Stopped(_, signal)) => Ok(Self::Stopped(pid, signal as i32)),
+            Ok(NixWaitStatus::PtraceEvent(_, signal, event)) => {
+                Ok(Self::PtraceEvent(pid, signal, event))
+            }
+            Ok(NixWaitStatus::Exited(_, code)) => {
+                Ok(Self::Terminal(pid, ProcessExit::Exited(code)))
+            }
+            Ok(NixWaitStatus::Signaled(_, signal, _)) => {
+                Ok(Self::Terminal(pid, ProcessExit::Signaled(signal as i32)))
+            }
+            Ok(other) => Ok(Self::Other(other)),
+            // nix has already handled syscall stops. Only ordinary stops
+            // have no ptrace event in the upper half of the status word.
+            Err(Errno::EINVAL) if libc::WIFSTOPPED(status) && status >> 16 == 0 => {
+                Ok(Self::Stopped(pid, libc::WSTOPSIG(status)))
+            }
+            Err(Errno::EINVAL) if libc::WIFSIGNALED(status) => Ok(Self::Terminal(
+                pid,
+                ProcessExit::Signaled(libc::WTERMSIG(status)),
+            )),
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -85,7 +131,16 @@ pub(super) fn waitpid_tid_only(tid: Pid, flags: Option<WaitPidFlag>) -> nix::Res
         tid.as_raw() > 0,
         "waitpid_tid_only called with non-positive tid: {tid}"
     );
-    waitpid(tid, flags)
+    // A successful wait consumes the notification. Keep the raw status so
+    // we can still deliver signals such as glibc's SIGSETXID (33).
+    let mut status = 0;
+    let options = flags.map_or(0, |flags| flags.bits());
+    // SAFETY: status is writable for the duration of the call.
+    let waited = unsafe { libc::waitpid(tid.as_raw(), &mut status, options) };
+    match Errno::result(waited)? {
+        0 => Ok(WaitStatus::StillAlive),
+        pid => WaitStatus::from_raw(Pid::from_raw(pid), status),
+    }
 }
 
 /// Yield on short stalls, then sleep if detach stops making progress.
@@ -99,5 +154,37 @@ pub(super) fn detach_idle_backoff(idle_iterations: &mut u32, made_progress: bool
         } else {
             std::thread::yield_now();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_kernel_signals_in_delivery_and_exit_statuses() {
+        let pid = Pid::from_raw(123);
+        for signal in [32, 33, libc::SIGRTMIN(), libc::SIGRTMAX()] {
+            assert_eq!(
+                WaitStatus::from_raw(pid, (signal << 8) | 0x7f),
+                Ok(WaitStatus::Stopped(pid, signal))
+            );
+            assert_eq!(
+                WaitStatus::from_raw(pid, signal),
+                Ok(WaitStatus::Terminal(pid, ProcessExit::Signaled(signal)))
+            );
+        }
+    }
+
+    #[test]
+    fn syscall_and_event_stops_are_not_signal_deliveries() {
+        let pid = Pid::from_raw(123);
+        let syscall = ((libc::SIGTRAP | 0x80) << 8) | 0x7f;
+        assert_eq!(
+            WaitStatus::from_raw(pid, syscall),
+            Ok(WaitStatus::Other(NixWaitStatus::PtraceSyscall(pid)))
+        );
+        let event = (libc::PTRACE_EVENT_EXEC << 16) | (33 << 8) | 0x7f;
+        assert_eq!(WaitStatus::from_raw(pid, event), Err(Errno::EINVAL));
     }
 }

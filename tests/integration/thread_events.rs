@@ -7,7 +7,7 @@
 
 use crate::common;
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -48,6 +48,66 @@ macro_rules! require_ptrace {
             return;
         }
     };
+}
+
+#[test]
+fn realtime_signal_reaches_handler_once_during_sampling() {
+    let _serial = test_serial_guard();
+    require_ptrace!();
+
+    let script = r"
+import signal
+import socket
+
+received = []
+signal.signal(signal.SIGRTMIN, lambda sig, frame: received.append(sig))
+sock = socket.create_connection(('127.0.0.1', {port}))
+sock.sendall(b'ready\n')
+sock.recv(1)
+signal.raise_signal(signal.SIGRTMIN)
+sock.sendall(bytes([len(received)]))
+sock.recv(1)
+";
+    for request_stop in [false, true] {
+        let (fixture, mut stream) = common::spawn_ready_python_fixture(script, b"ready\n").unwrap();
+        let pid = fixture.pid();
+        let mut controller = ProcessController::new(pid);
+        // Kill the child before the controller starts its unbounded detach retries on panic.
+        let _fixture = fixture;
+        controller.seize_all_threads().unwrap();
+        stream.write_all(b"g").unwrap();
+
+        // Leave the delivery stop queued so it wins the race with PTRACE_INTERRUPT.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let stat_path = format!("/proc/{pid}/stat");
+        while chronon_process::state::proc_stat_state(&std::fs::read(&stat_path).unwrap())
+            != Some(b't')
+        {
+            assert!(Instant::now() < deadline, "no signal-delivery stop");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        if request_stop {
+            let stopped = controller.stop_thread(native_tid(pid)).unwrap();
+            assert!(!stopped.is_interrupt_stop());
+            controller.continue_thread(stopped, None).unwrap();
+        }
+
+        // The interrupt can still arrive after the signal-delivery stop.
+        stream.set_nonblocking(true).unwrap();
+        let mut count = [0];
+        loop {
+            controller.drain_events().unwrap();
+            match stream.read_exact(&mut count) {
+                Ok(()) => break,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "signal handler did not finish");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(error) => panic!("read signal count: {error}"),
+            }
+        }
+        assert_eq!(count, [1], "request_stop={request_stop}");
+    }
 }
 
 /// Test that multiple threads created in quick succession are all discovered.

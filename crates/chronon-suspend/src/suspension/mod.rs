@@ -40,7 +40,7 @@ pub use macos::ProcessController;
 /// Why a thread stopped internally.
 /// Reason reported for a Linux ptrace stop.
 #[cfg(target_os = "linux")]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StopReason {
     /// Thread was interrupted by the profiler (e.g., `PTRACE_INTERRUPT` or `thread_suspend`).
     Interrupted,
@@ -48,8 +48,8 @@ enum StopReason {
     Trap,
     /// Linux: Thread is in a group-stop state (requires `PTRACE_LISTEN` to resume).
     GroupStop,
-    /// Thread received a signal.
-    Signal(nix::sys::signal::Signal),
+    /// Kernel signal number to redeliver, including glibc internal signals.
+    Signal(i32),
 }
 
 /// Evidence that a specific stop operation completed for a thread.

@@ -17,15 +17,15 @@ mod reap;
 pub use reap::{reap_process, ReapProcessOutcome};
 
 use ptrace_wait::{
-    map_proc_task_read_error, ptrace_error, ptrace_listen, thread_is_terminal, thread_is_zombie,
-    waitpid_tid_only,
+    map_proc_task_read_error, ptrace_error, ptrace_restart, thread_is_terminal, thread_is_zombie,
+    waitpid_tid_only, Restart, WaitStatus,
 };
 
 use crate::{Error, ProcessExit, Result};
 use chronon_process::NativeThreadId;
 use nix::sys::ptrace;
 use nix::sys::signal::Signal;
-use nix::sys::wait::{WaitPidFlag, WaitStatus};
+use nix::sys::wait::WaitPidFlag;
 use nix::unistd::Pid;
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -139,7 +139,7 @@ pub struct ProcessController {
     #[cfg(test)]
     test_continue_errno: BTreeMap<i32, nix::errno::Errno>,
     #[cfg(test)]
-    test_continue_calls: Vec<(i32, Option<Signal>)>,
+    test_continue_calls: Vec<(i32, i32)>,
     #[cfg(test)]
     test_stop_delay: BTreeMap<i32, Option<Instant>>,
     #[cfg(test)]
@@ -181,12 +181,6 @@ impl ProcessController {
         if tid == self.pid && self.root_process_exit.is_none() {
             self.root_process_exit = Some(exit);
         }
-    }
-
-    fn record_terminal_wait_status(&mut self, status: WaitStatus) -> Option<(i32, ProcessExit)> {
-        let (tid, exit) = ProcessExit::from_wait_status_with_pid(status)?;
-        self.record_root_process_exit(tid, exit);
-        Some((tid, exit))
     }
 
     /// Detach all tracked threads and return any root exit seen while detaching.
@@ -644,11 +638,36 @@ impl ProcessController {
         }
     }
 
+    fn resume_tracee(
+        &mut self,
+        pid: Pid,
+        reason: StopReason,
+        signal: Option<Signal>,
+    ) -> nix::Result<()> {
+        let tid = pid.as_raw();
+        if reason == StopReason::GroupStop {
+            // Keep the tracee stopped until SIGCONT.
+            trace!(target: "chronon::ptrace::thread", tid, "resuming group-stopped thread with PTRACE_LISTEN");
+            return ptrace_restart(pid, Restart::Listen);
+        }
+
+        let resume_signal = signal.map_or(reason.delivery_signal(), |sig| sig as i32);
+        trace!(target: "chronon::ptrace::thread", tid, resume_signal, "resuming thread with PTRACE_CONT");
+        #[cfg(test)]
+        {
+            self.test_continue_calls.push((tid, resume_signal));
+            if let Some(error) = self.test_continue_errno.remove(&tid) {
+                return Err(error);
+            }
+        }
+        ptrace_restart(pid, Restart::Continue(resume_signal))
+    }
+
     /// Resume a thread previously stopped by this controller.
     ///
-    /// Pass `None` to re-deliver the signal that caused a
-    /// `StopReason::Signal` stop, or `Some(sig)` to override it. Signal
-    /// suppression is not currently supported.
+    /// Pass `None` to redeliver the original signal, including real-time
+    /// signals, or `Some(sig)` to override it. Group stops wait for SIGCONT
+    /// regardless of the override.
     pub fn continue_thread(
         &mut self,
         stopped: ThreadStopped,
@@ -676,31 +695,7 @@ impl ProcessController {
             }
         };
 
-        let resume_result = if matches!(reason, StopReason::GroupStop) {
-            // PTRACE_LISTEN keeps a group-stopped tracee from executing while it
-            // waits for SIGCONT.
-            trace!(target: "chronon::ptrace::thread", tid, "resuming group-stopped thread with PTRACE_LISTEN");
-            ptrace_listen(nix_tid)
-        } else {
-            let resume_signal = signal.or(match reason {
-                StopReason::Signal(sig) => Some(sig),
-                _ => None,
-            });
-
-            trace!(target: "chronon::ptrace::thread", tid, ?resume_signal, "resuming thread with PTRACE_CONT");
-            #[cfg(test)]
-            self.test_continue_calls.push((tid, resume_signal));
-            #[cfg(test)]
-            let result = self
-                .test_continue_errno
-                .remove(&tid)
-                .map_or_else(|| ptrace::cont(nix_tid, resume_signal), Err);
-            #[cfg(not(test))]
-            let result = ptrace::cont(nix_tid, resume_signal);
-            result
-        };
-
-        match resume_result {
+        match self.resume_tracee(nix_tid, reason, signal) {
             Ok(()) => {
                 self.threads
                     .insert(tid, ThreadState::Running { generation });
@@ -896,12 +891,7 @@ impl ProcessController {
             | Some(ThreadState::Stopped { generation, .. }) => *generation,
             None => return Ok(()),
         };
-        let result = match reason {
-            StopReason::GroupStop => ptrace_listen(pid),
-            StopReason::Signal(signal) => ptrace::cont(pid, Some(signal)),
-            StopReason::Interrupted | StopReason::Trap => ptrace::cont(pid, None),
-        };
-        match result {
+        match self.resume_tracee(pid, reason, None) {
             Ok(()) => {
                 self.threads
                     .insert(tid, ThreadState::Running { generation });
@@ -933,18 +923,20 @@ impl ProcessController {
                 pid,
                 reason: self.classify_ptrace_event_stop(tid, sig),
             },
+            // With PTRACE_SEIZE, an ordinary SIGTRAP is a delivery stop too.
             WaitStatus::Stopped(pid, sig) => WaitStatusKind::Stop {
                 pid,
-                reason: self.classify_stop(sig),
+                reason: StopReason::Signal(sig),
             },
             WaitStatus::PtraceEvent(pid, _, _) => WaitStatusKind::Stop {
                 pid,
                 reason: StopReason::Trap,
             },
-            status => ProcessExit::from_wait_status_with_pid(status)
-                .map_or(WaitStatusKind::Ignored, |(tid, exit)| {
-                    WaitStatusKind::Terminal { tid, exit }
-                }),
+            WaitStatus::Terminal(pid, exit) => WaitStatusKind::Terminal {
+                tid: pid.as_raw(),
+                exit,
+            },
+            WaitStatus::StillAlive | WaitStatus::Other(_) => WaitStatusKind::Ignored,
         }
     }
 
@@ -1060,18 +1052,16 @@ impl ProcessController {
             trace!(target: "chronon::ptrace::event", tid, ?sig, "group-stop detected");
             return StopReason::GroupStop;
         }
-        StopReason::Signal(sig)
+        StopReason::Signal(sig as i32)
     }
+}
 
-    fn classify_stop(&self, sig: Signal) -> StopReason {
-        if sig == Signal::SIGTRAP {
-            // PTRACE_SEIZE suppresses the legacy exec trap. Interrupts and
-            // other ptrace events are classified separately, so an ordinary
-            // SIGTRAP stop must reach the tracee, including breakpoint traps.
-            return StopReason::Signal(sig);
+impl StopReason {
+    fn delivery_signal(self) -> i32 {
+        match self {
+            Self::Signal(signal) => signal,
+            Self::Interrupted | Self::Trap | Self::GroupStop => 0,
         }
-
-        StopReason::Signal(sig)
     }
 }
 

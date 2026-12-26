@@ -41,10 +41,7 @@ impl ProcessController {
     /// Detach one tracked thread and report whether tracking changed.
     pub(super) fn detach_single_thread(&mut self, tid: i32) -> bool {
         let signal = match self.threads.get(&tid) {
-            Some(ThreadState::Stopped {
-                reason: StopReason::Signal(signal),
-                ..
-            }) => *signal as i32,
+            Some(ThreadState::Stopped { reason, .. }) => reason.delivery_signal(),
             _ => 0,
         };
         self.detach_with_signal(tid, signal)
@@ -57,25 +54,12 @@ impl ProcessController {
             return self.handle_detach_result(tid, Err(errno));
         }
 
-        // SAFETY: tid is tracked by this controller. The signal is zero or comes
-        // from a kernel stop; PTRACE_DETACH ignores the address argument.
-        let result = unsafe {
-            libc::ptrace(
-                libc::PTRACE_DETACH,
-                tid,
-                std::ptr::null_mut::<libc::c_void>(),
-                signal as usize as *mut libc::c_void,
-            )
-        };
-        self.handle_detach_result(tid, nix::errno::Errno::result(result).map(|_| ()))
+        let result = ptrace_restart(Pid::from_raw(tid), Restart::Detach(signal));
+        self.handle_detach_result(tid, result)
     }
 
-    /// Detach a stop whose wait notification was consumed outside Chronon.
-    ///
     /// Python's Popen.wait() can consume a stop while we still record Running.
-    /// nix's waitpid wrapper also consumes real-time stops before failing to
-    /// decode their signal numbers. GETSIGINFO recovers the signal in both cases.
-    /// Detach directly so real-time signals do not need to fit nix's Signal enum.
+    /// Recover the pending signal with GETSIGINFO before detaching.
     fn detach_unobserved_stop(&mut self, tid: i32) -> Result<bool> {
         if !matches!(
             self.threads.get(&tid),
@@ -242,9 +226,12 @@ impl ProcessController {
     /// Consume a terminal status that raced with `PTRACE_DETACH`.
     fn reap_detach_race(&mut self, tid: i32) -> bool {
         match self.waitpid_observed_tid(tid, Some(WaitPidFlag::__WALL | WaitPidFlag::WNOHANG)) {
-            Ok(status) => self.record_terminal_wait_status(status).is_some(),
+            Ok(WaitStatus::Terminal(pid, exit)) => {
+                self.record_root_process_exit(pid.as_raw(), exit);
+                true
+            }
             Err(nix::errno::Errno::ECHILD) => true,
-            Err(_) => false,
+            _ => false,
         }
     }
 }

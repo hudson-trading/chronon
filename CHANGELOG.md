@@ -26,6 +26,8 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ### Fixed
 
+- On Linux, Chronon now delivers real-time signals during profiling. A missed
+  signal could cause a multithreaded program to hang in `setgid()`.
 - On Linux, Chronon could attribute samples in a native function to an unrelated
   `@plt` symbol when the program stored function pointers in global data.
 - Limit the final wait for perf events to the time left in a timed recording.

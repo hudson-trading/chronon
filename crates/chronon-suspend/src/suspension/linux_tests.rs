@@ -70,7 +70,7 @@ fn continue_rejects_wrong_controller_thread_and_generation() {
     for (reason, expected) in [
         (StopReason::Interrupted, true),
         (StopReason::GroupStop, false),
-        (StopReason::Signal(Signal::SIGSTOP), false),
+        (StopReason::Signal(libc::SIGSTOP), false),
     ] {
         assert_eq!(
             ThreadStopped::new_with_reason(native_tid(tid), 1, 1, reason).is_interrupt_stop(),
@@ -116,12 +116,16 @@ fn drained_owned_stops_use_the_requested_thread_and_generation() {
             StopReason::Interrupted,
         ),
         (
-            WaitStatus::Stopped(wait_pid, Signal::SIGTRAP),
-            StopReason::Signal(Signal::SIGTRAP),
+            WaitStatus::Stopped(wait_pid, libc::SIGTRAP),
+            StopReason::Signal(libc::SIGTRAP),
         ),
         (
-            WaitStatus::Stopped(wait_pid, Signal::SIGUSR1),
-            StopReason::Signal(Signal::SIGUSR1),
+            WaitStatus::Stopped(wait_pid, libc::SIGUSR1),
+            StopReason::Signal(libc::SIGUSR1),
+        ),
+        (
+            WaitStatus::Stopped(wait_pid, libc::SIGRTMIN()),
+            StopReason::Signal(libc::SIGRTMIN()),
         ),
         (
             WaitStatus::PtraceEvent(wait_pid, Signal::SIGTRAP, libc::PTRACE_EVENT_EXEC),
@@ -136,19 +140,7 @@ fn drained_owned_stops_use_the_requested_thread_and_generation() {
             panic!("drain did not claim the pending stop");
         };
         assert_eq!(*generation, 7);
-        assert!(matches!(
-            (reason, expected_reason),
-            (StopReason::Interrupted, StopReason::Interrupted)
-                | (StopReason::Trap, StopReason::Trap)
-                | (
-                    StopReason::Signal(Signal::SIGTRAP),
-                    StopReason::Signal(Signal::SIGTRAP)
-                )
-                | (
-                    StopReason::Signal(Signal::SIGUSR1),
-                    StopReason::Signal(Signal::SIGUSR1)
-                )
-        ));
+        assert_eq!(*reason, expected_reason);
         assert_eq!(controller.threads.len(), 1);
     }
     controller.threads.clear();
@@ -157,7 +149,7 @@ fn drained_owned_stops_use_the_requested_thread_and_generation() {
         .threads
         .insert(0, ThreadState::PendingStop { generation: 9 });
     assert!(controller
-        .dispatch_drain_status(0, WaitStatus::Stopped(wait_pid, Signal::SIGTRAP))
+        .dispatch_drain_status(0, WaitStatus::Stopped(wait_pid, libc::SIGTRAP))
         .is_err());
     assert!(matches!(
         controller.threads.get(&0),
@@ -179,7 +171,10 @@ fn drained_terminal_status_uses_the_wait_pid() {
         .insert(root_tid, ThreadState::Running { generation: 0 });
 
     controller
-        .dispatch_drain_status(tid, WaitStatus::Exited(Pid::from_raw(root_tid), 17))
+        .dispatch_drain_status(
+            tid,
+            WaitStatus::Terminal(Pid::from_raw(root_tid), ProcessExit::Exited(17)),
+        )
         .unwrap();
 
     assert_eq!(controller.root_process_exit, Some(ProcessExit::Exited(17)));
@@ -291,6 +286,13 @@ impl ChildGuard {
 
 impl Drop for ChildGuard {
     fn drop(&mut self) {
+        // Another waiter may have reaped the child. Child::try_wait would
+        // also cache a ptrace stop as an exit and prevent kill from working.
+        let child = nix::sys::wait::Id::Pid(Pid::from_raw(self.pid()));
+        let flags = WaitPidFlag::WEXITED | WaitPidFlag::WNOHANG | WaitPidFlag::WNOWAIT;
+        if let Err(nix::errno::Errno::ECHILD) = nix::sys::wait::waitid(child, flags) {
+            return;
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -852,7 +854,7 @@ fn stopped_thread_guard_preserves_explicit_signal_on_retry() {
     assert_eq!(error.os_error_code(), Some(libc::EPERM));
     assert_eq!(
         controller.test_continue_calls,
-        vec![(pid, Some(Signal::SIGCONT)), (pid, Some(Signal::SIGCONT))]
+        vec![(pid, libc::SIGCONT), (pid, libc::SIGCONT)]
     );
     assert!(matches!(
         controller.threads.get(&pid),
@@ -1062,6 +1064,26 @@ fn drop_cleanup_stops_and_detaches_running_threads() {
 }
 
 #[test]
+fn reap_process_delivers_fatal_realtime_signal() {
+    let _serial = test_serial_guard();
+    if !can_ptrace() {
+        return;
+    }
+
+    let fixture = ChildGuard::spawn_sleep();
+    let pid = fixture.pid();
+    ptrace::seize(Pid::from_raw(pid), ptrace::Options::empty()).expect("seize child");
+    // SAFETY: pid names the live child owned by fixture.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGRTMIN()) }, 0);
+
+    // Reaping must detach with the pending signal, then consume the exit.
+    assert!(matches!(
+        reap_process(pid, Duration::from_secs(2)).unwrap(),
+        ReapProcessOutcome::Reaped
+    ));
+}
+
+#[test]
 fn detach_preserves_signal_delivery() {
     let _serial = test_serial_guard();
     if !can_ptrace() {
@@ -1078,36 +1100,26 @@ fn detach_preserves_signal_delivery() {
             assert_eq!(unsafe { libc::kill(pid, signal) }, 0);
             wait_for_task_state(pid, b't');
 
-            let consumed = consume_stop.then(|| {
-                let mut status = 0;
-                // SAFETY: status is writable and pid names our child. Use the
-                // raw status because nix cannot decode real-time signals.
-                let waited = unsafe { libc::waitpid(pid, &mut status, 0) };
-                (waited, status)
-            });
+            let consumed = consume_stop.then(|| waitpid_tid_only(Pid::from_raw(pid), None));
             let detached = controller.detach();
             let released = controller.threads.is_empty();
             let deadline = Instant::now() + Duration::from_secs(1);
-            let exit = loop {
-                let exit = controller.root_process_exit.or_else(|| {
-                    fixture
-                        .child
-                        .try_wait()
-                        .expect("check child exit")
-                        .map(ProcessExit::from_exit_status)
-                });
-                if exit.is_some() || Instant::now() >= deadline {
-                    break exit;
+            let mut exit = controller.root_process_exit;
+            while released && exit.is_none() && Instant::now() < deadline {
+                exit = fixture
+                    .child
+                    .try_wait()
+                    .expect("check child exit")
+                    .map(ProcessExit::from_exit_status);
+                if exit.is_none() {
+                    std::thread::sleep(Duration::from_millis(1));
                 }
-                std::thread::sleep(Duration::from_millis(1));
-            };
+            }
             // Kill and reap before asserting so a regression cannot hang Drop.
             drop(fixture);
 
-            if let Some((waited, status)) = consumed {
-                assert_eq!(waited, pid);
-                assert!(libc::WIFSTOPPED(status));
-                assert_eq!(libc::WSTOPSIG(status), signal);
+            if let Some(status) = consumed {
+                assert_eq!(status, Ok(WaitStatus::Stopped(Pid::from_raw(pid), signal)));
             }
             detached.expect("detach with pending signal delivery");
             assert!(released, "detach must release the traced child");
@@ -1170,7 +1182,7 @@ fn detach_preserves_group_stop_consumed_by_another_waiter() {
 
     assert_eq!(
         signal_stop,
-        WaitStatus::Stopped(Pid::from_raw(pid), Signal::SIGSTOP)
+        WaitStatus::Stopped(Pid::from_raw(pid), libc::SIGSTOP)
     );
     assert_eq!(
         group_stop,
