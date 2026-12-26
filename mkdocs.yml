@@ -58,9 +58,11 @@ extra:
 
 extra_css:
   - stylesheets/extra.css
+  - stylesheets/landing.css
 
 extra_javascript:
   - javascripts/flamegraph-embed.js
+  - javascripts/landing.js
 
 markdown_extensions:
   - admonition

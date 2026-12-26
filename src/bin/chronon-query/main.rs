@@ -1,3 +1,9 @@
+mod db;
+mod index;
+mod json;
+mod query;
+mod types;
+
 use std::io::{self, Write};
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
@@ -6,13 +12,16 @@ use std::str::FromStr;
 #[cfg(test)]
 use anyhow::bail;
 use anyhow::Result;
-use chronon_query::{
-    callees, callers, diff, ensure_index, manifest, parse_time_spec, rebuild_index, sql_query,
-    stacks, summary, timeline, top, windows, FrameId, NativeThreadId, ProfileProcessId, QueryScope,
-    StackFilter, StackId, ThreadScope, TimeRange, TopSort,
-};
+use chronon_formats::collectors::binary_format::ProfileProcessId;
+use chronon_model::NativeThreadId;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde_json::json;
+
+use index::{ensure_index, rebuild_index};
+use query::{callees, callers, diff, manifest, sql_query, stacks, summary, timeline, top, windows};
+use types::{
+    parse_time_spec, FrameId, QueryScope, StackFilter, StackId, ThreadScope, TimeRange, TopSort,
+};
 
 const MIN_OUTPUT_BUDGET: usize = 18;
 
@@ -73,8 +82,8 @@ impl JsonFormat {
 }
 
 #[derive(Parser)]
-#[command(name = "chronon-query")]
-#[command(about = "LLM-oriented query prototype for Chronon binary profiles")]
+#[command(name = "chronon-query", version)]
+#[command(about = "Query Chronon binary profiles and return bounded JSON")]
 struct Cli {
     #[command(subcommand)]
     command: Command,

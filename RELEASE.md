@@ -1,8 +1,8 @@
 # Releasing Chronon
 
 One release publishes `chronon-profiler` to PyPI and crates.io, plus the
-standalone archives on GitHub. The command and Python import are `chronon`.
-The wheel contains the native CLI, Python API, and Jupyter support.
+standalone archives on GitHub. All three distributions include `chronon` and
+`chronon-query`. The wheel also provides the `chronon` Python API and Jupyter support.
 
 ## Account setup
 
@@ -30,7 +30,7 @@ The workflow uses OIDC when that secret is absent.
 The public crates are `chronon-profiler`, `chronon-process`,
 `chronon-native-engine`, `chronon-python-engine`, `chronon-suspend`,
 `chronon-unwind`, `chronon-formats`, `chronon-model`, and `chronon-perf`.
-`chronon-py`, `chronon-test-support`, and the query prototype remain private.
+`chronon-py` and `chronon-test-support` remain private.
 
 ## License inventory
 
@@ -90,8 +90,8 @@ Use notices from the wheel's Rust toolchain if it differs from the CLI release t
 
 `uv build` creates an sdist and builds the complete wheel from that archive.
 For a faster local wheel build, use `uv build --wheel -C 'build-args=--profile dev'`.
-Editable installation also includes the CLI.
-Direct `maturin build` bypasses the combined backend. Use `uv build` or `pip wheel` instead.
+Editable installation also includes both commands.
+Direct `maturin build` bypasses the combined backend.
 
 Push a candidate branch with the prefix `release-ci-test/`, or manually run
 **Release** with tag `dry-run`. Neither path publishes packages.
@@ -130,8 +130,10 @@ Training uses Python 3.15 and requires observed frame-cache reuse.
 Training covers shallow, deep, and changing Python stacks; multiple threads;
 cached and uncached sampling; blocking, CPU, GIL, and wall modes; hybrid and
 native-only stacks; fixed and maximum rates; and all local output formats.
-Compressed and uncompressed binary captures are replayed into every local
-format and merged. Pyroscope uploads go to a temporary local HTTP receiver.
+For each compressed and uncompressed binary capture, `chronon-query summary`
+builds an index and checks the sample count. Training also replays both
+captures into each local format and merges them. Pyroscope uploads go to a
+temporary local HTTP receiver.
 A failed capture, empty sample set, failed replay, or invalid PGO profile stops
 the build. Training summaries and logs are saved in the
 `release-pgo-<target>` workflow artifacts.

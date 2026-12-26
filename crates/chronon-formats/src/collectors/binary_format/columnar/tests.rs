@@ -206,7 +206,8 @@ fn replay_batches_bound_runs_and_strip_unknown_status_bits() {
     };
     let mut longest = 0;
     while let Some(kind) = reader.decode_next_record() {
-        match reader.record(kind.unwrap()) {
+        let (_, record) = reader.record(kind.unwrap());
+        match record {
             ReplayRecordRef::Sample(sample) => check(sample.timestamp_us, sample.status),
             ReplayRecordRef::Repeat(run) => {
                 assert!(run.entries.len() <= MAX_REPEAT_RUN_LEN);

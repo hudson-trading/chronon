@@ -251,6 +251,21 @@ fn single_and_merged_replay_share_record_ingestion() {
     assert_eq!(single, binary_output_samples(&merged_output));
 }
 
+fn sample_labels(reader: &ProfileReader) -> Vec<(u32, u64, &str)> {
+    let mut cursor = reader.samples().expect("open sample stream");
+    let mut collected = Vec::new();
+    while let Some(sample) = cursor.next_sample() {
+        let sample = sample.expect("read sample");
+        let frame = reader.resolve(sample.frames[0]).expect("resolve frame");
+        collected.push((
+            sample.process_id.as_u32(),
+            sample.timestamp_us,
+            frame.func_name,
+        ));
+    }
+    collected
+}
+
 #[test]
 fn repeat_after_stack_cache_reset_prepares_the_stack_again() {
     let dir = TempDir::new().expect("tempdir");
@@ -267,9 +282,15 @@ fn repeat_after_stack_cache_reset_prepares_the_stack_again() {
 
     let reader = ProfileReader::open(&spool).expect("open spool");
     let frames = FrameTableBuilder::default().build(&reader).expect("frames");
-    let output = binary_replay(&dir.path().join("output.bin"));
-    let replay = replay_with_collector_hidden(&reader, &frames, output).expect("replay");
-    assert_eq!(replay.sample_count(), samples.len() as u64);
+    let output = dir.path().join("output.bin");
+    replay_with_collector_hidden(&reader, &frames, binary_replay(&output))
+        .expect("replay")
+        .finish()
+        .expect("finish replay");
+    let replay = ProfileReader::open(&output).expect("open replay");
+    let labels = sample_labels(&replay);
+    assert_eq!(labels.len(), samples.len());
+    assert_eq!(labels.last(), Some(&(1, 1_020_000, "first")));
 }
 
 #[test]
@@ -320,19 +341,8 @@ fn merged_replay_downsamples_per_process_with_stride() {
     .expect("finish merged replay");
 
     let reader = ProfileReader::open(&output).expect("open merged binary");
-    let mut cursor = reader.samples().expect("open sample stream");
-    let mut collected = Vec::new();
-    while let Some(sample) = cursor.next_sample() {
-        let sample = sample.expect("read sample");
-        let frame = reader.resolve(sample.frames[0]).expect("resolve frame");
-        collected.push((
-            sample.process_id.as_u32(),
-            sample.timestamp_us,
-            frame.func_name,
-        ));
-    }
     assert_eq!(
-        collected,
+        sample_labels(&reader),
         vec![
             (101, 1_001_000, "parent"),
             (101, 1_002_000, "changed"),

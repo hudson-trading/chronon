@@ -106,20 +106,22 @@ impl<'p, Progress: FnMut(u64)> ReplayDriver<'p, Progress> {
                 // this record has been prepared yet.
                 self.release_stacks()?;
             }
+            if self.stream_stacks.len() <= stream {
+                self.stream_stacks.resize(stream + 1, None);
+            }
             match record {
                 ReplayRecordRef::Sample(sample) => {
                     let identity = policy.map_identity(sample.process_id, sample.thread_id)?;
-                    let mut stack = None;
+                    // Even a skipped sample replaces the decoder's stack.
+                    self.stream_stacks[stream] = None;
                     if let Some(prepared) =
                         self.prepare_sample(policy, identity, sample.timestamp_us, sample.status)?
                     {
-                        stack = self.prepare_stack(frame_table, sample.frames)?;
-                        if let Some(stack) = stack {
+                        if let Some(stack) = self.prepare_stack(frame_table, sample.frames)? {
+                            self.stream_stacks[stream] = Some(stack);
                             self.replay.collect_sample(stack, prepared)?;
                         }
                     }
-                    // Even a dropped sample replaces the decoder's stack.
-                    self.remember_stack(stream, stack);
                     self.advance_progress(1);
                 }
                 ReplayRecordRef::Repeat(run) => {
@@ -200,13 +202,6 @@ impl<'p, Progress: FnMut(u64)> ReplayDriver<'p, Progress> {
         Ok(stack)
     }
 
-    fn remember_stack(&mut self, stream: usize, stack: Option<PreparedStackId>) {
-        if self.stream_stacks.len() <= stream {
-            self.stream_stacks.resize(stream + 1, None);
-        }
-        self.stream_stacks[stream] = stack;
-    }
-
     fn collect_prepared(
         &mut self,
         frame_table: &[HybridFrame],
@@ -216,15 +211,10 @@ impl<'p, Progress: FnMut(u64)> ReplayDriver<'p, Progress> {
         if self.prepared.is_empty() {
             return Ok(());
         }
-        let stack = match self.stream_stacks.get(stream) {
-            Some(Some(stack)) => Some(*stack),
-            _ => {
-                let stack = self.prepare_stack(frame_table, frames)?;
-                self.remember_stack(stream, stack);
-                stack
-            }
-        };
-        let Some(stack) = stack else {
+        if self.stream_stacks[stream].is_none() {
+            self.stream_stacks[stream] = self.prepare_stack(frame_table, frames)?;
+        }
+        let Some(stack) = self.stream_stacks[stream] else {
             // The collector filtered this stack, so its samples are dropped.
             self.prepared.clear();
             return Ok(());

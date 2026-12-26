@@ -25,7 +25,7 @@ pub(in super::super) struct BlockDecoder {
     compression: bool,
     // A decoded batch belongs to one stream and shares its unchanged stack.
     // Sample iteration consumes the batch before decoding another record.
-    pub(in super::super) current_stream: usize,
+    current_stream: usize,
     decoded: Vec<DecodedSample>,
     decoded_pos: usize,
     pub(super) stack_cache: FxHashMap<(usize, usize), Vec<u32>>,
@@ -212,10 +212,10 @@ impl BlockDecoder {
         Ok(DecodedRecordKind::Repeat)
     }
 
-    pub(in super::super) fn record(&self, kind: DecodedRecordKind) -> ReplayRecordRef<'_> {
+    pub(in super::super) fn record(&self, kind: DecodedRecordKind) -> (usize, ReplayRecordRef<'_>) {
         let first = &self.decoded[0];
         let frames = &self.states[self.current_stream].stack;
-        match kind {
+        let record = match kind {
             DecodedRecordKind::Single => ReplayRecordRef::Sample(SampleRef {
                 thread_id: first.thread_id,
                 process_id: first.process_id,
@@ -229,7 +229,8 @@ impl BlockDecoder {
                 frames,
                 entries: &self.decoded,
             }),
-        }
+        };
+        (self.current_stream, record)
     }
 
     #[inline]

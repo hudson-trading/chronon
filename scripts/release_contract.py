@@ -108,9 +108,18 @@ def validate_structure() -> str:
 
     if cargo["package"]["name"] != "chronon-profiler":
         fail("the root Cargo package must be named chronon-profiler")
-    binaries = {(item["name"], item["path"]) for item in cargo.get("bin", [])}
-    if ("chronon", "src/main.rs") not in binaries:
-        fail("Cargo must keep the chronon binary at src/main.rs")
+    defaults = set(cargo["features"]["default"])
+    binaries = {
+        item["name"]: item["path"]
+        for item in cargo.get("bin", [])
+        if defaults.issuperset(item.get("required-features", []))
+    }
+    if binaries.get("chronon") != "src/main.rs":
+        fail("Cargo must build chronon from src/main.rs by default")
+    if binaries.get("chronon-query") != "src/bin/chronon-query/main.rs":
+        fail(
+            "Cargo must build chronon-query from src/bin/chronon-query/main.rs by default"
+        )
     if python["project"]["name"] != "chronon-profiler":
         fail("the Python distribution must be named chronon-profiler")
     if python["tool"]["maturin"]["module-name"] != "chronon._native":

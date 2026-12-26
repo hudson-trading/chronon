@@ -58,7 +58,7 @@ Each page has a different purpose:
   reference for all three subcommands (`run`, `dump`, `replay`).
   Includes every flag, its default, and usage examples.
 
-- **[LLM Support](llm-support.md)**: Install `chronon-query` and its agent skill.
+- **[LLM Support](llm-support.md)**: Analyze profiles with `chronon-query` and its agent skill.
   Ask an agent to find hot frames, inspect call paths, and compare time ranges
   with evidence from JSON queries.
 
