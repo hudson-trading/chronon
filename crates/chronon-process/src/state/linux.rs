@@ -6,10 +6,9 @@
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::Read;
-use std::io::Seek;
-use std::io::SeekFrom;
 use std::num::NonZeroUsize;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::fs::FileExt;
 
 use lru::LruCache;
 
@@ -260,7 +259,7 @@ fn read_thread_stat<T>(
     let key = (pid, tid.as_u64());
     THREAD_STAT_FILES.with(|cache| {
         let mut cache = cache.borrow_mut();
-        let file = match cache.try_get_or_insert_mut(key, || {
+        let file = match cache.try_get_or_insert(key, || {
             let stat_path = format!("/proc/{pid}/task/{}/stat", tid.as_u64());
             File::open(&stat_path)
         }) {
@@ -268,13 +267,8 @@ fn read_thread_stat<T>(
             Err(_) => return None,
         };
 
-        if file.seek(SeekFrom::Start(0)).is_err() {
-            cache.pop(&key);
-            return None;
-        }
-
         let mut buffer = [0u8; 2048];
-        let Ok(bytes_read) = file.read(&mut buffer) else {
+        let Ok(bytes_read) = file.read_at(&mut buffer, 0) else {
             cache.pop(&key);
             return None;
         };
