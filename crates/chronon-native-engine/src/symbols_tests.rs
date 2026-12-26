@@ -474,6 +474,96 @@ fn shared_symbol_maps_release_maps_once_every_holder_drops() -> crate::Result<()
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+fn load_perf_map(
+    shared: &SharedSymbolMaps,
+    path: &Path,
+    debug_dir: &Path,
+) -> crate::Result<Rc<WholeSymbolMap>> {
+    use std::os::fd::AsRawFd;
+
+    let file = std::fs::File::open(path).expect("open image");
+    let fd = PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()));
+    let mut child = SymbolizerWrapper::with_shared_symbol_maps(0, shared.clone())?;
+    child.local_debug_dirs = vec![debug_dir.to_owned()].into_boxed_slice();
+    child.ensure_symbol_map_loaded(path, &fd, true);
+    Ok(child.image_states[path]
+        .symbol_map
+        .get()
+        .expect("loaded map")
+        .clone())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn perf_rechecks_idle_maps_but_shares_live_maps() -> crate::Result<()> {
+    if !tools_available(&["cc"]) || std::env::var_os("DEBUGINFOD_URLS").is_some() {
+        return Ok(());
+    }
+    let root = tempfile::tempdir().expect("temp dir");
+    let (_, module) = compile_symbol_fixture(root.path(), &["-g0", "-Wl,--build-id=none"]);
+    let shared = SharedSymbolMaps::for_perf_recording();
+    let load = |dir: &Path| load_perf_map(&shared, &module, dir);
+    let default_dir = Path::new("/usr/lib/debug");
+    let first = load(default_dir)?;
+    let weak = Rc::downgrade(&first);
+    assert!(Rc::ptr_eq(&first, &load(root.path())?));
+    drop(first);
+    assert_eq!(weak.strong_count(), 1);
+    assert!(weak.ptr_eq(&Rc::downgrade(&load(default_dir)?)));
+    drop(load(root.path())?);
+    assert!(weak.upgrade().is_none());
+    assert_eq!(shared.live_map_count(), 0);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn perf_limits_retained_images_by_size_and_count() -> crate::Result<()> {
+    if !tools_available(&["cc"]) || std::env::var_os("DEBUGINFOD_URLS").is_some() {
+        return Ok(());
+    }
+    let root = tempfile::tempdir().expect("temp dir");
+    let (_, module) = compile_symbol_fixture(root.path(), &["-g0", "-Wl,--build-id=none"]);
+    let shared = SharedSymbolMaps::for_perf_recording();
+    let load = |path: &Path| load_perf_map(&shared, path, Path::new("/usr/lib/debug"));
+    let mut maps = vec![Rc::downgrade(&load(&module)?)];
+    let large = root.path().join("large.so");
+    std::fs::copy(&module, &large).expect("copy image");
+    std::fs::File::options()
+        .write(true)
+        .open(&large)
+        .expect("open copy")
+        .set_len(2 * 1024 * 1024 + 1)
+        .expect("pad ELF");
+    assert_eq!(Rc::strong_count(&load(&large)?), 1);
+    for i in 0..4 {
+        let copy = root.path().join(format!("image-{i}.so"));
+        std::fs::copy(&module, &copy).expect("copy image");
+        maps.push(Rc::downgrade(&load(&copy)?));
+    }
+    assert_eq!(maps.iter().filter(|map| map.strong_count() > 0).count(), 4);
+    assert_eq!(shared.live_map_count(), 4);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn perf_shares_dwarf_only_while_in_use() -> crate::Result<()> {
+    if !tools_available(&["cc"]) {
+        return Ok(());
+    }
+    let root = tempfile::tempdir().expect("temp dir");
+    let (_, module) = compile_symbol_fixture(root.path(), &["-g", "-Wl,--build-id=none"]);
+    let shared = SharedSymbolMaps::for_perf_recording();
+    let load = || load_perf_map(&shared, &module, Path::new("/usr/lib/debug"));
+    let first = load()?;
+    assert!(Rc::ptr_eq(&first, &load()?));
+    drop(first);
+    assert_eq!(shared.live_map_count(), 0);
+    Ok(())
+}
+
 #[test]
 fn shared_symbol_maps_do_not_cache_load_failures() -> crate::Result<()> {
     let root = tempfile::tempdir().expect("temp dir");
