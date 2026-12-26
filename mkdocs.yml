@@ -58,10 +58,11 @@ extra:
 
 extra_css:
   - stylesheets/extra.css
+  - stylesheets/landing.css
 
 extra_javascript:
-  - javascripts/profiler-comparison-plots.js
   - javascripts/flamegraph-embed.js
+  - javascripts/landing.js
 
 markdown_extensions:
   - admonition
@@ -106,13 +107,13 @@ plugins:
 
 nav:
   - Home: index.md
-  - Why Chronon: why-chronon.md
   - Guide:
     - guide/index.md
     - Tutorial: guide/tutorial.md
     - How-To Guides: guide/how-to.md
     - Concepts: guide/concepts.md
     - CLI Reference: guide/cli-reference.md
+    - LLM Support: guide/llm-support.md
   - Python API:
     - python-api/index.md
     - Tutorial: python-api/tutorial.md
@@ -128,6 +129,7 @@ nav:
     - Native Stack Unwinding: internals/native-unwinding.md
     - Modules and Symbols: internals/modules-and-symbols.md
     - Hybrid Merging: internals/hybrid-merging.md
+    - Sampling with --perf: internals/perf-mode.md
     - Local Variable Inspection: internals/locals.md
     - Locals Renderer Design Note: locals-renderer-design-note.md
     - Profiling Fast: internals/profiling-fast.md
@@ -135,3 +137,4 @@ nav:
     - Core Dump Analysis: internals/core-dumps.md
     - Subprocess Tracking: internals/subprocess-tracking.md
   - Changelog: changelog.md
+  - Licenses: licenses.md

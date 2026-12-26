@@ -72,12 +72,6 @@ impl CellSetup {
         kinds: &[u8],
         budget: &CaptureBudget,
     ) -> Result<Option<Self>> {
-        if !kinds
-            .iter()
-            .any(|kind| kind & (CO_FAST_CELL | CO_FAST_FREE) != 0)
-        {
-            return Ok(None);
-        }
         let Some(opcodes) = Opcodes::for_minor(offsets.minor_version()) else {
             return Ok(None);
         };

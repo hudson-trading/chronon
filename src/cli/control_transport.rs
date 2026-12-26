@@ -15,12 +15,17 @@
 
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use nix::sys::stat::Mode;
+use nix::fcntl::{fcntl, FcntlArg, FdFlag, AT_FDCWD};
+use nix::sys::socket::{
+    bind, listen, socket, AddressFamily, Backlog, SockFlag, SockType, UnixAddr,
+};
+use nix::sys::stat::{fchmodat, FchmodatFlags, Mode};
 use nix::unistd::mkfifo;
 
 const CONTROL_LINE_BUF_CAPACITY: usize = 64;
@@ -28,6 +33,8 @@ const CONTROL_RESPONSE_BUF_CAPACITY: usize = 128;
 #[cfg(test)]
 const RESPONSE_FIXED_OVERHEAD: usize = 32;
 const FIFO_MODE_BITS: libc::mode_t = 0o644;
+/// Owner-only FIFO mode used until an explicit control mode is applied.
+const FIFO_PRIVATE_MODE_BITS: libc::mode_t = 0o600;
 
 pub(crate) use crate::profiler::run::control::SessionCommand as ControlCommand;
 
@@ -46,10 +53,15 @@ enum Transport {
 /// - `fifo:<path>` (Named pipe / FIFO)
 /// - `<path>` (defaults to FIFO)
 ///
+/// `mode` sets exact endpoint permissions, overriding umask. It is applied
+/// before other users can connect to the socket or open the FIFO. `None`
+/// keeps the OS default permissions.
+///
 /// # Errors
 ///
 /// Returns an I/O error when the endpoint cannot be created or configured.
-pub(crate) fn parse_control_spec(spec: &str) -> io::Result<ControlChannel> {
+/// An existing regular file or symlink is left in place and returns `AlreadyExists`.
+pub(crate) fn parse_control_spec(spec: &str, mode: Option<u32>) -> io::Result<ControlChannel> {
     let (transport, path) = if let Some(rest) = spec.strip_prefix("unix:") {
         (Transport::UnixSocket(PathBuf::from(rest)), rest)
     } else if let Some(rest) = spec.strip_prefix("fifo:") {
@@ -65,7 +77,7 @@ pub(crate) fn parse_control_spec(spec: &str) -> io::Result<ControlChannel> {
         ));
     }
 
-    ControlChannel::new(transport)
+    ControlChannel::new(transport, mode)
 }
 
 /// A control channel that receives commands from an external process.
@@ -93,28 +105,11 @@ enum ControlChannelInner {
 }
 
 impl ControlChannel {
-    fn new(transport: Transport) -> io::Result<Self> {
+    fn new(transport: Transport, mode: Option<u32>) -> io::Result<Self> {
         match transport {
             Transport::UnixSocket(path) => {
-                // Remove stale socket if it exists.
-                if path.exists() {
-                    std::fs::remove_file(&path).map_err(|error| {
-                        contextual_io_error(
-                            error,
-                            format!("failed to remove stale socket {}", path.display()),
-                        )
-                    })?;
-                }
-
-                let listener = UnixListener::bind(&path).map_err(|error| {
-                    contextual_io_error(
-                        error,
-                        format!("failed to bind Unix socket {}", path.display()),
-                    )
-                })?;
-                listener.set_nonblocking(true).map_err(|error| {
-                    contextual_io_error(error, "failed to set control socket non-blocking")
-                })?;
+                remove_control_endpoint(&path)?;
+                let listener = bind_unix_listener(&path, mode)?;
 
                 Ok(Self {
                     inner: ControlChannelInner::UnixSocket {
@@ -127,13 +122,7 @@ impl ControlChannel {
                 })
             }
             Transport::Fifo(path) => {
-                create_fifo(&path)?;
-
-                // Open the FIFO in read-write mode so the open doesn't block
-                // waiting for a writer, and so the reader doesn't get EOF when
-                // the last writer disconnects.
-                let file = open_fifo_nonblocking(&path)?;
-                let reader = BufReader::new(file);
+                let reader = BufReader::new(create_fifo(&path, mode)?);
 
                 Ok(Self {
                     inner: ControlChannelInner::Fifo {
@@ -281,7 +270,7 @@ fn write_response_best_effort(
 
 impl Drop for ControlChannel {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.cleanup_path);
+        let _ = remove_control_endpoint(&self.cleanup_path);
     }
 }
 
@@ -373,23 +362,122 @@ fn write_response(stream: &mut std::os::unix::net::UnixStream, response: &str) -
 
 pub(crate) use crate::profiler::run::control::ParseSessionCommandError as ParseControlCommandError;
 
-/// Create a FIFO at the given path.
-fn create_fifo(path: &Path) -> io::Result<()> {
-    // Remove stale FIFO if it exists.
-    if path.exists() {
-        std::fs::remove_file(path).map_err(|error| {
-            contextual_io_error(
+fn remove_control_endpoint(path: &Path) -> io::Result<()> {
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(contextual_io_error(
                 error,
-                format!("failed to remove stale FIFO {}", path.display()),
-            )
-        })?;
+                format!("failed to inspect control endpoint {}", path.display()),
+            ));
+        }
+    };
+    let file_type = metadata.file_type();
+    if !file_type.is_fifo() && !file_type.is_socket() {
+        return Err(contextual_io_error(
+            io::Error::new(io::ErrorKind::AlreadyExists, "not a FIFO or socket"),
+            format!("refusing to replace {}", path.display()),
+        ));
     }
+    std::fs::remove_file(path).map_err(|error| {
+        contextual_io_error(
+            error,
+            format!("failed to remove control endpoint {}", path.display()),
+        )
+    })
+}
 
-    mkfifo(path, Mode::from_bits_truncate(FIFO_MODE_BITS)).map_err(|error| {
+fn bind_unix_listener(path: &Path, mode: Option<u32>) -> io::Result<UnixListener> {
+    let socket = socket(
+        AddressFamily::Unix,
+        SockType::Stream,
+        SockFlag::empty(),
+        None,
+    )
+    .and_then(|socket| fcntl(&socket, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC)).map(|_| socket))
+    .map_err(|error| contextual_io_error(error.into(), "failed to create Unix control socket"))?;
+    let address = UnixAddr::new(path).map_err(|error| {
+        contextual_io_error(
+            error.into(),
+            format!("invalid Unix socket path {}", path.display()),
+        )
+    })?;
+    bind(socket.as_raw_fd(), &address).map_err(|error| {
+        contextual_io_error(
+            error.into(),
+            format!("failed to bind Unix socket {}", path.display()),
+        )
+    })?;
+
+    let finish = || -> io::Result<UnixListener> {
+        if let Some(mode) = mode {
+            chmod_nofollow(path, Mode::from_bits_truncate(mode as _))?;
+        }
+        listen(&socket, Backlog::MAXCONN).map_err(|error| {
+            contextual_io_error(error.into(), "failed to listen on Unix control socket")
+        })?;
+        let listener = UnixListener::from(socket);
+        listener.set_nonblocking(true).map_err(|error| {
+            contextual_io_error(error, "failed to set control socket non-blocking")
+        })?;
+        Ok(listener)
+    };
+    finish().inspect_err(|_| {
+        let _ = remove_control_endpoint(path);
+    })
+}
+
+/// Set the mode of `path` without following a symlink planted there.
+fn chmod_nofollow(path: &Path, mode: Mode) -> io::Result<()> {
+    fchmodat(AT_FDCWD, path, mode, FchmodatFlags::NoFollowSymlink).map_err(|error| {
+        contextual_io_error(
+            error.into(),
+            format!(
+                "failed to set permissions of {} to {:04o}",
+                path.display(),
+                mode.bits()
+            ),
+        )
+    })
+}
+
+/// Create and open a FIFO, removing it if initialization fails.
+fn create_fifo(path: &Path, mode: Option<u32>) -> io::Result<std::fs::File> {
+    remove_control_endpoint(path)?;
+
+    // Keep the FIFO owner-only until the explicit mode is applied.
+    let mode_bits = mode.map_or(FIFO_MODE_BITS, |_| FIFO_PRIVATE_MODE_BITS);
+    mkfifo(path, Mode::from_bits_truncate(mode_bits)).map_err(|error| {
         contextual_io_error(
             io::Error::from_raw_os_error(error as i32),
             format!("failed to create FIFO {}", path.display()),
         )
+    })?;
+
+    let finish = || -> io::Result<std::fs::File> {
+        if mode.is_some() {
+            // mkfifo applies umask, which can remove owner access too. Restore
+            // it before open; the final mode may deliberately deny owner access.
+            chmod_nofollow(path, Mode::from_bits_truncate(FIFO_PRIVATE_MODE_BITS))?;
+        }
+        let file = open_fifo_nonblocking(path)?;
+        if let Some(mode) = mode {
+            file.set_permissions(std::fs::Permissions::from_mode(mode))
+                .map_err(|error| {
+                    contextual_io_error(
+                        error,
+                        format!(
+                            "failed to set control FIFO permissions to {mode:04o} for {}",
+                            path.display()
+                        ),
+                    )
+                })?;
+        }
+        Ok(file)
+    };
+    finish().inspect_err(|_| {
+        let _ = remove_control_endpoint(path);
     })
 }
 
@@ -399,17 +487,31 @@ fn create_fifo(path: &Path) -> io::Result<()> {
 /// 1. The open() call itself doesn't block waiting for a writer.
 /// 2. Reads return `WouldBlock` instead of EOF when no writer is connected.
 ///
+/// `O_NOFOLLOW` and the FIFO check refuse anything swapped in for the FIFO
+/// after `mkfifo`, so a later `fchmod` cannot change another file.
+///
 /// FIFO open semantics are documented in `fifo(7)`:
 /// <https://man7.org/linux/man-pages/man7/fifo.7.html>
 fn open_fifo_nonblocking(path: &Path) -> io::Result<std::fs::File> {
-    std::fs::OpenOptions::new()
+    let context = || format!("failed to open FIFO {}", path.display());
+    let file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .custom_flags(libc::O_NONBLOCK)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
         .open(path)
-        .map_err(|error| {
-            contextual_io_error(error, format!("failed to open FIFO {}", path.display()))
-        })
+        .map_err(|error| contextual_io_error(error, context()))?;
+    let is_fifo = file
+        .metadata()
+        .map_err(|error| contextual_io_error(error, context()))?
+        .file_type()
+        .is_fifo();
+    if !is_fifo {
+        return Err(contextual_io_error(
+            io::Error::new(io::ErrorKind::InvalidInput, "not a FIFO"),
+            context(),
+        ));
+    }
+    Ok(file)
 }
 
 fn contextual_io_error(error: io::Error, context: impl fmt::Display) -> io::Error {
@@ -529,10 +631,76 @@ mod tests {
     use super::*;
 
     #[test]
+    fn control_mode_sets_exact_permissions() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("control");
+        for (prefix, mode) in [("unix:", 0), ("fifo:", 0), ("", 0o777)] {
+            let spec = format!("{prefix}{}", path.display());
+            let channel = parse_control_spec(&spec, Some(mode)).unwrap();
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                mode,
+                "{spec} {mode:04o}"
+            );
+            drop(channel);
+            assert!(!path.exists());
+        }
+    }
+
+    #[test]
+    fn control_setup_keeps_existing_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("notes");
+        let link = temp.path().join("link");
+        std::fs::write(&file, "notes").unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        for path in [&file, &link] {
+            for prefix in ["unix:", "fifo:", ""] {
+                let spec = format!("{prefix}{}", path.display());
+                let error = match parse_control_spec(&spec, None) {
+                    Err(error) => error,
+                    Ok(_) => panic!("{spec} replaced an existing file"),
+                };
+                assert_eq!(error.kind(), io::ErrorKind::AlreadyExists, "{spec}");
+            }
+        }
+        assert!(link.is_symlink());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "notes");
+    }
+
+    #[test]
+    fn control_setup_replaces_existing_endpoint() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("control");
+        for prefix in ["unix:", "fifo:", ""] {
+            let spec = format!("{prefix}{}", path.display());
+            drop(UnixListener::bind(&path).unwrap());
+            drop(parse_control_spec(&spec, None).unwrap());
+            mkfifo(&path, Mode::from_bits_truncate(0o600)).unwrap();
+            drop(parse_control_spec(&spec, None).unwrap());
+        }
+    }
+
+    #[test]
+    fn control_cleanup_keeps_replacement_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("control");
+        for prefix in ["unix:", "fifo:", ""] {
+            let spec = format!("{prefix}{}", path.display());
+            let channel = parse_control_spec(&spec, None).unwrap();
+            std::fs::remove_file(&path).unwrap();
+            std::fs::write(&path, "notes").unwrap();
+            drop(channel);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "notes", "{spec}");
+            std::fs::remove_file(&path).unwrap();
+        }
+    }
+
+    #[test]
     fn unix_control_reads_long_and_queued_commands() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("control.sock");
-        let mut channel = parse_control_spec(&format!("unix:{}", path.display())).unwrap();
+        let mut channel = parse_control_spec(&format!("unix:{}", path.display()), None).unwrap();
         let mut stream = UnixStream::connect(path).unwrap();
         writeln!(stream, "{}disable\nsnapshot", " ".repeat(1024)).unwrap();
 

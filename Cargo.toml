@@ -3,7 +3,6 @@ members = [
     ".",
     "crates/chronon-formats",
     "crates/chronon-model",
-    "crates/chronon-query",
     "crates/chronon-native-engine",
     "crates/chronon-perf",
     "crates/chronon-py",
@@ -17,7 +16,6 @@ default-members = [
     ".",
     "crates/chronon-formats",
     "crates/chronon-model",
-    "crates/chronon-query",
     "crates/chronon-native-engine",
     "crates/chronon-perf",
     "crates/chronon-py",
@@ -30,7 +28,7 @@ default-members = [
 resolver = "2"
 
 [workspace.package]
-version = "0.16.0"
+version = "0.17.1"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/hudson-trading/chronon"
@@ -42,15 +40,15 @@ categories = ["development-tools::profiling"]
 bytemuck = { version = "1.14", features = ["derive"] }
 crossbeam-channel = "0.5"
 goblin = "0.10"
-gsym-cache = { version = "0.1.1", default-features = false }
-gsym-rs = { version = "0.2.1", default-features = false, features = ["mmap"] }
+gsym-cache = { version = "0.1.2", default-features = false }
+gsym-rs = { version = "0.2.2", default-features = false, features = ["mmap"] }
 libc = "0.2"
 linux-raw-sys = { version = "0.12", default-features = false }
 memchr = "2.7"
 memmap2 = "0.9"
 # nix and tracing feature sets differ per crate, so only the version is shared.
-nix = "0.31.2"
-object = { version = "0.40", default-features = false, features = ["std", "read_core", "elf", "macho", "unaligned"] }
+nix = "0.32.0"
+object = { version = "0.41", default-features = false, features = ["std", "read_core", "elf", "macho", "unaligned"] }
 perfetto_protos = "0.51.1"
 protobuf = "3.7.2"
 rustc-hash = "2.1"
@@ -61,13 +59,15 @@ tracing = "0.1"
 
 [package]
 autobenches = false
-name = "chronon"
+name = "chronon-profiler"
+default-run = "chronon"
 description = "High-performance out-of-process sampling profiler for Python (3.12+) and hybrid native stacks"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 readme.workspace = true
+exclude = ["/docs"]
 categories.workspace = true
 keywords = ["profiler", "python", "sampling", "performance"]
 
@@ -85,12 +85,30 @@ path = "src/main.rs"
 bench = false
 required-features = ["cli"]
 
+[[bin]]
+name = "chronon-query"
+path = "src/bin/chronon-query/main.rs"
+bench = false
+required-features = ["query"]
+
 [[test]]
 name = "cli"
 required-features = ["cli"]
 
 [features]
-default = ["cli"]
+default = ["cli", "query"]
+query = [
+    "dep:anyhow",
+    "dep:chronon-formats",
+    "dep:chronon-model",
+    "dep:clap",
+    "dep:rusqlite",
+    "dep:rustc-hash",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:tempfile",
+]
+experimental-event-wait = ["chronon-suspend/experimental-event-wait"]
 # Instrument only the benchmark allocator; production binaries keep mimalloc.
 bench-alloc = []
 capture = ["dep:chronon-formats", "dep:chronon-native-engine", "dep:chronon-suspend", "dep:crossbeam-channel", "dep:libc", "dep:nix", "dep:rustc-hash", "dep:serde", "dep:serde_json", "dep:tracing"]
@@ -133,23 +151,27 @@ cli = [
 [dependencies]
 mimalloc = { version = "0.1", default-features = false, optional = true }
 # Workspace crates
-chronon-native-engine = { path = "crates/chronon-native-engine", optional = true }
-chronon-process = { path = "crates/chronon-process" }
-chronon-python-engine = { path = "crates/chronon-python-engine" }
-chronon-suspend = { path = "crates/chronon-suspend", optional = true }
-chronon-unwind = { path = "crates/chronon-unwind" }
-chronon-formats = { path = "crates/chronon-formats", default-features = false, optional = true }
+chronon-model = { version = "=0.17.1", path = "crates/chronon-model", optional = true }
+chronon-native-engine = { version = "=0.17.1", path = "crates/chronon-native-engine", optional = true }
+chronon-process = { version = "=0.17.1", path = "crates/chronon-process" }
+chronon-python-engine = { version = "=0.17.1", path = "crates/chronon-python-engine" }
+chronon-suspend = { version = "=0.17.1", path = "crates/chronon-suspend", optional = true }
+chronon-unwind = { version = "=0.17.1", path = "crates/chronon-unwind" }
+chronon-formats = { version = "=0.17.1", path = "crates/chronon-formats", default-features = false, optional = true }
 
 # Core dependencies
+anyhow = { version = "1.0", optional = true }
+rusqlite = { version = "0.43", features = ["bundled", "functions"], optional = true }
+tempfile = { workspace = true, optional = true }
 libc = { workspace = true, optional = true }
 nix = { workspace = true, features = ["process", "fs", "signal", "socket"], optional = true }
 # NOTE: release_max_level_debug compiles debug!() into release builds. Avoid adding debug!() on hot paths.
 tracing = { workspace = true, features = ["release_max_level_debug"], optional = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"], optional = true }
 tracing-error = { version = "0.2", optional = true }
-colored = { version = "2.1", optional = true }
+colored = { version = "3.1.1", optional = true }
 unicode-width = { version = "0.2.2", optional = true }
-indicatif = { version = "0.17", optional = true }
+indicatif = { version = "0.18", optional = true }
 clap = { version = "4", features = ["derive", "wrap_help", "suggestions", "error-context"], optional = true }
 ctrlc = { version = "3.4", features = ["termination"], optional = true }
 crossbeam-channel = { workspace = true, optional = true }
@@ -161,15 +183,15 @@ syslog = { version = "7", optional = true }
 thiserror.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-chronon-perf = { path = "crates/chronon-perf", optional = true }
+chronon-perf = { version = "=0.17.1", path = "crates/chronon-perf", optional = true }
 gsym-cache = { workspace = true, features = ["manage"], optional = true }
 gsym-rs = { workspace = true, features = ["convert", "debuginfod"], optional = true }
 rustix = { version = "1", features = ["process"], optional = true }
 [dev-dependencies]
-chronon-formats = { path = "crates/chronon-formats" }
-chronon-suspend = { path = "crates/chronon-suspend" }
+chronon-formats = { version = "=0.17.1", path = "crates/chronon-formats" }
+chronon-suspend = { version = "=0.17.1", path = "crates/chronon-suspend" }
 chronon-test-support = { path = "crates/chronon-test-support", features = ["chrometrace"] }
-colored = "2.1"
+colored = "3.1.1"
 divan = "0.1"
 libc.workspace = true
 perfetto_protos.workspace = true

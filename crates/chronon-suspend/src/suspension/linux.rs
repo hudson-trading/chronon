@@ -128,6 +128,7 @@ enum ResumeAfterEsrch {
 pub struct ProcessController {
     controller_id: u64,
     next_stop_generation: u64,
+    exec_generation: u64,
     pid: i32,
     threads: BTreeMap<i32, ThreadState>,
     poll_tids: Vec<i32>,
@@ -141,6 +142,10 @@ pub struct ProcessController {
     test_continue_calls: Vec<(i32, Option<Signal>)>,
     #[cfg(test)]
     test_stop_delay: BTreeMap<i32, Option<Instant>>,
+    #[cfg(test)]
+    test_seize_errno: BTreeMap<i32, nix::errno::Errno>,
+    #[cfg(test)]
+    test_task_read_errno: Option<i32>,
     _not_send: PhantomData<Rc<()>>,
 }
 
@@ -150,6 +155,7 @@ impl ProcessController {
         Self {
             controller_id: next_controller_id(),
             next_stop_generation: 1,
+            exec_generation: 0,
             pid,
             threads: BTreeMap::new(),
             poll_tids: Vec::new(),
@@ -163,6 +169,10 @@ impl ProcessController {
             test_continue_calls: Vec::new(),
             #[cfg(test)]
             test_stop_delay: BTreeMap::new(),
+            #[cfg(test)]
+            test_seize_errno: BTreeMap::new(),
+            #[cfg(test)]
+            test_task_read_errno: None,
             _not_send: PhantomData,
         }
     }
@@ -318,8 +328,8 @@ impl ProcessController {
 
     /// Seize every current thread and add it to the controller.
     ///
-    /// Thread creation can race with the scan, so this repeats the scan until
-    /// it finds no new threads. Later sampling calls also scan at a fixed rate.
+    /// Thread creation can race with this scan. Later sampling calls scan
+    /// again at a fixed rate to find tasks that this scan missed.
     pub fn seize_all_threads(&mut self) -> Result<()> {
         if self.threads.is_empty() {
             self.seize_one_thread(self.pid)?;
@@ -338,6 +348,10 @@ impl ProcessController {
         Ok(())
     }
     fn seize_one_thread(&mut self, tid: i32) -> Result<SeizeOutcome> {
+        #[cfg(test)]
+        if let Some(errno) = self.test_seize_errno.remove(&tid) {
+            return Err(ptrace_error(format!("seize thread {tid}"), errno));
+        }
         // The fixed prefix and two signed i32 values fit without heap storage.
         let mut task_buffer = [0; 40];
         let capacity = task_buffer.len();
@@ -412,13 +426,33 @@ impl ProcessController {
         let path = format!("/proc/{}/task", self.pid);
         let entries =
             std::fs::read_dir(&path).map_err(|e| map_proc_task_read_error(self.pid, &path, e))?;
-        for tid in entries.filter_map(|entry| {
-            entry
-                .ok()?
+        #[cfg(test)]
+        let entries = self
+            .test_task_read_errno
+            .take()
+            .map(|errno| Err(std::io::Error::from_raw_os_error(errno)))
+            .into_iter()
+            .chain(entries);
+        let mut scan_error = None;
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    let error = map_proc_task_read_error(self.pid, &path, error);
+                    if fail_on_error {
+                        return Err(error);
+                    }
+                    scan_error = Some(error);
+                    continue;
+                }
+            };
+            let Some(tid) = entry
                 .file_name()
                 .to_str()
                 .and_then(|name| name.parse().ok())
-        }) {
+            else {
+                continue;
+            };
             if self.threads.contains_key(&tid) {
                 continue;
             }
@@ -427,9 +461,10 @@ impl ProcessController {
                     return Err(error);
                 }
                 debug!(target: "chronon::ptrace::attach", tid, %error, "failed to seize thread from task scan");
+                scan_error = Some(error);
             }
         }
-        Ok(())
+        scan_error.map_or(Ok(()), Err)
     }
 
     fn discover_new_threads(&mut self) -> Result<()> {
@@ -469,7 +504,7 @@ impl ProcessController {
             None => return Err(Error::ThreadNotFound { tid: native_tid }),
         };
 
-        match self.wait_for_owned_stop(tid, generation, STOP_WAIT_TIMEOUT)? {
+        match self.wait_for_owned_stop_configured(tid, generation, STOP_WAIT_TIMEOUT)? {
             DeferredThreadStop::Stopped(stopped) => Ok(stopped),
             DeferredThreadStop::Pending(_) => Err(Error::OperationTimedOut {
                 operation: "wait for PTRACE_INTERRUPT",
@@ -523,7 +558,7 @@ impl ProcessController {
             None => return Err(Error::ThreadNotFound { tid: native_tid }),
         };
 
-        let stop = self.wait_for_owned_stop(tid, generation, timeout)?;
+        let stop = self.wait_for_owned_stop_configured(tid, generation, timeout)?;
         if matches!(stop, DeferredThreadStop::Pending(_)) && !timeout.is_zero() {
             self.log_pending_task_state(tid);
         }
@@ -790,6 +825,11 @@ impl ProcessController {
         }
     }
 
+    /// Return the number of observed process image transitions.
+    pub fn exec_generation(&self) -> u64 {
+        self.exec_generation
+    }
+
     fn observe_exec_event(&mut self, waited_tid: i32, status: WaitStatus) -> Result<()> {
         let WaitStatus::PtraceEvent(pid, _, libc::PTRACE_EVENT_EXEC) = status else {
             return Ok(());
@@ -801,6 +841,10 @@ impl ProcessController {
             .map_err(|error| ptrace_error(format!("read exec event for thread {pid}"), error))?;
         let old_tid =
             i32::try_from(old_tid).map_err(|_| Error::IntegerOverflow("exec thread ID"))?;
+        self.exec_generation = self
+            .exec_generation
+            .checked_add(1)
+            .ok_or(Error::IntegerOverflow("exec generation"))?;
         if old_tid != pid.as_raw() {
             self.threads.remove(&old_tid);
         }
@@ -1042,3 +1086,23 @@ impl Drop for ProcessController {
 #[cfg(test)]
 #[path = "linux_tests.rs"]
 mod tests;
+
+#[cfg(all(feature = "bench-stop-wait", not(test)))]
+mod benchmark_wait;
+#[cfg(feature = "experimental-event-wait")]
+mod event_wait;
+
+impl ProcessController {
+    fn wait_for_owned_stop_configured(
+        &mut self,
+        target: i32,
+        generation: u64,
+        timeout: Duration,
+    ) -> Result<DeferredThreadStop> {
+        #[cfg(feature = "experimental-event-wait")]
+        if crate::experimental_event_wait::enabled() {
+            return self.wait_for_owned_stop_event(target, generation, timeout);
+        }
+        self.wait_for_owned_stop(target, generation, timeout)
+    }
+}

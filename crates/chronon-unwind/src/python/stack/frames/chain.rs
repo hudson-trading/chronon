@@ -246,8 +246,15 @@ impl<'a, P: ProcessMemory> FrameWalker<'a, P> {
         // base side of the importlib stack, i.e. the parent in flamegraphs.
         self.imports
             .observe(self.state, &frame, localsplus0, &mut self.buffer);
-        self.state
-            .capture_frame_arguments(frame_addr, code_object, &mut frame);
+        if let Some(capture) = &self.state.argument_capture {
+            capture.apply(
+                &self.state.handle,
+                &self.state.debug_offsets,
+                frame_addr,
+                code_object,
+                &mut frame,
+            );
+        }
         if self.track_entry_frames && self.current_group_start.is_none() {
             frame.entry_frame = EntryFrameState::PENDING;
             self.current_group_start = Some(self.buffer.frames.len());

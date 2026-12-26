@@ -32,7 +32,7 @@ class Worker:
                 custom_list=None, point=None, **options):
         hidden_local = 'must not be captured'
         def closure():
-            return label
+            return label, hidden_local
         while True:
             wait()
             label = 'second'

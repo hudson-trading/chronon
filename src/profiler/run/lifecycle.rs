@@ -14,6 +14,9 @@ use chronon_suspend::ProcessExit;
 
 pub const PROCESS_GONE_PROBE_INTERVAL: Duration = Duration::from_millis(100);
 const EXEC_TRANSITION_PROBE_INTERVAL: Duration = Duration::from_millis(100);
+/// Per-iteration exit checks run at most this often. Exit-like sample errors
+/// still confirm at once.
+const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(5);
 const CHILD_EXIT_GRACE_PERIOD: Duration = Duration::from_secs(1);
 pub(super) const FORCED_CHILD_EXIT_TIMEOUT: Duration = Duration::from_secs(1);
 const CHILD_EXIT_POLL_INTERVAL: Duration = Duration::from_millis(10);
@@ -39,6 +42,7 @@ pub struct ProcessWatch {
     allow_exec_transitions: bool,
     pub exit_watcher: Option<ProcessExitWatcher>,
     pub last_exit_probe: Option<Instant>,
+    last_exit_poll: Option<Instant>,
     last_exec_probe: Option<Instant>,
     initial_process_image: Option<ProcessImageIdentity>,
     logged_process_image_unavailable: bool,
@@ -75,11 +79,19 @@ impl ProcessWatch {
             allow_exec_transitions,
             exit_watcher,
             last_exit_probe: None,
+            last_exit_poll: None,
             last_exec_probe: None,
             initial_process_image,
             logged_process_image_unavailable: false,
             attach,
         }
+    }
+
+    /// Like `poll_authoritative_exit`, but at most once per `EXIT_POLL_INTERVAL`.
+    pub fn poll_authoritative_exit_due(&mut self) -> bool {
+        self.exit_watcher.is_some()
+            && should_run_periodic_probe(&mut self.last_exit_poll, EXIT_POLL_INTERVAL)
+            && self.poll_authoritative_exit()
     }
 
     pub fn poll_authoritative_exit(&mut self) -> bool {
@@ -95,6 +107,16 @@ impl ProcessWatch {
                 false
             }
         }
+    }
+
+    /// Record the image after a reset from a ptrace exec event.
+    pub fn acknowledge_exec_transition(&mut self) {
+        if let Ok(Some(identity)) =
+            process_image_identity_with_options(Pid::from_raw(self.pid), self.attach)
+        {
+            self.initial_process_image = Some(identity);
+        }
+        self.last_exec_probe = Some(Instant::now());
     }
 
     /// Check for an executable image change at the configured probe cadence.
@@ -163,8 +185,9 @@ impl ProcessWatch {
 
     /// Decide whether a sample result is enough to end the session.
     ///
-    /// Exit-like errors and empty iterations get an immediate confirmation.
-    /// Other attempts still run the rate-limited liveness fallback.
+    /// Exit-like errors get an immediate confirmation, and empty iterations
+    /// get one at most every `EXIT_POLL_INTERVAL`. Other attempts still run
+    /// the rate-limited liveness fallback.
     pub fn should_stop_after_sample_attempt(
         &mut self,
         sample_result: &chronon::Result<()>,
@@ -195,9 +218,10 @@ impl ProcessWatch {
                 tracing::trace!(target: "chronon::cli::commands::run::lifecycle", "sample_loop: sampling error (continuing): {}", error);
             }
             *error_count += 1;
-        } else if let Some(source) = (thread_count == 0)
-            .then(|| self.confirm_process_exit_immediate())
-            .flatten()
+        } else if let Some(source) = (thread_count == 0
+            && should_run_periodic_probe(&mut self.last_exit_poll, EXIT_POLL_INTERVAL))
+        .then(|| self.confirm_process_exit_immediate())
+        .flatten()
         {
             tracing::debug!(
                 target: "chronon::session",
@@ -699,5 +723,25 @@ pub fn reap_child(child: &mut Child) {
     #[cfg(target_os = "macos")]
     if let Err(error) = child.wait() {
         tracing::warn!(target: "chronon::session", pid = child.id(), %error, "failed to reap profiled child");
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_exec_acknowledgement_preserves_probe_baseline() {
+        let pid = i32::try_from(std::process::id()).unwrap();
+        let mut watch = ProcessWatch::new(pid, true);
+        let baseline = watch.initial_process_image.as_ref().unwrap().to_string();
+
+        watch.pid = -1;
+        watch.acknowledge_exec_transition();
+
+        assert_eq!(
+            watch.initial_process_image.as_ref().unwrap().to_string(),
+            baseline
+        );
     }
 }

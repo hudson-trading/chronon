@@ -233,7 +233,8 @@ def load_ipython_extension(ipython: Any) -> None:
         ipython.register_magics(ProfileMagic)
     else:
         raise ImportError(
-            "IPython is required for the chronon magic. Install with: pip install ipython"
+            "IPython is required for the chronon magic. "
+            "Run `uv add ipython` in the kernel's project."
         )
 
 

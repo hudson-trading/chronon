@@ -197,6 +197,71 @@ fn can_ptrace() -> bool {
     true
 }
 
+fn check_exec_generation(drain: bool) {
+    if !can_ptrace() {
+        return;
+    }
+    let _serial = test_serial_guard();
+    let mut fixture = ChildGuard {
+        child: Command::new("/bin/sh")
+            .args(["-c", "printf 'ready\\n'; read token; exec /bin/sleep 30"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    };
+    let mut ready = String::new();
+    std::io::BufReader::new(fixture.child.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    assert_eq!(ready, "ready\n");
+    let pid = fixture.pid();
+    let mut controller = ProcessController::new(pid);
+    controller.seize_all_threads().unwrap();
+    assert_eq!(controller.exec_generation(), 0);
+    fixture
+        .child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"exec\n")
+        .unwrap();
+    // The executable changes while the exec event holds the child stopped.
+    // No controller drain runs before the selected path consumes that event.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while std::fs::read_link(format!("/proc/{pid}/exe"))
+        .ok()
+        .is_none_or(|path| path.file_name() != Some(std::ffi::OsStr::new("sleep")))
+    {
+        assert!(Instant::now() < deadline, "child did not execute sleep");
+        std::thread::yield_now();
+    }
+    if drain {
+        while controller.exec_generation() == 0 {
+            controller.drain_events().unwrap();
+            assert!(Instant::now() < deadline, "exec event did not arrive");
+            std::thread::yield_now();
+        }
+    } else {
+        let stopped = controller.stop_thread(native_tid(pid)).unwrap();
+        controller.continue_thread(stopped, None).unwrap();
+    }
+    assert_eq!(controller.exec_generation(), 1);
+    controller.drain_events().unwrap();
+    assert_eq!(controller.exec_generation(), 1);
+    controller.detach().unwrap();
+}
+
+#[test]
+fn exec_generation_survives_event_drain() {
+    check_exec_generation(true);
+}
+
+#[test]
+fn exec_generation_survives_thread_stop_wait() {
+    check_exec_generation(false);
+}
+
 struct ChildGuard {
     child: Child,
 }
@@ -1183,4 +1248,55 @@ fn detach_all_removes_threads_reaped_during_initial_drain() {
         .detach_all()
         .expect("initial drain should reap the exiting tracee");
     assert_eq!(controller.threads.len(), 0);
+}
+
+#[test]
+fn thread_discovery_retries_a_transient_attach_failure_at_the_next_scan() {
+    let _serial = test_serial_guard();
+    if !can_ptrace() {
+        return;
+    }
+    let (fixture, worker) = spawn_thread_exit_fixture();
+    let mut controller = ProcessController::new(fixture.pid());
+    controller.seize_one_thread(fixture.pid()).unwrap();
+    controller.next_thread_discovery = Some(Instant::now());
+    controller
+        .test_seize_errno
+        .insert(worker, nix::errno::Errno::EPERM);
+
+    // Partial discovery must not interrupt samples of the attached leader.
+    controller.drain_events().unwrap();
+    assert!(controller.threads.contains_key(&fixture.pid()));
+    assert!(!controller.threads.contains_key(&worker));
+    controller.next_thread_discovery = Some(Instant::now());
+    controller.drain_events().unwrap();
+    assert!(controller.threads.contains_key(&worker));
+    controller.detach().unwrap();
+}
+
+#[test]
+fn task_scan_reports_directory_errors_and_refresh_continues_to_later_tasks() {
+    let _serial = test_serial_guard();
+    if !can_ptrace() {
+        return;
+    }
+    for scan in [ThreadScan::Initial, ThreadScan::Refresh] {
+        let (fixture, worker) = spawn_thread_exit_fixture();
+        let mut controller = ProcessController::new(fixture.pid());
+        controller.seize_one_thread(fixture.pid()).unwrap();
+        // Inject the error before the real entries. A refresh must still try
+        // later tasks, while the initial attach must report an incomplete scan.
+        controller.test_task_read_errno = Some(libc::EIO);
+        let continues_after_error = matches!(scan, ThreadScan::Refresh);
+        assert!(controller.seize_untracked_threads(scan).is_err());
+        assert_eq!(
+            controller.threads.contains_key(&worker),
+            continues_after_error
+        );
+        controller
+            .seize_untracked_threads(ThreadScan::Refresh)
+            .unwrap();
+        assert!(controller.threads.contains_key(&worker));
+        controller.detach().unwrap();
+    }
 }

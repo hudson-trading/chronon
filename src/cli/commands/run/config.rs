@@ -87,6 +87,8 @@ pub(crate) struct RunConfig {
     pub(in crate::cli) rate: SampleRate,
     /// Control channel spec (e.g. "fifo:/tmp/chronon-ctl").
     pub(in crate::cli) control: Option<String>,
+    /// Explicit control channel permissions, independent of umask.
+    pub(in crate::cli) control_mode: Option<u32>,
     /// Show unwinder and failed-sample statistics after profiling, in the
     /// selected format.
     pub(in crate::cli) stats_format: Option<StatsFormat>,
@@ -318,7 +320,7 @@ pub(crate) fn parse_rate_arg(rate_str: &str) -> Result<SampleRate, SampleRatePar
 pub(super) fn calculate_sample_interval(target_per_thread_rate: SampleRate) -> Option<Duration> {
     target_per_thread_rate
         .per_second()
-        .map(|rate| Duration::from_nanos((NANOS_PER_SECOND / rate.get()).max(1)))
+        .map(|rate| Duration::from_nanos((NANOS_PER_SECOND / rate).max(1)))
 }
 
 /// Format rate with appropriate unit (Hz, kHz, MHz)

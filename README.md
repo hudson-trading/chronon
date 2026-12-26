@@ -1,143 +1,173 @@
 <p align="center">
-  <img src="images/logo.png" alt="Chronon" width="400">
+  <img src="https://raw.githubusercontent.com/hudson-trading/chronon/main/images/logo.png" alt="Chronon" width="400">
 </p>
 
-# Chronon
+<h1 align="center">Chronon</h1>
 
-**A high-performance, out-of-process sampling profiler for Python and native code.**
+<p align="center">
+  An out-of-process sampling profiler for Python and native code on Linux and macOS.
+</p>
 
-[![Test](https://github.com/hudson-trading/chronon/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/hudson-trading/chronon/actions/workflows/test.yml?query=branch%3Amain)
-[![Docs](https://github.com/hudson-trading/chronon/actions/workflows/docs-pages.yml/badge.svg?branch=main)](https://github.com/hudson-trading/chronon/actions/workflows/docs-pages.yml?query=branch%3Amain)
-[![Release](https://github.com/hudson-trading/chronon/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/hudson-trading/chronon/actions/workflows/release.yml?query=branch%3Amain)
+<p align="center">
+  <a href="https://github.com/hudson-trading/chronon/actions/workflows/test.yml?query=branch%3Amain+event%3Apush"><img src="https://github.com/hudson-trading/chronon/actions/workflows/test.yml/badge.svg?branch=main&amp;event=push" alt="Tests on main"></a>
+  <a href="https://github.com/hudson-trading/chronon/actions/workflows/docs-pages.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/hudson-trading/chronon/docs-pages.yml?branch=main&amp;label=docs" alt="Documentation build"></a>
+  <a href="https://github.com/hudson-trading/chronon/actions/workflows/release.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/hudson-trading/chronon/release.yml?branch=main&amp;label=release" alt="Release workflow"></a>
+  <a href="https://pypi.org/project/chronon-profiler/"><img src="https://img.shields.io/pypi/v/chronon-profiler?label=PyPI" alt="PyPI"></a>
+  <a href="https://crates.io/crates/chronon-profiler"><img src="https://img.shields.io/crates/v/chronon-profiler" alt="crates.io"></a>
+</p>
 
-[Documentation](https://hudson-trading.github.io/chronon/) ·
-[Releases](https://github.com/hudson-trading/chronon/releases) ·
-[Changelog](CHANGELOG.md) ·
-[License](LICENSE)
+<p align="center">
+  <a href="#installation">Installation</a> ·
+  <a href="#supported-platforms">Supported platforms</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="https://hudson-trading.github.io/chronon/">Documentation</a> ·
+  <a href="https://github.com/hudson-trading/chronon/releases/latest">Latest release</a> ·
+  <a href="https://github.com/hudson-trading/chronon/blob/main/CHANGELOG.md">Changelog</a>
+</p>
 
-Chronon attaches to a running process or launches a new one and reads its stacks
-from the outside. It does not import an agent into the target or require changes
-to the program being profiled. Python-only, native-only, and merged Python plus
-C/C++/Rust stacks are supported on Linux and macOS.
-
-## Highlights
-
-- Profile a running PID or launch a command under the profiler.
-- Select wall-clock, CPU, GIL, full thread-state, or exception sampling.
-- Capture hybrid Python/native stacks, native-only applications, Python
-  opcodes, local variables, import activity, and Linux blocked syscalls.
-- Follow subprocess trees, keep separate profiles, or merge them into one
-  recording.
-- Take live snapshots and pause, resume, or stop long sessions through a FIFO
-  or Unix socket control channel.
-- Write flamegraphs, Firefox Profiler, Speedscope, Perfetto traces,
-  pprof profiles, collapsed stacks, or Chronon's replayable binary format.
-- Stream the same samples to Grafana Pyroscope while writing one local format.
-- Record capture metadata and custom labels that survive replay and merging.
-- Automate capture and analysis through the Python API, including streaming,
-  self-profiling, and Jupyter support.
-
-## Compatibility
-
-Python stack profiling supports upstream CPython 3.13 through 3.15, including
-free-threaded builds. CPython 3.12 is supported only when built with Chronon's
-debug-offset patch; an ordinary upstream CPython 3.12 build cannot be profiled
-for Python stacks. Native-only profiling does not require Python.
-
-Prebuilt release archives are published for these targets:
-
-| Operating system | Architecture | Release target |
-|---|---|---|
-| Linux, glibc 2.34 or newer | x86-64 | `x86_64-unknown-linux-gnu` |
-| Linux, glibc 2.34 or newer | Arm64 | `aarch64-unknown-linux-gnu` |
-| Linux, statically linked | x86-64 | `x86_64-unknown-linux-musl` |
-| Linux, statically linked | Arm64 | `aarch64-unknown-linux-musl` |
-| macOS | Apple Silicon (Arm64) | `aarch64-apple-darwin` |
-
-There is no Intel macOS release archive. Linux core-dump analysis and
-`--syscalls` are Linux-only.
+Chronon can start a program or attach to a process by PID. It reads Python and
+native stacks without changes to your code. You can see Python, C, C++, and
+Rust frames in the same flamegraph.
 
 ## Installation
 
-### Prebuilt CLI
-
-Open the [latest release](https://github.com/hudson-trading/chronon/releases/latest)
-in GitHub and download the archive matching the table above. Each archive has
-an accompanying SHA-256 file.
-
-For example, on Apple Silicon macOS:
+To use the **command-line tools** across projects, install
+[`chronon-profiler` from PyPI](https://pypi.org/project/chronon-profiler/)
+with [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ```bash
-archive=chronon-aarch64-apple-darwin.tar.gz
-sed '/^[[:space:]]*$/d' "$archive.sha256" | shasum -a 256 -c -
-tar -xzf "$archive"
-sudo install -m 0755 "${archive%.tar.gz}/chronon" /usr/local/bin/chronon
+uv tool install chronon-profiler
 chronon --version
 ```
 
-The `*-linux-musl` archives are fully static and are the most portable Linux
-option. The `*-linux-gnu` archives require glibc 2.34 or newer.
+If your shell cannot find `chronon`, run `uv tool update-shell` and open a new terminal.
 
-### Build from source
-
-A stable Rust toolchain and a C compiler are required.
+To use the **Python API and command-line tools** in a uv project, run these
+commands in the project directory.
 
 ```bash
-git clone https://github.com/hudson-trading/chronon.git
-cd chronon
-cargo build --release --locked --bin chronon
-sudo install -m 0755 target/release/chronon /usr/local/bin/chronon
+uv add chronon-profiler
+source .venv/bin/activate
 ```
 
-On macOS, a local build can be ad-hoc signed with the debugger entitlement:
+Use `import chronon` in Python. For Jupyter support, run
+`uv add "chronon-profiler[jupyter]"`.
+
+You can also [download an archive](#supported-platforms) or install the
+command-line tools from [crates.io](https://crates.io/crates/chronon-profiler) with Cargo.
+If you installed the old standalone `chronon-query` crate, run
+`cargo uninstall chronon-query` first.
 
 ```bash
-scripts/codesign_macos_debugger.sh target/release/chronon
+cargo install --locked chronon-profiler
 ```
 
-The Python distribution is not published to PyPI yet. To build the Python API
-from the repository, install [uv](https://docs.astral.sh/uv/) and run:
+Use `chronon` to record profiles and `chronon-query` to read binary profiles as JSON.
+If your release lacks `chronon-query`, [build from source](#build-from-source).
+
+## Supported platforms
+
+Use the static Linux build on Alpine Linux and on systems with glibc older than 2.34.
+
+| Platform | x86-64 | Arm64 | Python wheels |
+|---|---|---|---|
+| Linux, glibc 2.34 or later | [Download][gnu-x86] | [Download][gnu-arm] | Both architectures |
+| Linux, static musl | [Download][musl-x86] | [Download][musl-arm] | None |
+| macOS | No binary | [Download][mac-arm] | Apple Silicon |
+
+[gnu-x86]: https://github.com/hudson-trading/chronon/releases/latest/download/chronon-profiler-x86_64-unknown-linux-gnu.tar.gz
+[gnu-arm]: https://github.com/hudson-trading/chronon/releases/latest/download/chronon-profiler-aarch64-unknown-linux-gnu.tar.gz
+[musl-x86]: https://github.com/hudson-trading/chronon/releases/latest/download/chronon-profiler-x86_64-unknown-linux-musl.tar.gz
+[musl-arm]: https://github.com/hudson-trading/chronon/releases/latest/download/chronon-profiler-aarch64-unknown-linux-musl.tar.gz
+[mac-arm]: https://github.com/hudson-trading/chronon/releases/latest/download/chronon-profiler-aarch64-apple-darwin.tar.gz
+
+**Python wheels** support CPython 3.12 through 3.15 and free-threaded
+CPython 3.14 and 3.15.
+
+**Python stack capture** supports CPython 3.13 through 3.15, with or without
+the GIL.
+CPython 3.12 requires Chronon's debug-offset patch in the target interpreter.
+
+Native-only profiles do not require Python. Only Linux supports `--perf`,
+`--syscalls`, and core dump analysis.
+
+<details>
+<summary>Verify and install a standalone CLI archive</summary>
+
+Download the corresponding `.sha256` file from the [latest release](https://github.com/hudson-trading/chronon/releases/latest).
+In the download directory, check the archive for your platform.
+
+On Linux, set `archive` to the name of your download. This example uses the
+static x86-64 build.
 
 ```bash
-uv sync --extra dev
-uv run python -c "import chronon; print(chronon.__version__)"
+archive=chronon-profiler-x86_64-unknown-linux-musl.tar.gz
+sha256sum -c "$archive.sha256"
 ```
+
+On macOS, use the Apple Silicon archive.
+
+```bash
+archive=chronon-profiler-aarch64-apple-darwin.tar.gz
+sed '/^[[:space:]]*$/d' "$archive.sha256" | shasum -a 256 -c -
+```
+
+If the result is `OK`, install both commands in a directory on your `PATH`.
+
+```bash
+tar -xzf "$archive"
+mkdir -p "$HOME/.local/bin"
+dir=${archive%.tar.gz}
+install -m 0755 "$dir/chronon" "$dir/chronon-query" "$HOME/.local/bin/"
+export PATH="$HOME/.local/bin:$PATH"
+chronon --version
+chronon-query --version
+```
+
+</details>
 
 ## Quick start
 
-Launch and profile a Python program, producing `profile.svg`:
+Profile a Python program and open `profile.svg` in a browser to inspect the flamegraph.
 
 ```bash
 chronon run -- python3 app.py
 ```
 
-Attach to an existing process for 30 seconds:
+To profile an active process for 30 seconds, replace `12345` with its PID.
 
 ```bash
 chronon run --pid 12345 --duration 30s
 ```
 
-Capture hybrid Python and native frames in Firefox Profiler format:
+Use `--native` to include native frames in a Firefox Profiler trace.
 
 ```bash
 chronon run --pid 12345 --native --format gecko -o profile.gecko.json
 ```
 
-Inspect stacks, source, and local values immediately:
+Use `dump` to inspect stacks, source code, and local variables.
 
 ```bash
 chronon dump 12345 --locals
 ```
 
-Profile a native application without Python detection:
+For a native application, use `--native-only`.
 
 ```bash
 chronon run --native-only -- ./my-program --its-argument
 ```
 
+To combine child processes in one profile, use `--merge`. This example also
+records the target's `JOB_ID` environment variable as a label.
+
+```bash
+chronon run --subprocesses --merge -f binary --label-from-env JOB_ID -- python3 worker.py
+```
+
 ### Perf mode (Linux)
 
-Record through the kernel's perf events instead of Chronon's own sampler:
+Use `--perf` to record CPU samples through Linux perf events.
 
 ```bash
 chronon run --perf -- python3 script.py
@@ -145,25 +175,22 @@ chronon run --perf -- python3 script.py
 
 Perf mode adds kernel frames on top of Python and native stacks and samples CPU
 time only. Add `--subprocesses` to include child processes in the same trace.
-Spawned Python commands get `PYTHONPERFSUPPORT=1` automatically; in `--pid`
+Spawned Python commands get `PYTHONPERFSUPPORT=1` automatically. In `--pid`
 attach mode, Python frames resolve only if the target was already started with
 `-X perf` or `PYTHONPERFSUPPORT=1`. Otherwise Chronon warns and still records
 the perf stacks it can. If kernel stacks are unavailable, Chronon warns and
-continues with user-space stacks only; pass `--kernel false` to opt out of
-requesting kernel frames. All output formats are supported, including binary
-output that `chronon replay` can reprocess.
+continues with user-space stacks only.
 
-Profile and merge a subprocess tree while preserving a label from the target's
-environment:
-
-```bash
-chronon run --subprocesses --merge --label-from-env JOB_ID -- python3 worker.py
-```
+Pass `--kernel false` to exclude kernel frames. All output formats are supported.
+Binary output also works with `chronon replay`.
 
 See the [tutorial](https://hudson-trading.github.io/chronon/guide/tutorial/)
 for a complete walkthrough.
 
 ## Commands and capabilities
+
+`chronon run` supports wall-clock, CPU, GIL, thread-state, and exception modes.
+Use a FIFO or Unix socket to pause or resume a session or take a snapshot.
 
 | Command | Purpose | Notable capabilities |
 |---|---|---|
@@ -176,6 +203,10 @@ version. The complete [CLI reference is published on GitHub
 Pages](https://hudson-trading.github.io/chronon/guide/cli-reference/) and
 documents every flag, default, interaction, and environment variable.
 
+For profile analysis with an LLM agent, see the
+[LLM Support guide](https://hudson-trading.github.io/chronon/guide/llm-support/).
+It explains how to use `chronon-query` and install its skill for Codex or Claude Code.
+
 ## Output formats
 
 | Format | CLI value | Destination |
@@ -187,7 +218,7 @@ documents every flag, default, interaction, and environment variable.
 | Collapsed stacks | `stackcollapse` | Folded text for the FlameGraph toolchain |
 | pprof | `pprof` | Gzip-compressed protobuf for `go tool pprof` and compatible tools |
 | Chronon binary | `binary` | Optionally compressed, replayable `.bin` recording |
-| Grafana Pyroscope | `pyroscope` | Remote pprof stream; may be combined with one local format |
+| Grafana Pyroscope | `pyroscope` | Remote pprof stream. You can add one local format |
 
 Binary recordings retain process identity, timestamps, Python version,
 sampling interval, host, user, command line, and custom labels. Use
@@ -196,30 +227,26 @@ processes.
 
 ## Platform permissions
 
-Chronon must be allowed to inspect the target process.
+The OS must permit Chronon to inspect the target process.
 
-On Linux, launching a same-user child through `chronon run -- ...` normally
-works with the standard parent-process ptrace policy. Attaching to an arbitrary
-PID may require relaxing Yama's `ptrace_scope`, granting `CAP_SYS_PTRACE`, or
-running Chronon as root. Containers generally need `SYS_PTRACE` and a seccomp
-policy that permits the relevant system calls.
+On Linux, `chronon run -- ...` normally works for a same-user child under the parent-process ptrace policy.
+Arbitrary PID attachment can need a lower Yama `ptrace_scope`, `CAP_SYS_PTRACE`, or root access.
+Containers generally need `SYS_PTRACE` and a seccomp policy that permits the required syscalls.
 
-`chronon run --perf` uses Linux perf events instead of ptrace and may require
+`chronon run --perf` uses Linux perf events instead of ptrace and can require
 `kernel.perf_event_paranoid=-1`, root, `CAP_PERFMON`, and enough
 `kernel.perf_event_mlock_kb` for the requested stack size.
 
 On macOS, live profiling uses `task_for_pid`. Run with appropriate privileges
-or sign a source build with the debugger entitlement as shown above. The
-prebuilt macOS release target is Apple Silicon (`aarch64`) only.
+or [sign a local build with the debugger entitlement](#build-from-source).
 
 See the [permissions guide](https://hudson-trading.github.io/chronon/guide/how-to/#how-to-set-up-platform-permissions)
 for commands and troubleshooting advice.
 
 ## Python API
 
-The `chronon` Python package supports background recordings, live streams,
-single-shot sampling, reading and aggregating binary profiles, self-profiling,
-and IPython/Jupyter integration.
+The `chronon` Python package supports background capture, live streams, single-shot samples, and binary profile analysis.
+It also supports self-profiling and IPython/Jupyter integration.
 
 ```python
 import chronon
@@ -244,23 +271,62 @@ and its [reference](https://hudson-trading.github.io/chronon/python-api/referenc
 
 GitHub releases are immutable and include:
 
-- SHA-256 files for each platform archive and the source archive;
-- a combined `sha256.sum`;
-- a cargo-dist release manifest;
-- a CycloneDX software bill of materials;
+- SHA-256 files for each platform archive and the source archive.
+- a combined `sha256.sum`.
+- a cargo-dist release manifest.
+- a CycloneDX software bill of materials.
 - a GitHub release attestation.
 
-After downloading an asset, verify its checksum locally. Maintainers and users
+After download, check the asset checksum locally. Maintainers and users
 with a recent GitHub CLI that supports release verification can additionally
 verify the release and asset attestations:
 
 ```bash
-gh release verify v0.13.1 --repo hudson-trading/chronon
-gh release verify-asset v0.13.1 chronon-aarch64-apple-darwin.tar.gz \
+gh release verify v0.17.1 --repo hudson-trading/chronon
+gh release verify-asset v0.17.1 chronon-profiler-aarch64-apple-darwin.tar.gz \
   --repo hudson-trading/chronon
 ```
 
 ## Development
+
+### Build from source
+
+Install a stable Rust toolchain and a C compiler. Then build both commands.
+
+```bash
+git clone https://github.com/hudson-trading/chronon.git
+cd chronon
+cargo build --release --locked -p chronon-profiler --bins
+```
+
+On macOS, you can sign `chronon` with the debugger entitlement before installation.
+
+```bash
+scripts/codesign_macos_debugger.sh target/release/chronon
+```
+
+Install both commands in a directory on your `PATH`.
+
+```bash
+sudo install -m 0755 target/release/chronon target/release/chronon-query /usr/local/bin/
+```
+
+To build the Python package from the same checkout, use [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync --extra dev
+uv run python -c "import chronon; print(chronon.__version__)"
+uv run chronon --version
+uv run chronon-query --version
+```
+
+Use `uv run` for each command or activate the environment once.
+
+```bash
+source .venv/bin/activate
+```
+
+### Development commands
 
 The Makefile exposes the common workflows:
 
@@ -274,9 +340,14 @@ make test
 ```
 
 Some integration tests require the same ptrace or macOS task-port permissions
-as normal profiling. See [RELEASE.md](RELEASE.md) for the maintainer release
-process and [CHANGELOG.md](CHANGELOG.md) for user-visible changes.
+as normal profiling. See [CONTRIBUTING.md](CONTRIBUTING.md) for the development
+setup, [RELEASE.md](RELEASE.md) for the maintainer release process and
+[CHANGELOG.md](CHANGELOG.md) for user-visible changes.
 
 ## License
 
 Chronon is licensed under the [MIT License](LICENSE).
+
+Dependencies and adapted source retain their own licenses. See the
+[third-party notices](THIRD_PARTY_NOTICES.txt) and the
+[Licenses documentation](https://hudson-trading.github.io/chronon/licenses/).

@@ -76,6 +76,10 @@ shutdown summary. When
 `--native-only` is active, this gating is bypassed and all children
 are profiled regardless of whether they run Python.
 
+In the default mode on Linux, a child started with `vfork` or `posix_spawn` is
+not ready until it calls `exec`. Until then it runs on its parent's memory, and
+a profiler would capture the parent's stacks.
+
 **Shutdown signaling.** The wait between polls also receives shutdown
 signals. When the main profiling session ends, it signals the tracker
 thread to exit without waiting for the next poll interval to elapse.
@@ -99,17 +103,34 @@ these come directly from `chronon run` options in
 | `--format` | Yes; with `--merge`, workers write binary spools for root replay |
 | `--binary-compression` | Yes, same binary compression setting |
 | `--rate` | Yes, same sample rate |
-| `--mode` | Yes, same profiling mode (wall, cpu, gil, etc.) |
+| `--mode` | Yes. For merged Gecko output, workers use `--mode all` for the binary spools |
 | `--native` / `--native-only` | Yes |
 | `--no-gc` | Yes |
 | `--blocking` | Yes |
-| `--gecko-skip-idle` | Yes |
+| `--gecko-skip-idle` | Only for direct Gecko output. With `--merge`, the root applies the filter during replay |
 | `--show-stats` | No; child profilers run as internal helpers, and user-facing stats are owned by the root run |
 | `--subprocesses` | No; the root owns discovery |
 | `--poll-interval` | No; only the root runs a tracker |
 
-The child's stdin and stdout are redirected to null; stderr is inherited so
-status messages are visible to the user.
+The child's stdin and stdout are redirected to null, except when stdin carries
+the target's memory file, see below. stderr is inherited so status messages are
+visible to the user.
+
+### Access to the target on Linux
+
+Under the default Yama `ptrace_scope` of 1, a process can only access its own
+descendants. The targets descend from the root profiler, but not from the child
+profilers, as long as they stay within its process subtree. A worker re-parented
+to `init` after an intervening process such as a launching shell exits is no
+longer a descendant, and the root cannot open its `/proc/<pid>/mem` under
+`ptrace_scope` 1. The kernel checks this when a process opens `/proc/<pid>/mem`, not
+when it reads from the open file. The root therefore opens the file and passes
+it to the child profiler as stdin. A child profiler that can open the file
+itself ignores the one it received and uses `process_vm_readv`.
+
+The open file covers memory access only. With `--blocking`, `--native`,
+`--native-only`, or `--syscalls`, child profilers need a `ptrace_scope` of 0,
+`CAP_SYS_PTRACE`, or root.
 
 ### Output file naming
 
@@ -130,9 +151,9 @@ All worker output paths derive from the root output path and the worker PID.
 
 ```
 chronon (root, --subprocesses)
-  ├── chronon --pid 1001
-  ├── chronon --pid 2001
-  └── chronon --pid 1002
+  ├── chronon run --pid 1001
+  ├── chronon run --pid 2001
+  └── chronon run --pid 1002
 ```
 
 ### Runtime control

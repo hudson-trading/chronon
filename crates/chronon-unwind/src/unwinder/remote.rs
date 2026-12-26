@@ -16,8 +16,8 @@ use chronon_python_engine::objects::remote::RemoteThreadStateReadSpec;
 use chronon_python_engine::offsets::{CookieVariant, PyDebugOffsets};
 use chronon_python_engine::PythonRuntime;
 use chronon_python_engine::{
-    read_interpreters_head, CodeObjectAddr, FrameAddr, FrameInfo, InterpreterStateAddr,
-    InterpreterStateWalk, ThreadStateAddr, ThreadStateWalk,
+    read_interpreters_head, InterpreterStateAddr, InterpreterStateWalk, ThreadStateAddr,
+    ThreadStateWalk,
 };
 use rustc_hash::FxHashSet;
 use std::marker::PhantomData;
@@ -39,7 +39,6 @@ pub enum Initialized {}
 pub(super) struct MacThreadSnapshot {
     pub(super) port: u32,
     pub(super) id: chronon_process::NativeThreadId,
-    pub(super) libproc_handle: chronon_process::LibprocThreadHandle,
 }
 
 /// Shared process state, caches, and scratch buffers for one remote unwinder.
@@ -59,6 +58,8 @@ pub(crate) struct RemoteUnwinderState<P: ProcessMemory> {
     pub(crate) seen_threads: FxHashSet<NativeThreadId>,
     #[cfg(target_os = "linux")]
     pub(super) namespace_tids: Option<NamespaceThreadIds>,
+    #[cfg(target_os = "linux")]
+    pub(crate) otel_context: Option<chronon_process::otel_context::ThreadContextReader>,
     pub(crate) interpreter_walk: InterpreterStateWalk,
     pub(crate) thread_walk: ThreadStateWalk,
     pub(crate) interpreter_threads:
@@ -71,7 +72,7 @@ pub(crate) struct RemoteUnwinderState<P: ProcessMemory> {
     pub(crate) thread_selection: ThreadSelection,
     pub(crate) include_native_threads: bool,
     pub(crate) python_config: PythonRuntimeConfig,
-    argument_capture: Option<crate::FrameArgumentCapture>,
+    pub(crate) argument_capture: Option<crate::FrameArgumentCapture>,
     pub(crate) collect_stats: bool,
 
     pub(crate) stats: UnwinderStats,
@@ -79,9 +80,6 @@ pub(crate) struct RemoteUnwinderState<P: ProcessMemory> {
     /// attempt's errors reach `stats`. The retry policy also reads them.
     pub(crate) defer_sample_errors: bool,
     pub(crate) deferred_sample_errors: SampleErrorStats,
-
-    #[cfg(target_os = "macos")]
-    pub(crate) python_to_libproc_offset: Option<u64>,
 
     /// Whether the owning unwinder has a native unwinder. Python frame walks
     /// use it to mark entry frames for the hybrid merge.
@@ -326,6 +324,8 @@ impl<P: ProcessMemory> RemoteUnwinderState<P> {
             seen_threads: FxHashSet::default(),
             #[cfg(target_os = "linux")]
             namespace_tids: None,
+            #[cfg(target_os = "linux")]
+            otel_context: config.profiling.otel_thread_context.then(Default::default),
             interpreter_walk: InterpreterStateWalk::default(),
             thread_walk: ThreadStateWalk::default(),
             interpreter_threads: None,
@@ -340,8 +340,6 @@ impl<P: ProcessMemory> RemoteUnwinderState<P> {
             stats: UnwinderStats::default(),
             defer_sample_errors: false,
             deferred_sample_errors: SampleErrorStats::default(),
-            #[cfg(target_os = "macos")]
-            python_to_libproc_offset: None,
             native_enabled: false,
             interpreter_scratch: Vec::with_capacity(
                 chronon_python_engine::constants::INTERP_STATE_BUFFER_SIZE,
@@ -399,39 +397,16 @@ impl<P: ProcessMemory> RemoteUnwinderState<P> {
         })
     }
 
-    /// Apply argument capture to one parsed frame when selection is enabled.
-    pub(crate) fn capture_frame_arguments(
-        &self,
-        address: FrameAddr,
-        code_object: CodeObjectAddr,
-        frame: &mut FrameInfo,
-    ) {
-        if let Some(capture) = &self.argument_capture {
-            capture.apply(
-                &self.handle,
-                &self.debug_offsets,
-                address,
-                code_object,
-                frame,
-            );
-        }
-    }
-
-    pub(crate) fn frame_cache_reuse_offsets(&self) -> Option<BookmarkOffsets> {
-        // Cached callers cannot provide fresh argument values.
-        self.argument_capture.is_none().then_some(())?;
-        self.frame_cache_offsets()
-    }
-
-    /// Return the predicted top frame when frame-cache reuse is enabled.
-    pub(crate) fn frame_cache_prediction(&self, tstate: ThreadStateAddr) -> Option<FrameAddr> {
-        self.frame_cache_reuse_offsets()?;
-        self.caches.frame_cache()?.predicted_top_frame(tstate)
+    /// Cached callers cannot provide fresh argument values.
+    pub(crate) fn reusable_frame_cache(&self) -> Option<&FrameCache> {
+        self.caches
+            .frame_cache()
+            .filter(|_| self.argument_capture.is_none())
     }
 
     /// Bookmark offsets when the frame cache is enabled for this runtime.
     pub(crate) fn frame_cache_offsets(&self) -> Option<BookmarkOffsets> {
-        self.caches.frame_cache()?;
+        self.reusable_frame_cache()?;
         self.bookmark_offsets()
     }
 }

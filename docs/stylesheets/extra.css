@@ -111,680 +111,6 @@ html {
   order: 11;
 }
 
-.md-container:has(.hero) {
-  background:
-    radial-gradient(ellipse 60% 50% at 25% 20%, rgba(124, 58, 237, .18) 0%, transparent 100%),
-    radial-gradient(ellipse 50% 45% at 80% 70%, rgba(160, 124, 42, .10) 0%, transparent 100%);
-}
-
-[data-md-color-scheme="slate"] .md-container:has(.hero) {
-  background:
-    radial-gradient(ellipse 60% 50% at 25% 20%, rgba(124, 58, 237, .14) 0%, transparent 100%),
-    radial-gradient(ellipse 50% 45% at 80% 70%, rgba(160, 124, 42, .07) 0%, transparent 100%);
-}
-
-.md-typeset .hero {
-  position: relative;
-  min-height: calc(100vh - 11rem);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-  text-align: center;
-}
-
-.md-content:has(.hero) .md-typeset > h1:first-child {
-  display: none;
-}
-
-.md-typeset .hero .hero-logo-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto .35rem;
-  animation: hero-float 5.5s ease-in-out infinite;
-}
-
-.md-typeset .hero .hero-aura {
-  position: absolute;
-  width: 620px;
-  height: 620px;
-  border-radius: 50%;
-  background: conic-gradient(
-    from 0deg,
-    transparent 0deg,
-    rgba(201, 168, 76, .6) 40deg,
-    transparent 80deg,
-    rgba(124, 58, 237, .5) 140deg,
-    transparent 180deg,
-    rgba(201, 168, 76, .45) 220deg,
-    transparent 260deg,
-    rgba(124, 58, 237, .4) 320deg,
-    transparent 360deg
-  );
-  filter: blur(50px);
-  -webkit-mask-image: radial-gradient(circle, black 30%, transparent 75%);
-  mask-image: radial-gradient(circle, black 30%, transparent 75%);
-  animation: aura-spin 8s linear infinite;
-  pointer-events: none;
-}
-
-@keyframes aura-spin {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(360deg); }
-}
-
-.md-typeset .hero img,
-.md-typeset .hero .hero-logo {
-  position: relative;
-  max-width: 420px;
-  display: block;
-  filter:
-    drop-shadow(0 0 30px rgba(201, 168, 76, .6))
-    drop-shadow(0 0 80px rgba(201, 168, 76, .3))
-    drop-shadow(0 0 120px rgba(124, 58, 237, .4))
-    drop-shadow(0 18px 40px rgba(0, 0, 0, .2));
-}
-
-.md-typeset .hero .hero-subtitle {
-  margin: .2rem 0 .15rem;
-  font-size: clamp(1.55rem, 1.2rem + 1vw, 2rem);
-  font-weight: 900;
-  line-height: 1.12;
-  letter-spacing: -.015em;
-  background: linear-gradient(
-    105deg,
-    #c9a84c 0%,
-    #f5e6a3 18%,
-    #fff8dc 35%,
-    #f5e6a3 52%,
-    #c9a84c 70%,
-    #a07c2a 100%
-  );
-  background-size: 250% 100%;
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  text-shadow: 0 0 26px rgba(201, 168, 76, .25);
-  animation: shimmer-text 6s ease-in-out infinite;
-}
-
-[data-md-color-scheme="default"] .md-typeset .hero .hero-subtitle {
-  background: linear-gradient(
-    105deg,
-    #8b6914 0%,
-    #c9a84c 18%,
-    #a07c2a 35%,
-    #c9a84c 52%,
-    #8b6914 70%,
-    #6b4f0a 100%
-  );
-  background-size: 250% 100%;
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: shimmer-text 6s ease-in-out infinite;
-}
-
-@keyframes shimmer-text {
-  0%, 100% { background-position: 0% center; }
-  50%      { background-position: 100% center; }
-}
-
-.md-typeset .hero .hero-kicker {
-  margin: .1rem 0 .2rem;
-  font-size: .92rem;
-  font-weight: 600;
-  letter-spacing: .02em;
-  color: var(--md-default-fg-color--light);
-}
-
-.md-typeset .hero .hero-actions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: .5rem;
-  flex-wrap: wrap;
-}
-
-.md-typeset .hero .md-button {
-  border-radius: .5rem;
-  padding: .62rem 1.2rem;
-  font-weight: 600;
-  font-size: .87rem;
-  letter-spacing: 0;
-  text-transform: none;
-  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease, background 180ms ease;
-}
-
-.md-typeset .hero .md-button + .md-button {
-  margin-left: 0;
-}
-
-.md-typeset .hero .md-button--primary {
-  background: linear-gradient(135deg, var(--chr-accent) 0%, var(--chr-purple-dark) 100%);
-  border: 1px solid rgba(201, 168, 76, .25);
-  box-shadow:
-    0 0 16px color-mix(in srgb, var(--chr-accent) 40%, transparent),
-    0 0 4px rgba(201, 168, 76, .15);
-}
-.md-typeset .hero .md-button--primary:hover {
-  background: linear-gradient(135deg, var(--chr-accent-hover) 0%, var(--chr-accent) 100%);
-  border-color: rgba(201, 168, 76, .4);
-  transform: translateY(-1px);
-  box-shadow:
-    0 4px 24px color-mix(in srgb, var(--chr-accent) 55%, transparent),
-    0 0 12px rgba(201, 168, 76, .2);
-}
-
-.md-typeset .hero .md-button:not(.md-button--primary) {
-  border: 1px solid var(--chr-accent-border);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--chr-accent) 15%, transparent);
-}
-.md-typeset .hero .md-button:not(.md-button--primary):hover {
-  border-color: rgba(201, 168, 76, .45);
-  transform: translateY(-1px);
-  box-shadow:
-    0 4px 20px color-mix(in srgb, var(--chr-accent) 30%, transparent),
-    0 0 8px rgba(201, 168, 76, .12);
-}
-
-[data-md-color-scheme="default"] .md-typeset .hero .md-button:not(.md-button--primary) {
-  border-color: var(--chr-accent-border);
-}
-[data-md-color-scheme="default"] .md-typeset .hero .md-button:not(.md-button--primary):hover {
-  border-color: var(--chr-accent);
-}
-
-.md-typeset .why-chronon {
-  max-width: 64rem;
-  margin: 0 auto;
-}
-
-.md-typeset .why-chronon h2 {
-  text-align: center;
-  margin-bottom: .5rem;
-}
-
-.md-typeset .why-chronon-intro {
-  text-align: center;
-  color: var(--md-default-fg-color--light);
-  margin: 0 auto 1.5rem;
-  max-width: 46rem;
-}
-
-.md-typeset .comparison-stack {
-  display: grid;
-  gap: 1rem;
-  margin-bottom: 1.4rem;
-}
-
-/* Profiler comparison table: make Chronon column checks gold */
-.md-typeset .profiler-comparison td:nth-child(2) .twemoji {
-  color: var(--chr-amber);
-  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--chr-amber) 40%, transparent));
-}
-
-[data-md-color-scheme="slate"] .md-typeset .profiler-comparison td:nth-child(2) .twemoji {
-  color: var(--chr-amber-light);
-  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--chr-amber-light) 55%, transparent));
-}
-
-.md-typeset .profiler-comparison td:nth-child(2) .twemoji svg {
-  fill: currentColor;
-}
-
-.md-typeset .comparison-shell {
-  padding: .15rem 0 .4rem;
-}
-
-[data-md-color-scheme="slate"] .md-typeset .comparison-shell {
-  background: transparent;
-}
-
-.md-typeset .comparison-shell--guide {
-  border: 0;
-  border-radius: 0;
-  padding: 0;
-  background: transparent;
-}
-
-[data-md-color-scheme="slate"] .md-typeset .comparison-shell--guide {
-  border: 0;
-  background: transparent;
-}
-
-.md-typeset .comparison-headline {
-  margin: 0 0 .25rem;
-  font-size: 1.05rem;
-}
-
-.md-typeset .comparison-subtitle {
-  margin: 0 0 .8rem;
-  color: var(--md-default-fg-color--light);
-  font-size: .9rem;
-}
-
-.md-typeset .comparison-note {
-  margin: .75rem 0 0;
-  color: var(--md-default-fg-color--light);
-  font-size: .82rem;
-  line-height: 1.55;
-}
-
-.md-typeset .benchmark-notes {
-  margin-top: 1rem;
-  color: var(--md-default-fg-color--light);
-  font-size: .85rem;
-  line-height: 1.6;
-}
-
-.md-typeset .benchmark-notes p {
-  margin-bottom: .6rem;
-}
-
-.md-typeset .comparison-controls {
-  display: flex;
-  gap: .5rem;
-  flex-wrap: wrap;
-  margin-bottom: .8rem;
-}
-
-.md-typeset .comparison-btn {
-  border: 1px solid var(--chr-accent-border);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--md-default-fg-color);
-  font-size: .76rem;
-  font-weight: 700;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  padding: .42rem .82rem;
-  cursor: pointer;
-  transition: all 180ms ease;
-}
-
-.md-typeset .comparison-btn:hover {
-  border-color: var(--chr-accent);
-  background: var(--chr-accent-soft);
-}
-
-.md-typeset .comparison-btn.is-active {
-  border-color: transparent;
-  background: linear-gradient(135deg, var(--chr-accent), var(--chr-purple-dark));
-  color: #fff;
-}
-
-.md-typeset .comparison-btn:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--chr-amber) 65%, transparent);
-  outline-offset: 2px;
-}
-
-.md-typeset .hero-metrics {
-  text-align: center;
-  padding: .5rem 0 .2rem;
-}
-
-.md-typeset .hero-speedup {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: .1rem;
-  margin-bottom: .8rem;
-}
-
-.md-typeset .hero-speedup__number {
-  font-size: 4.6rem;
-  font-weight: 900;
-  line-height: 1.04;
-  letter-spacing: -.04em;
-  background: linear-gradient(
-    105deg,
-    #c9a84c 0%,
-    #f5e6a3 18%,
-    #fff8dc 35%,
-    #f5e6a3 52%,
-    #c9a84c 70%,
-    #a07c2a 100%
-  );
-  background-size: 250% 100%;
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  filter:
-    drop-shadow(0 0 8px rgba(201, 168, 76, .45))
-    drop-shadow(0 0 18px rgba(201, 168, 76, .22));
-}
-
-[data-md-color-scheme="default"] .md-typeset .hero-speedup__number {
-  background: linear-gradient(
-    105deg,
-    #8b6914 0%,
-    #c9a84c 18%,
-    #a07c2a 35%,
-    #c9a84c 52%,
-    #8b6914 70%,
-    #6b4f0a 100%
-  );
-  background-size: 250% 100%;
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  filter:
-    drop-shadow(0 0 5px rgba(201, 168, 76, .22))
-    drop-shadow(0 0 10px rgba(160, 124, 42, .14));
-}
-
-.md-typeset .hero-speedup__label {
-  font-size: .92rem;
-  font-weight: 600;
-  color: var(--md-default-fg-color--light);
-  letter-spacing: .01em;
-}
-
-.md-typeset .hero-stats-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: .75rem;
-  margin-bottom: .6rem;
-  max-width: 36rem;
-  margin-left: auto;
-  margin-right: auto;
-}
-
-.md-typeset .hero-stat-group {
-  text-align: center;
-}
-
-.md-typeset .hero-stat-group__title {
-  font-size: .68rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .06em;
-  color: var(--md-default-fg-color--light);
-  margin-bottom: .4rem;
-}
-
-.md-typeset .hero-stat-pair {
-  display: flex;
-  justify-content: center;
-  gap: 1rem;
-}
-
-.md-typeset .hero-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: .05rem;
-}
-
-.md-typeset .hero-stat__value {
-  font-size: 1.15rem;
-  font-weight: 800;
-  line-height: 1.2;
-}
-
-.md-typeset .hero-stat--chronon .hero-stat__value {
-  color: var(--chr-amber);
-}
-
-.md-typeset .hero-stat--pyspy .hero-stat__value {
-  color: var(--chr-competitor);
-}
-
-.md-typeset .hero-stat--winner .hero-stat__value {
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 2px;
-}
-
-.md-typeset .hero-stat__label {
-  font-size: .68rem;
-  color: var(--md-default-fg-color--light);
-  font-weight: 600;
-  letter-spacing: .02em;
-}
-
-.md-typeset .hero-reliability {
-  display: inline-flex;
-  align-items: center;
-  gap: .4rem;
-  margin-top: .35rem;
-  padding: .35rem .75rem;
-  border: 1px solid color-mix(in srgb, var(--chr-warning) 55%, transparent);
-  border-radius: 999px;
-  background: var(--chr-warning-soft);
-  font-size: .78rem;
-  color: var(--chr-warning);
-}
-
-[data-md-color-scheme="slate"] .md-typeset .hero-reliability {
-  background: var(--chr-warning-soft);
-  border-color: color-mix(in srgb, var(--chr-warning) 48%, transparent);
-}
-
-.md-typeset .hero-reliability__icon {
-  font-size: .9rem;
-  line-height: 1;
-}
-
-.md-typeset .hero-reliability__text {
-  font-weight: 600;
-}
-
-.md-typeset .hero-loading {
-  color: var(--md-default-fg-color--light);
-  font-size: .82rem;
-  text-align: center;
-  padding: .5rem 0;
-}
-
-.md-typeset .comparison-plot {
-  margin-top: .5rem;
-  border: 1px solid var(--md-default-fg-color--lightest);
-  border-radius: .55rem;
-  padding: .5rem .55rem;
-  background: color-mix(in srgb, var(--md-code-bg-color) 82%, var(--md-default-bg-color));
-}
-
-[data-md-color-scheme="slate"] .md-typeset .comparison-plot {
-  border-color: var(--chr-accent-soft);
-  background: color-mix(in srgb, rgba(39, 35, 64, .7) 70%, var(--md-default-bg-color));
-}
-
-.md-typeset .comparison-plot svg {
-  width: 100%;
-  height: auto;
-  display: block;
-  /* The "Target Rate (Hz)" axis label has its baseline at the SVG's bottom
-     edge, so the glyph descenders (and any sub-pixel rounding) get clipped
-     by the SVG box. Allow overflow so the label renders in full into the
-     gap between the SVG and the .plot-legend below. */
-  overflow: visible;
-}
-
-.md-typeset .plot-line {
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.md-typeset .plot-line--chronon {
-  stroke: var(--chr-amber);
-  stroke-width: 2.5;
-  filter:
-    drop-shadow(0 0 2px color-mix(in srgb, var(--chr-amber-light) 70%, transparent))
-    drop-shadow(0 0 8px color-mix(in srgb, var(--chr-amber) 45%, transparent));
-}
-
-.md-typeset .plot-line--pyspy {
-  stroke: var(--chr-competitor);
-  stroke-width: 2.4;
-  stroke-dasharray: 7 3;
-}
-
-.md-typeset .plot-line--ideal {
-  stroke: rgba(148, 163, 184, .55);
-  stroke-width: 1.5;
-  stroke-dasharray: 6 4;
-  stroke-dashoffset: 0;
-  animation: none;
-}
-
-.md-typeset .plot-area-gap {
-  opacity: .18;
-}
-
-[data-md-color-scheme="slate"] .md-typeset .plot-area-gap {
-  opacity: .22;
-}
-
-.md-typeset .plot-dot--chronon {
-  fill: var(--chr-amber-light);
-  opacity: 0.9;
-  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--chr-amber) 55%, transparent));
-}
-
-.md-typeset .plot-dot--pyspy {
-  fill: var(--chr-competitor);
-  opacity: 0.75;
-}
-
-.md-typeset .plot-label {
-  font-family: var(--md-text-font-family, inherit);
-  pointer-events: none;
-}
-
-.md-typeset .plot-label--chronon {
-  fill: var(--chr-amber);
-}
-
-.md-typeset .plot-label--pyspy {
-  fill: var(--chr-competitor);
-}
-
-.md-typeset .comparison-plot-title {
-  font-size: .82rem;
-  font-weight: 600;
-  text-align: center;
-  margin-top: .35rem;
-  margin-bottom: 0;
-  color: var(--md-default-fg-color--light);
-}
-
-/* Small directional hint ("higher is better" / "lower is better") rendered
-   directly under the chart title so readers can interpret the axes at a
-   glance without re-reading the surrounding prose. */
-.md-typeset .comparison-plot-subtitle {
-  font-size: .58rem;
-  font-style: italic;
-  text-align: center;
-  margin-top: 0;
-  margin-bottom: .3rem;
-  color: var(--md-default-fg-color--light);
-  opacity: .7;
-}
-
-.md-typeset .plot-axis-label {
-  font-family: var(--md-text-font-family, inherit);
-}
-
-.md-typeset .plot-legend {
-  display: flex;
-  gap: .75rem;
-  justify-content: center;
-  margin-top: .45rem;
-  font-size: .72rem;
-  color: var(--md-default-fg-color--light);
-}
-
-.md-typeset .plot-legend i {
-  display: inline-block;
-  width: .6rem;
-  height: .6rem;
-  border-radius: 50%;
-  margin-right: .25rem;
-  transform: translateY(.05rem);
-}
-
-.md-typeset .plot-legend .chronon i {
-  background: radial-gradient(circle at 35% 35%, var(--chr-amber-light), var(--chr-amber));
-  box-shadow: 0 0 8px color-mix(in srgb, var(--chr-amber) 55%, transparent);
-}
-
-.md-typeset .plot-legend .pyspy i {
-  background: var(--chr-competitor);
-}
-
-.md-typeset .plot-legend .ideal i {
-  background: transparent;
-  border: 1.5px dashed rgba(148, 163, 184, .65);
-  border-radius: 0;
-  width: .7rem;
-  height: 0;
-  transform: translateY(-.15rem);
-}
-
-@keyframes drawline {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-
-@keyframes hero-float {
-  0%, 100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-5px);
-  }
-}
-
-@keyframes hero-glow {
-  0%, 100% {
-    filter:
-      drop-shadow(0 0 30px rgba(201, 168, 76, .6))
-      drop-shadow(0 0 80px rgba(201, 168, 76, .3))
-      drop-shadow(0 0 120px rgba(124, 58, 237, .4))
-      drop-shadow(0 18px 40px rgba(0, 0, 0, .2));
-  }
-  50% {
-    filter:
-      drop-shadow(0 0 50px rgba(201, 168, 76, .8))
-      drop-shadow(0 0 110px rgba(201, 168, 76, .45))
-      drop-shadow(0 0 160px rgba(124, 58, 237, .55))
-      drop-shadow(0 18px 40px rgba(0, 0, 0, .2));
-  }
-}
-
-@keyframes hero-speedup-pop {
-  0%, 100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.03);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .md-typeset .hero img,
-  .md-typeset .hero .hero-logo,
-  .md-typeset .hero .hero-logo-wrap,
-  .md-typeset .hero .hero-aura {
-    animation: none;
-  }
-  .md-typeset .hero .hero-subtitle {
-    animation: none;
-  }
-  .md-typeset .hero-speedup__number {
-    filter: none;
-    animation: none;
-  }
-}
-
 .md-typeset .terminal-section {
   max-width: 52rem;
   margin: 0 auto;
@@ -1081,63 +407,12 @@ html {
 }
 
 @media (max-width: 600px) {
-  .md-typeset .hero {
-    min-height: calc(100vh - 10rem);
-    padding: 2.1rem 0 1.4rem;
-    gap: .75rem;
-  }
-  .md-typeset .hero::after {
-    width: 92vw;
-    height: 92vw;
-    transform: translate(-50%, -50%);
-  }
-  .md-typeset .hero img,
-  .md-typeset .hero .hero-logo {
-    max-width: 320px;
-  }
-  .md-typeset .hero .hero-aura {
-    width: 360px;
-    height: 360px;
-  }
-  .md-typeset .hero .hero-subtitle {
-    font-size: 1.28rem;
-  }
-  .md-typeset .hero .hero-kicker {
-    font-size: .84rem;
-  }
-  .md-typeset .hero .hero-actions {
-    flex-direction: column;
-    gap: .55rem;
-  }
-  .md-typeset .hero .md-button {
-    width: 100%;
-    max-width: 13rem;
-    margin: 0 auto;
-  }
   .md-typeset .grid {
     grid-template-columns: 1fr;
   }
   .md-typeset .terminal-body .highlight > pre {
     font-size: .8rem;
     padding: 1rem;
-  }
-  .md-typeset .hero-speedup__number {
-    font-size: 2.8rem;
-  }
-  .md-typeset .hero-stats-grid {
-    grid-template-columns: 1fr;
-    gap: .5rem;
-  }
-  .md-typeset .hero-stat__value {
-    font-size: 1rem;
-  }
-  .md-typeset .hero-reliability {
-    font-size: .72rem;
-    padding: .28rem .6rem;
-  }
-  .md-typeset .plot-legend {
-    flex-wrap: wrap;
-    gap: .5rem;
   }
 }
 
@@ -1189,49 +464,133 @@ html {
   display: none;
 }
 
-/* Hide "Edit this page" button in header when hero is present, since it's duplicated in the hero actions */
-.md-content:has(.hero) .md-content__button[rel="edit"] {
-  display: none;
+
+/* ---------------------------------------------------------------------------
+   Inline SVG diagrams (docs/internals).
+
+   These figures are authored as inline <svg> rather than linked .svg files so
+   that they can reference the theme's own custom properties. A linked image is
+   an independent document and cannot see --md-* or --chr-*, which means it
+   cannot follow the light/dark palette toggle; an inline one restyles itself
+   for free. The classes below are the whole vocabulary the diagrams use, so a
+   palette change stays a one-line edit here rather than a sweep through the
+   markdown.
+   --------------------------------------------------------------------------- */
+.md-typeset .chr-fig {
+  /* mkdocs-material sets `figure { width: fit-content }`, which makes a child
+     with `width: 100%` resolve against an indefinite width and collapse to the
+     SVG's intrinsic size. These diagrams are meant to span the content column,
+     so the figure has to claim it explicitly. */
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 1.4em 0;
 }
 
-/* Center the check icons under each profiler column. !important is needed
-   because mkdocs-material's default text-align rule is prefixed with [dir=ltr],
-   bumping its specificity above a plain class selector. */
-.md-typeset .profiler-comparison th:not(:first-child),
-.md-typeset .profiler-comparison td:not(:first-child) {
-  text-align: center !important;
+.md-typeset .chr-fig svg {
+  width: 100%;
+  height: auto;
+  display: block;
 }
 
-/* Keep profiler names (PY-SPY, etc.) on a single line in the header. */
-.md-typeset .profiler-comparison th {
-  white-space: nowrap;
-}
-
-/* Section sub-header rows (e.g. **Basics**, **Speed & efficiency**). These
-   rows have a bold label in the first cell and empty cells elsewhere; we
-   detect them via :has(td strong). The treatment is a tinted background plus
-   a top border so each section reads as a discrete group. The :hover override
-   suppresses mkdocs-material's default row-hover highlight so the subheaders
-   stay visually static (they aren't real data rows). */
-.md-typeset .profiler-comparison tr:has(td strong),
-.md-typeset .profiler-comparison tr:has(td strong):hover {
-  background: var(--chr-accent-soft);
-  box-shadow: none;
-}
-
-.md-typeset .profiler-comparison tr:has(td strong) td {
-  border-top: 1px solid var(--chr-accent-border);
-  padding-top: .35rem;
-  padding-bottom: .35rem;
-}
-
-/* Restyle the bold label as a small all-caps section title. Use a muted
-   foreground color so it reads as a quiet divider rather than competing
-   with the accent-tinted row background. */
-.md-typeset .profiler-comparison tr:has(td strong) strong {
+.md-typeset .chr-fig figcaption {
+  margin-top: .5rem;
+  font-size: .72rem;
+  line-height: 1.5;
   color: var(--md-default-fg-color--light);
-  text-transform: uppercase;
-  letter-spacing: .07em;
-  font-size: .62rem;
+  text-align: center;
+}
+
+/* Surfaces. A panel groups a lane of the diagram; a box is one component. */
+.chr-fig .fig-panel {
+  fill: var(--md-code-bg-color);
+  stroke: var(--md-default-fg-color--lightest);
+  stroke-width: 1;
+}
+
+.chr-fig .fig-box {
+  fill: none;
+  stroke: var(--md-default-fg-color--light);
+  stroke-width: 1.25;
+}
+
+.chr-fig .fig-box--accent {
+  fill: var(--chr-accent-soft);
+  stroke: var(--chr-accent);
+}
+
+.chr-fig .fig-box--warn {
+  fill: var(--chr-warning-soft);
+  stroke: var(--chr-warning);
+}
+
+.chr-fig .fig-box--muted {
+  fill: none;
+  stroke: var(--md-default-fg-color--lightest);
+  stroke-dasharray: 5 4;
+}
+
+/* A region of a buffer that holds data, drawn without an outline of its own. */
+.chr-fig .fig-fill {
+  fill: var(--chr-accent-soft);
+  stroke: none;
+}
+
+.chr-fig .fig-line {
+  fill: none;
+  stroke: var(--md-default-fg-color--light);
+  stroke-width: 1.25;
+}
+
+.chr-fig .fig-line--faint {
+  stroke: var(--md-default-fg-color--lightest);
+}
+
+.chr-fig .fig-line--dash {
+  stroke-dasharray: 5 4;
+}
+
+.chr-fig .fig-line--accent {
+  stroke: var(--chr-accent);
+}
+
+.chr-fig .fig-head {
+  fill: var(--md-default-fg-color--light);
+}
+
+.chr-fig .fig-head--accent {
+  fill: var(--chr-accent);
+}
+
+/* Type. Diagram labels are deliberately smaller than body copy so a figure
+   reads as an illustration rather than as a second column of prose. */
+.chr-fig text {
+  fill: var(--md-default-fg-color);
+  font-family: var(--md-text-font-family, sans-serif);
+  font-size: 13px;
+}
+
+.chr-fig .t-sm {
+  font-size: 11px;
+  fill: var(--md-default-fg-color--light);
+}
+
+.chr-fig .t-mono {
+  font-family: var(--md-code-font-family, monospace);
+  font-size: 11.5px;
+}
+
+.chr-fig .t-title {
+  font-size: 11px;
   font-weight: 600;
+  letter-spacing: .09em;
+  fill: var(--md-default-fg-color--light);
+}
+
+.chr-fig .t-accent {
+  fill: var(--chr-accent);
+}
+
+.chr-fig .t-warn {
+  fill: var(--chr-warning);
 }

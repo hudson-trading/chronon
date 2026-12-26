@@ -259,6 +259,7 @@ impl OwnedThreadSample {
             status: self.thread_info.status,
             frames: &self.thread_info.stack,
             incomplete_reason: self.thread_info.incomplete_reason.as_ref(),
+            trace_context: self.thread_info.trace_context,
             stop_state: self.stop_state,
             #[cfg(target_os = "linux")]
             syscall_description: self
@@ -485,7 +486,6 @@ impl<C: ThreadCapture> RemoteUnwinder<Process, C, Initialized> {
                 self.state.mac_threads.push(MacThreadSnapshot {
                     port,
                     id: info.thread_id,
-                    libproc_handle: info.thread_handle,
                 });
             }
         }
@@ -686,6 +686,10 @@ impl<C: ThreadCapture> RemoteUnwinder<Process, C, Initialized> {
         let result = (|| {
             #[cfg(target_os = "linux")]
             self.state.refresh_namespace_thread_ids();
+            #[cfg(target_os = "linux")]
+            if let Some(reader) = self.state.otel_context.as_mut() {
+                reader.refresh(&self.state.handle);
+            }
             if options.subinterpreters {
                 self.capture_all_interpreters(options, sink)?;
             } else if !self.state.interpreter_addr.is_null() {
@@ -895,7 +899,10 @@ impl<C: ThreadCapture> RemoteUnwinder<Process, C, Initialized> {
         }
 
         let predicted_tstate = self.predicted_tstate_for_interpreter(addr)?;
-        let predicted_frame = self.state.frame_cache_prediction(predicted_tstate);
+        let predicted_frame = self
+            .state
+            .reusable_frame_cache()?
+            .predicted_top_frame(predicted_tstate);
         Some((predicted_tstate, predicted_frame))
     }
 

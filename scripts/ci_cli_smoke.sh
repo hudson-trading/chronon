@@ -40,6 +40,7 @@ assert_surface dump "
 --blocking
 --core
 --help
+--json
 --lib-method
 --locals
 --native
@@ -61,11 +62,17 @@ assert_surface dump "
 --version
 --with-gsym"
 
+OTEL_CONTEXT_OPTION=""
+if [[ "$(uname -m)" =~ ^(x86_64|aarch64)$ ]]; then
+  OTEL_CONTEXT_OPTION="--otel-context"
+fi
+
 assert_surface run "
 --binary-compression
 --blocking
 --capture-args
 --control
+--control-mode
 --duration
 --format
 --full-filenames
@@ -86,6 +93,7 @@ assert_surface run "
 --no-cache
 --no-gc
 --opcodes
+$OTEL_CONTEXT_OPTION
 --output
 --perf
 --pid
@@ -171,6 +179,8 @@ chronon dump --pid "$PID" --native-only --native-stack-size 1048576 \
   --native-max-frames 128 --native-all-threads --native-symbols functions \
   >"$TMPDIR/dump-native.txt"
 chronon dump --pid "$PID" --subprocesses >"$TMPDIR/dump-subprocesses.txt"
+chronon dump --pid "$PID" --json --native --locals --subprocesses |
+  "$PYTHON" -c 'import json, sys; assert json.load(sys.stdin)["pid"] == int(sys.argv[1])' "$PID"
 
 CORE_FILE="$TMPDIR/core.$PID"
 gcore -o "$TMPDIR/core" "$PID" >"$TMPDIR/gcore.out" 2>"$TMPDIR/gcore.err"
@@ -181,6 +191,7 @@ for lib_method in rendezvous nt-file; do
 done
 chronon dump --core "$CORE_FILE" --native --no-source --no-gc \
   --lib-method auto >"$TMPDIR/core-native.txt"
+chronon dump --core "$CORE_FILE" --json | "$PYTHON" -c 'import json, sys; json.load(sys.stdin)'
 
 # run: all modes/rate spellings, every output collector, native tuning,
 # statistics, quiet mode, control setup, subprocess merge, and both startup paths.

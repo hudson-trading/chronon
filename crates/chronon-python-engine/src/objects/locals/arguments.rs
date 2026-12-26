@@ -1,46 +1,23 @@
 //! Bounded argument reads for sampled interpreter frames.
 
-use super::{FrameVariables, LocalsReader, ValuePolicy, MAX_LOCALS};
+use super::{FrameVariables, LocalsReader, ValuePolicy};
 use crate::objects::capture::{CaptureBudget, CaptureLimits, CaptureMemory};
-use crate::objects::remote::{RemoteCodeObject, RemoteInterpreterFrame};
+use crate::objects::remote::RemoteInterpreterFrame;
 use crate::offsets::PyDebugOffsets;
 use crate::{CodeObjectAddr, FrameAddr, Result};
 use chronon_process::ProcessMemory;
 
 impl LocalsReader {
-    /// Read only argument slots within one shared capture allowance.
+    /// Read bounded argument previews for the code object seen by the stack walker.
+    /// Return an error if the frame points to different code before or after capture.
+    /// A running target can still change values between reads.
     pub fn read_arguments<P: ProcessMemory>(
         handle: &P,
         offsets: &PyDebugOffsets,
         frame_addr: FrameAddr,
         code_addr: CodeObjectAddr,
     ) -> Result<FrameVariables> {
-        ensure_frame_code(handle, offsets, frame_addr, code_addr)?;
-        let frame = RemoteInterpreterFrame::read(handle, frame_addr, offsets)?;
-        let code = RemoteCodeObject::read(handle, code_addr, offsets)?;
-        let nonnegative = |value: i32| {
-            usize::try_from(value)
-                .map_err(|_| crate::Error::InvalidData("negative code argument count".into()))
-        };
-        let flags = code.locals_flags()?;
-        let count = nonnegative(code.argcount()?)?
-            .checked_add(nonnegative(code.kwonlyargcount()?)?)
-            .and_then(|count| {
-                count.checked_add(
-                    usize::from(flags & super::CO_VARARGS != 0)
-                        + usize::from(flags & super::CO_VARKEYWORDS != 0),
-                )
-            })
-            .ok_or_else(|| crate::Error::InvalidData("code argument count overflow".into()))?;
-        if count > MAX_LOCALS {
-            return Err(crate::Error::InvalidData(
-                "excessive code argument count".into(),
-            ));
-        }
-        if count == 0 {
-            ensure_frame_code(handle, offsets, frame_addr, code_addr)?;
-            return Ok(FrameVariables::default());
-        }
+        let frame = read_matching_frame(handle, offsets, frame_addr, code_addr)?;
         let limits = CaptureLimits {
             work: 1 << 20,
             storage: 1 << 20,
@@ -56,27 +33,24 @@ impl LocalsReader {
             ValuePolicy::for_arguments(),
             &budget,
         )?;
-        ensure_frame_code(handle, offsets, frame_addr, code_addr)?;
+        read_matching_frame(handle, offsets, frame_addr, code_addr)?;
         Ok(variables)
     }
 }
 
-// A nonblocking target can return from a frame and reuse its storage while
-// arguments are being read. Never attach another callable's values to the
-// code object seen by the stack walker.
-fn ensure_frame_code<P: ProcessMemory>(
+fn read_matching_frame<P: ProcessMemory>(
     handle: &P,
     offsets: &PyDebugOffsets,
     frame_addr: FrameAddr,
     code_addr: CodeObjectAddr,
-) -> Result<()> {
+) -> Result<RemoteInterpreterFrame> {
     let frame = RemoteInterpreterFrame::read(handle, frame_addr, offsets)?;
     if frame.executable()? != code_addr {
         return Err(crate::Error::InvalidData(
             "frame changed during argument capture".into(),
         ));
     }
-    Ok(())
+    Ok(frame)
 }
 
 #[cfg(test)]
@@ -113,6 +87,7 @@ mod tests {
             "{result:?}"
         );
     }
+
     #[test]
     fn argument_capture_detects_frame_reuse_during_metadata_reads() {
         struct ReusedFrame(MockProcess);

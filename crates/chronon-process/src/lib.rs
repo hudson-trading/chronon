@@ -81,6 +81,8 @@ pub mod command;
 pub mod elf;
 mod error;
 #[cfg(target_os = "linux")]
+pub mod otel_context;
+#[cfg(target_os = "linux")]
 pub mod proc_maps;
 pub mod process;
 mod python;
@@ -93,9 +95,9 @@ pub use chronon_model::{
     basename_start, unresolved_module_display_name, ActivityRank, EntryFrameState, FrameInfo,
     FrameList, FrameListIter, FrameRef, HybridFrame, InvalidNativeThreadId, LocationInfo,
     NativeFrame, NativeFrameKind, NativeFrameResolution, NativeModule, NativeModuleBase,
-    NativeModuleRef, NativeSymbol, NativeSymbolPath, NativeSymbolRef, NativeThreadId,
-    ProfilingMode, RemoteAddress, SourceLocation, StructOffset, ThreadStatus,
-    UnresolvedFrameIdentity, SYNTHETIC_FILENAME,
+    NativeModuleRef, NativeOffsetOrigin, NativeSymbol, NativeSymbolPath, NativeSymbolRef,
+    NativeThreadId, ProfilingMode, RemoteAddress, SourceLocation, StructOffset, ThreadStatus,
+    TraceContext, UnresolvedFrameIdentity, SYNTHETIC_FILENAME,
 };
 pub use error::{
     error_chain, is_permission_denied, is_process_gone, is_self_ptrace_denied, os_error_code,
@@ -122,7 +124,10 @@ pub fn process_id_from_u32(pid: u32) -> Result<i32> {
 }
 
 #[cfg(target_os = "linux")]
-pub use process::linux::{resolve_reader, LinuxMemoryReader, LinuxProcess, UnknownMemoryReader};
+pub use process::linux::{
+    inherit_memory, open_memory, resolve_reader, LinuxMemoryReader, LinuxProcess,
+    UnknownMemoryReader,
+};
 
 #[cfg(target_os = "linux")]
 pub use process::corefile::{CoreFileProcess, LibDiscoveryMethod};

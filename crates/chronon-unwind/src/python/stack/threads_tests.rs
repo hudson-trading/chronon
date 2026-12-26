@@ -98,7 +98,14 @@ fn sample_context() -> ThreadSampleContext {
 
 #[test]
 fn saved_stacks_skip_frame_reads_but_refresh_thread_metadata() {
-    for case in ["unchanged", "interpreter", "entry frames", "gc", "locals"] {
+    for case in [
+        "unchanged",
+        "interpreter",
+        "entry frames",
+        "gc",
+        "locals",
+        "arguments",
+    ] {
         let mut unwinder = unwinder();
         let state = &mut unwinder.state;
         let mut ctx = sample_context();
@@ -109,6 +116,12 @@ fn saved_stacks_skip_frame_reads_but_refresh_thread_metadata() {
             "interpreter" => ctx.interp_id += 1,
             "entry frames" => ctx.track_entry_frames = true,
             "gc" => ctx.gc_frame = FrameAddr::new(0x6000),
+            "arguments" => {
+                state.argument_capture = Some(crate::FrameArgumentCapture::new(
+                    vec!["*".parse().unwrap()],
+                    |_, _| unreachable!(),
+                ));
+            }
             _ => {}
         }
         // A hit must read the new link without touching the frame chunk.

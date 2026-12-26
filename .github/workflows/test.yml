@@ -33,7 +33,7 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -53,9 +53,9 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -77,9 +77,9 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -101,7 +101,7 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -113,10 +113,10 @@ jobs:
           test "$(uname -m)" = aarch64
           curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776" | \
             sudo gpg --dearmor --yes -o /usr/share/keyrings/deadsnakes.gpg
-          echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" | \
+          echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] http://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" | \
             sudo tee /etc/apt/sources.list.d/deadsnakes.list >/dev/null
-          sudo apt-get update
-          sudo apt-get install -y python3.13 python3.13-dev
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo apt-get -o Acquire::Retries=5 install -y python3.13 python3.13-dev
 
       - name: Configure Rust caches
         uses: ./.github/actions/rust-cache
@@ -135,9 +135,9 @@ jobs:
       RUSTC_WRAPPER: ""
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -165,7 +165,7 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
@@ -212,7 +212,7 @@ jobs:
     name: Test (Python ${{ matrix.python-version.name }})
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -226,10 +226,10 @@ jobs:
         run: |
           curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776" | \
             sudo gpg --dearmor --yes -o /usr/share/keyrings/deadsnakes.gpg
-          echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" | \
+          echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] http://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" | \
             sudo tee /etc/apt/sources.list.d/deadsnakes.list >/dev/null
-          sudo apt-get update
-          sudo apt-get install -y gdb libc6-dbg ${{ matrix.python-version.packages }}
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo apt-get -o Acquire::Retries=5 install -y gdb libc6-dbg ${{ matrix.python-version.packages }}
           sudo sysctl -w kernel.yama.ptrace_scope=0
 
       - name: Verify Python
@@ -254,6 +254,18 @@ jobs:
           python3 scripts/ci_junit_summary.py
           target/nextest/default/junit.xml
           "Linux / Python ${{ matrix.python-version.name }}"
+
+      # This job sets ptrace_scope to 0. Ubuntu's default is 1, where only an
+      # ancestor of a process can access it. The follows_python tests attach to a
+      # process that is not a descendant.
+      - name: Run subprocess tests with the default ptrace scope
+        run: |
+          sudo sysctl -w kernel.yama.ptrace_scope=1
+          cargo nextest run --locked --workspace -E 'test(test_run_subprocesses) & !test(follows_python)'
+        env:
+          CHRONON_TEST_PYTHON: ${{ matrix.python-version.executable }}
+          PYO3_PYTHON: ${{ matrix.python-version.executable }}
+          PYTHON_SYS_EXECUTABLE: ${{ matrix.python-version.executable }}
 
   test-linux-arm:
     runs-on: ubuntu-24.04-arm
@@ -289,7 +301,7 @@ jobs:
     name: Test Linux ARM64 (Python ${{ matrix.python-version.name }})
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -304,10 +316,10 @@ jobs:
           test "$(uname -m)" = aarch64
           curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776" | \
             sudo gpg --dearmor --yes -o /usr/share/keyrings/deadsnakes.gpg
-          echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" | \
+          echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] http://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" | \
             sudo tee /etc/apt/sources.list.d/deadsnakes.list >/dev/null
-          sudo apt-get update
-          sudo apt-get install -y gdb libc6-dbg ${{ matrix.python-version.packages }}
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo apt-get -o Acquire::Retries=5 install -y gdb libc6-dbg ${{ matrix.python-version.packages }}
           sudo sysctl -w kernel.yama.ptrace_scope=0
 
       - name: Verify Python interpreters
@@ -368,7 +380,7 @@ jobs:
       TARGET: ${{ matrix.target }}
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -385,10 +397,10 @@ jobs:
           test "$(uname -m)" = "${TARGET%%-*}"
           curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776" | \
             sudo gpg --dearmor --yes -o /usr/share/keyrings/deadsnakes.gpg
-          echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" | \
+          echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] http://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" | \
             sudo tee /etc/apt/sources.list.d/deadsnakes.list >/dev/null
-          sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo apt-get -o Acquire::Retries=5 install -y \
             binutils gdb libc6-dbg musl-tools \
             python3.13 python3.13-dev python3.13-dbg
           sudo sysctl -w kernel.yama.ptrace_scope=0
@@ -413,20 +425,21 @@ jobs:
           target/nextest/default/junit.xml
           "Static Linux / ${{ matrix.target }}"
 
-      - name: Verify static release binary
+      - name: Verify static release binaries
         run: |
-          binary="target/$TARGET/release/chronon"
-          test -x "$binary"
-          dynamic="$(readelf -d "$binary")"
-          program_headers="$(readelf -l "$binary")"
-          if grep -q '(NEEDED)' <<<"$dynamic"; then
-            echo "$dynamic" >&2
-            exit 1
-          fi
-          if grep -q 'INTERP' <<<"$program_headers"; then
-            echo "$program_headers" >&2
-            exit 1
-          fi
+          for binary in target/"$TARGET"/release/{chronon,chronon-query}; do
+            test -x "$binary"
+            dynamic="$(readelf -d "$binary")"
+            program_headers="$(readelf -l "$binary")"
+            if grep -q '(NEEDED)' <<<"$dynamic"; then
+              echo "$dynamic" >&2
+              exit 1
+            fi
+            if grep -q 'INTERP' <<<"$program_headers"; then
+              echo "$program_headers" >&2
+              exit 1
+            fi
+          done
 
       - name: Run release binary CLI matrix
         env:
@@ -464,10 +477,10 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: 0
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Set up Python ${{ matrix.python-version.name }}
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version.version }}
           allow-prereleases: true
@@ -587,7 +600,7 @@ jobs:
     name: Wheel Linux (Python ${{ matrix.python-version.name }})
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -596,10 +609,10 @@ jobs:
         run: |
           curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776" | \
             sudo gpg --dearmor --yes -o /usr/share/keyrings/deadsnakes.gpg
-          echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" | \
+          echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] http://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" | \
             sudo tee /etc/apt/sources.list.d/deadsnakes.list >/dev/null
-          sudo apt-get update
-          sudo apt-get install -y ${{ matrix.python-version.packages }}
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo apt-get -o Acquire::Retries=5 install -y ${{ matrix.python-version.packages }}
           sudo sysctl -w kernel.yama.ptrace_scope=0
 
       - name: Configure Rust caches
@@ -640,7 +653,7 @@ jobs:
     name: Wheel Linux ARM64 (Python ${{ matrix.python-version.name }})
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -650,10 +663,10 @@ jobs:
           test "$(uname -m)" = aarch64
           curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776" | \
             sudo gpg --dearmor --yes -o /usr/share/keyrings/deadsnakes.gpg
-          echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" | \
+          echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] http://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" | \
             sudo tee /etc/apt/sources.list.d/deadsnakes.list >/dev/null
-          sudo apt-get update
-          sudo apt-get install -y ${{ matrix.python-version.packages }}
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo apt-get -o Acquire::Retries=5 install -y ${{ matrix.python-version.packages }}
           sudo sysctl -w kernel.yama.ptrace_scope=0
 
       - name: Configure Rust caches
@@ -695,10 +708,10 @@ jobs:
     name: Wheel macOS (Python ${{ matrix.python-version.name }})
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Set up Python ${{ matrix.python-version.name }}
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version.version }}
           allow-prereleases: true
@@ -731,7 +744,7 @@ jobs:
       PYTHON_SYS_EXECUTABLE: /usr/bin/python3.13
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -740,10 +753,10 @@ jobs:
         run: |
           curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776" | \
             sudo gpg --dearmor --yes -o /usr/share/keyrings/deadsnakes.gpg
-          echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" | \
+          echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] http://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" | \
             sudo tee /etc/apt/sources.list.d/deadsnakes.list >/dev/null
-          sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo apt-get -o Acquire::Retries=5 install -y \
             gdb libc6-dbg \
             python3.13 python3.13-dev python3.13-dbg \
             python3.15 python3.15-dev python3.15-dbg
@@ -783,7 +796,7 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -799,10 +812,10 @@ jobs:
         run: |
           curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776" | \
             sudo gpg --dearmor --yes -o /usr/share/keyrings/deadsnakes.gpg
-          echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" | \
+          echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] http://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu noble main" | \
             sudo tee /etc/apt/sources.list.d/deadsnakes.list >/dev/null
-          sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo apt-get -o Acquire::Retries=5 install -y \
             gdb libc6-dbg \
             python3.13 python3.13-dev python3.13-dbg \
             python3.15 python3.15-dev python3.15-dbg
@@ -840,8 +853,10 @@ jobs:
           PYO3_PYTHON: /usr/bin/python3.13
           PYTHON_SYS_EXECUTABLE: /usr/bin/python3.13
         run: |
+          # The restrictive-umask control fixture creates a mode-000 profile.
+          find target/llvm-cov-target -type f -name '*.profraw' -exec chmod u+r {} +
           packages=(
-            -p chronon
+            -p chronon-profiler
             -p chronon-formats
             -p chronon-model
             -p chronon-native-engine
@@ -870,7 +885,7 @@ jobs:
           PYTHON_SYS_EXECUTABLE: /usr/bin/python3.13
         run: |
           packages=(
-            -p chronon
+            -p chronon-profiler
             -p chronon-formats
             -p chronon-model
             -p chronon-native-engine

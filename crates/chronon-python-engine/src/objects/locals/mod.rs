@@ -28,11 +28,20 @@ const CO_FAST_CELL: u8 = 0x40;
 const CO_FAST_FREE: u8 = 0x80;
 const CO_FAST_HIDDEN: u8 = 0x10;
 
+/// Namespace that capture identified for a frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameScope {
+    Locals,
+    Globals,
+    /// Capture stopped before it could report the namespace.
+    Unknown,
+}
+
 /// Captured frame data with read-only access to its variables.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct FrameVariables {
-    is_globals_namespace: bool,
+    scope: FrameScope,
     coverage: MissingData,
     variables: Vec<Variable>,
 }
@@ -40,7 +49,7 @@ pub struct FrameVariables {
 impl Default for FrameVariables {
     fn default() -> Self {
         Self {
-            is_globals_namespace: false,
+            scope: FrameScope::Locals,
             coverage: MissingData::None,
             variables: Vec::new(),
         }
@@ -53,9 +62,15 @@ impl FrameVariables {
         &self.variables
     }
 
+    /// Return true only for a known global namespace. Use [`Self::scope`] to
+    /// distinguish function locals from an unknown namespace.
     #[must_use]
     pub const fn is_globals_namespace(&self) -> bool {
-        self.is_globals_namespace
+        matches!(self.scope, FrameScope::Globals)
+    }
+    #[must_use]
+    pub const fn scope(&self) -> FrameScope {
+        self.scope
     }
     #[must_use]
     pub const fn truncated(&self) -> bool {
@@ -66,10 +81,11 @@ impl FrameVariables {
         self.coverage
     }
     #[must_use]
-    pub fn unavailable(reason: StopReason) -> Self {
+    pub const fn unavailable(reason: StopReason) -> Self {
         Self {
             coverage: MissingData::Unverified(reason),
-            ..Self::default()
+            scope: FrameScope::Unknown,
+            variables: Vec::new(),
         }
     }
 
@@ -80,7 +96,11 @@ impl FrameVariables {
         variables: Vec<Variable>,
     ) -> Self {
         Self {
-            is_globals_namespace,
+            scope: if is_globals_namespace {
+                FrameScope::Globals
+            } else {
+                FrameScope::Locals
+            },
             coverage,
             variables,
         }
@@ -241,6 +261,21 @@ fn capture_unknown(budget: &CaptureBudget) -> std::result::Result<CapturedValue,
     )))
 }
 
+fn argument_count(code: &RemoteCodeObject, flags: u32) -> Result<usize> {
+    let nonnegative = |value: i32| {
+        usize::try_from(value)
+            .map_err(|_| crate::Error::InvalidData("negative code argument count".into()))
+    };
+    nonnegative(code.argcount()?)?
+        .checked_add(nonnegative(code.kwonlyargcount()?)?)
+        .and_then(|count| {
+            count.checked_add(
+                usize::from(flags & CO_VARARGS != 0) + usize::from(flags & CO_VARKEYWORDS != 0),
+            )
+        })
+        .ok_or_else(|| crate::Error::InvalidData("code argument count overflow".into()))
+}
+
 fn read_locals_layout<P: ProcessMemory>(
     handle: &P,
     offsets: &PyDebugOffsets,
@@ -250,28 +285,27 @@ fn read_locals_layout<P: ProcessMemory>(
 ) -> Result<LocalsLayout> {
     let code = RemoteCodeObject::read(handle, code_addr, offsets)?;
     let flags = code.locals_flags()?;
-    if flags & CO_OPTIMIZED == 0 {
+    let optimized = flags & CO_OPTIMIZED != 0;
+    let arguments = if optimized || policy.arguments_only {
+        argument_count(&code, flags)?
+    } else {
+        0
+    };
+    if policy.arguments_only && arguments > MAX_LOCALS {
+        return Err(crate::Error::InvalidData(
+            "excessive code argument count".into(),
+        ));
+    }
+    if !optimized || (policy.arguments_only && arguments == 0) {
         return Ok(LocalsLayout {
             arguments: 0,
             names: Vec::new(),
             kinds: Vec::new(),
-            optimized: false,
+            optimized,
             coverage: MissingData::None,
             cell_setup: None,
         });
     }
-    let nonnegative = |value: i32| {
-        usize::try_from(value)
-            .map_err(|_| crate::Error::InvalidData("negative code argument count".into()))
-    };
-    let arguments = nonnegative(code.argcount()?)?
-        .checked_add(nonnegative(code.kwonlyargcount()?)?)
-        .and_then(|count| {
-            count.checked_add(
-                usize::from(flags & CO_VARARGS != 0) + usize::from(flags & CO_VARKEYWORDS != 0),
-            )
-        })
-        .ok_or_else(|| crate::Error::InvalidData("code argument count overflow".into()))?;
     let names_address = code.localsplusnames()?;
     let total = if names_address.is_null() {
         0
@@ -318,20 +352,30 @@ fn read_locals_layout<P: ProcessMemory>(
         };
         names.push(name);
     }
+    // MAKE_CELL and COPY_FREE_VARS can refer to slots after the arguments.
+    // Read their kinds without reading the names or values of those locals.
+    let kind_count = total.min(MAX_LOCALS);
     let kinds = crate::objects::reading::read_py_bytes_raw(
         handle,
         offsets,
         code.localspluskinds()?,
-        count,
+        kind_count,
     )?;
-    if kinds.len() != count {
+    if kinds.len() != kind_count {
         return Err(crate::Error::InvalidData(
             "local kind/name count mismatch".into(),
         ));
     }
-    let cell_setup = cell_setup::CellSetup::read(handle, offsets, &code, code_addr, &kinds, budget)
-        .ok()
-        .flatten();
+    let cell_setup = if kinds[..count]
+        .iter()
+        .any(|kind| kind & (CO_FAST_CELL | CO_FAST_FREE) != 0)
+    {
+        cell_setup::CellSetup::read(handle, offsets, &code, code_addr, &kinds, budget)
+            .ok()
+            .flatten()
+    } else {
+        None
+    };
     Ok(LocalsLayout {
         arguments,
         names,
@@ -590,6 +634,7 @@ mod tests {
                 LocalRenderMode::Normal,
                 &CaptureBudget::new(CaptureLimits::NORMAL_DUMP),
             );
+            assert_eq!(result.scope(), FrameScope::Locals);
             assert_eq!(result.variables.len(), 1);
             let value = result.variables()[0].value();
             match value.entry(value.root()).unwrap() {
@@ -620,6 +665,7 @@ mod tests {
             LocalRenderMode::Normal,
             &CaptureBudget::new(CaptureLimits::NORMAL_DUMP),
         );
+        assert_eq!(result.scope(), FrameScope::Unknown);
         assert!(result.variables.is_empty());
         assert_eq!(
             result.coverage(),

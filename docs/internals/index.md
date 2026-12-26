@@ -189,10 +189,9 @@ cost of briefly pausing the target. See
 
 ## Phase 3: Finalize
 
-When sampling ends, the collector serializes all buffered samples to the
-output file. Speedscope writes run records incrementally during Phase 2
-and emits final JSON in Phase 3. Gecko and Flamegraph keep in-memory
-structures during sampling and write their final output at the end.
+Gecko and Speedscope write records to temporary files during Phase 2.
+In Phase 3, they read those files to produce the final JSON.
+Flamegraph keeps stack counts in memory and writes the SVG at the end.
 
 ---
 
@@ -203,7 +202,7 @@ The profiling mode controls **which threads** appear in each sample:
 | Mode | Threads included | Use case |
 |------|-----------------|----------|
 | **Wall** (default) | All threads | Latency analysis, I/O-bound workloads |
-| **CPU** | Only threads currently on a CPU core | CPU-bound profiling |
+| **CPU** | Threads with CPU activity, including runnable threads on Linux | CPU-bound profiling |
 | **GIL** | Only the GIL-holding thread | GIL contention analysis |
 | **All** | All threads with full status flags | When you need GIL/CPU/GC metadata per thread |
 | **Exception** | Only threads with a live exception | Exception-heavy code (Python 3.15) |
@@ -212,9 +211,8 @@ In Wall mode, every thread is sampled regardless of what it's doing. In
 CPU mode, threads that are sleeping or waiting for I/O are skipped. In GIL
 mode, only the single thread holding the GIL appears. This is useful for
 understanding which code paths are monopolizing the GIL in multi-threaded
-programs. All mode includes every thread like Wall, but also queries and
-records per-thread status flags (GIL held, on CPU, in GC, etc.) that Wall
-mode omits to save overhead.
+programs. Wall and All both record GIL and GC state for Python threads.
+All also queries the operating system for CPU state.
 
 ---
 
@@ -228,6 +226,7 @@ Each page below dives into one part of the architecture:
 - **[Native Stack Unwinding](native-unwinding.md)** -- Stopping the target, reading registers and stack memory, DWARF and frame pointer unwinding.
 - **[Modules and Symbols](modules-and-symbols.md)** -- Mapping instruction addresses to binaries, SVMA/AVMA translation, symbol resolution.
 - **[Hybrid Merging](hybrid-merging.md)** -- Stitching the Python and native call stacks into a single unified view.
+- **[Sampling with `--perf`](perf-mode.md)** -- The `perf_event_open` capture engine: performance counters, ring buffers, offline unwinding, and Python perf maps.
 - **[Local Variable Inspection](locals.md)** -- Reading `localsplus` from frames, bounded object graph rendering, type-specific value extraction.
 - **[Profiling Fast](profiling-fast.md)** -- Stack chunk bulk reads, frame caching, code object caching, zero-copy frames.
 - **[Binary Profile Format](binary-format.md)** -- The compact binary output format: deduplication, varint encoding, delta compression.

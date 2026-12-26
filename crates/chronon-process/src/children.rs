@@ -188,6 +188,42 @@ fn parse_parent_pid_from_stat(stat: &str) -> Option<i32> {
         .ok()
 }
 
+/// Compare a child's address space with its parent's before the first exec.
+/// Return `None` if the kernel cannot compare them. A fork worker and a
+/// vfork child can have identical maps even though only the latter shares memory.
+#[cfg(target_os = "linux")]
+pub fn shares_parent_memory(pid: Pid) -> crate::Result<Option<bool>> {
+    const PF_FORKNOEXEC: u32 = 0x40;
+    const KCMP_VM: libc::c_int = 1;
+
+    let stat = std::fs::read(proc_pid_path(pid.as_raw()).join("stat"))?;
+    let Some(fields) = crate::state::proc_stat_fields_after_comm(&stat) else {
+        return Err(crate::Error::InvalidData(format!("invalid stat for {pid}")));
+    };
+    let mut fields = fields.split(|b| b.is_ascii_whitespace());
+    let number = |field: &[u8]| std::str::from_utf8(field).ok()?.parse::<u32>().ok();
+    let parent = fields.nth(1).and_then(number);
+    let flags = fields.nth(4).and_then(number);
+    let (Some(parent), Some(flags)) = (parent, flags) else {
+        return Err(crate::Error::InvalidData(format!("invalid stat for {pid}")));
+    };
+    if flags & PF_FORKNOEXEC == 0 {
+        return Ok(Some(false));
+    }
+
+    // SAFETY: KCMP_VM takes integer arguments and ignores both indices.
+    match unsafe { libc::syscall(libc::SYS_kcmp, pid.as_raw(), parent, KCMP_VM, 0, 0) } {
+        -1 => {
+            let error = std::io::Error::last_os_error();
+            match error.raw_os_error() {
+                Some(libc::ENOSYS | libc::EPERM | libc::EACCES) => Ok(None),
+                _ => Err(error.into()),
+            }
+        }
+        result => Ok(Some(result == 0)),
+    }
+}
+
 /// Discover direct child PIDs of the given process.
 #[cfg(target_os = "macos")]
 pub fn discover_children(pid: Pid) -> crate::Result<Vec<Pid>> {

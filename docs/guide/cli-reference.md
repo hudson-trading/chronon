@@ -16,12 +16,22 @@ Chronon provides three subcommands:
 | `replay` | Convert a binary profile to another output format |
 
 
+## Common options
+
+These options also apply to each subcommand:
+
+| Option | Description |
+|--------|-------------|
+| `--help`, `-h` | Display help for the command |
+| `--version`, `-V` | Display the Chronon version |
+
+
 ---
 
 
 ## `chronon run`
 
-Profile a process by attaching to a running PID or by launching a command.
+Attach to an active PID or start a command under Chronon.
 
 ```
 chronon run [OPTIONS] [-- COMMAND...]
@@ -34,7 +44,7 @@ One of these is required:
 
 | Option | Description |
 |--------|-------------|
-| `--pid <PID>`, `-p <PID>` | Attach to a running process by PID |
+| `--pid <PID>`, `-p <PID>` | Attach to an active process by PID |
 | `-- COMMAND...` | Launch a command and profile it |
 
 Chronon is flexible, but still insists you pick an actual target.
@@ -42,14 +52,14 @@ Chronon is flexible, but still insists you pick an actual target.
 
 ### Sampling options
 
-For practical guidance on choosing `wall`, `cpu`, `gil`, `all`, and
+For practical guidance about the modes `wall`, `cpu`, `gil`, `all`, and
 `exception`, see [Concepts: Profiling modes](concepts.md#profiling-modes-and-thread-state).
 
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--rate <RATE>`, `-r <RATE>` | `100` | Sample rate per captured thread. Values: `100`, `1k`, `10k`, `100k`, `1m`, decimals like `12.3k`, or `0`/`max` for maximum |
 | `--duration <DURATION>`, `-d <DURATION>` | `0` | Profiling duration. Accepts unit suffixes: `30`, `30s`, `1.5m`, `250ms`, `2h`. Bare numbers are seconds. `0` means until exit or Ctrl+C |
-| `--mode <MODE>` | `wall` | Sampling mode: `wall`, `cpu`, `gil`, `all`, `exception` |
+| `--mode <MODE>` | `wall` | Sampling mode: `wall`, `cpu`, `gil`, `all`, `exception`. For Gecko output, omit `--mode` or use `--mode wall`. With `--perf`, omit `--mode` for all formats. |
 | `--blocking` | off | Suspend threads during each sample for consistent snapshots |
 | `--syscalls` | off | On Linux, add the current blocked syscall as a synthetic leaf frame, resolving resources and paths when possible |
 
@@ -58,18 +68,18 @@ For practical guidance on choosing `wall`, `cpu`, `gil`, `all`, and
     Blocking mode pauses threads each sample. At very high rates, pause time
     can dominate runtime. Start with `--rate 1k` and adjust upward only if needed.
 
-`--syscalls` takes a best-effort snapshot from `/proc/<pid>/task/<tid>/syscall`
-immediately after each stack capture. File descriptors are resolved through
-the sampled task's `/proc/<tid>/fd`, and pathname pointers are read from
-`/proc/<pid>/mem` when permitted. These lookups are not atomic with the syscall
-snapshot, so a target that concurrently replaces a descriptor or pathname may
-race the displayed resource.
-If arguments cannot be decoded, the syscall name still becomes the deepest leaf
-beneath the captured stack. It appears there in Firefox Profiler and as the top
-band in a conventional root-at-bottom flamegraph.
-This assumes the target and Chronon use the same Linux syscall ABI. The flag
-conflicts with `--gecko-skip-idle`, which would discard the blocked samples the
-feature is intended to expose.
+`--syscalls` reads `/proc/<pid>/task/<tid>/syscall` immediately after each stack capture.
+Chronon resolves file descriptors through the sampled task's `/proc/<tid>/fd`.
+It reads pathname pointers from `/proc/<pid>/mem` when permissions allow.
+These reads are not atomic with the syscall snapshot.
+If the target replaces a descriptor or pathname during capture, the displayed resource can be incorrect.
+
+If Chronon cannot decode the arguments, it still adds the syscall name as the deepest leaf.
+Firefox Profiler shows it beneath the captured stack.
+A conventional flamegraph with its root at the bottom shows it as the top band.
+
+The target and Chronon must use the same Linux syscall ABI.
+The flag conflicts with `--mode cpu` and `--gecko-skip-idle`. Both can discard blocked samples.
 
 
 ### Stack options
@@ -81,15 +91,16 @@ For hybrid Python + native stack behavior and trade-offs, see
 |--------|---------|-------------|
 | `--native` | off | Capture hybrid Python + native (C/C++/Rust) stacks |
 | `--native-only` | off | Profile as a native binary, skip Python detection |
-| `--subinterpreters` | off | Include all Python interpreters; by default only the main interpreter is sampled |
+| `--subinterpreters` | off | Include all Python interpreters. By default only the main interpreter is sampled |
 | `--native-all-threads` | off | Sample all OS threads, not just Python ones (requires `--native`) |
-| `--native-symbols <LEVEL>` | `full` | Native symbol detail: `dynsym` reads only exported ELF dynamic symbols without debug files, `functions` resolves all available function names without DWARF, and `full` adds source lines and inline frames; unresolved frames use module+offset |
-| `--with-gsym` | off | Linux only. Generate missing GSYM files in the background and imply `--native-symbols full`; existing GSYM files are read without this option |
-| `--native-stack-size <BYTES>` | engine default | Maximum native stack capture size in bytes (requires `--native`, `--native-only`, or `--perf`; perf mode caps the value at 65528) |
+| `--native-symbols <LEVEL>` | `full` | Native symbol detail. `dynsym` reads exported ELF dynamic symbols without debug files. `functions` resolves available function names without DWARF. `full` adds source lines and inline frames. Unresolved frames use module+offset |
+| `--with-gsym` | off | Linux only. Generate missing GSYM files in the background and imply `--native-symbols full`. Existing GSYM files are read without this option |
+| `--native-stack-size <BYTES>` | engine default | Maximum native stack capture size in bytes. Requires `--native`, `--native-only`, or `--perf`. Perf mode rejects values above 65528 |
 | `--native-max-frames <FRAMES>` | engine default | Maximum native frames to unwind before truncating (requires `--native` or `--native-only`) |
 | `--show-python-runtime` | off | Show Python runtime frames (libpython internals) in native and perf modes |
 | `--no-gc` | off | Exclude garbage collection frames |
 | `--capture-args <[FILE:]QUALNAME>` | off | Append sampled argument values to matching Python frame names. Repeatable; supports `*` and `?`. Conflicts with `--native-only` and `--perf`. |
+| `--no-cache` | off | Disable the Python frame cache. Use this option to compare cached and uncached stacks. Conflicts with `--native-only` and `--perf`. |
 | `--opcodes` | off | Insert synthetic per-frame opcode markers into the captured stacks (works best with `--format stackcollapse`) |
 | `--show-importlib` | off | Show the raw `_find_and_load_unlocked` bootstrap tower instead of the default `<import foo.bar>` synthetic frames. Useful when debugging the import machinery itself. See [How-To: Find slow imports](how-to.md#how-to-find-slow-imports). |
 | `--perf` | off | Linux only. Sample with Linux perf instead of Chronon's own sampler: Python, native, and kernel stacks, CPU time only |
@@ -102,11 +113,15 @@ chronon run --capture-args 'Worker.process' -- python3 app.py
 chronon run --capture-args '*/tasks.py:Worker.*' --capture-args 'handle_*' -p 12345
 ```
 
-A frame such as `Worker.process` becomes `Worker.process(job="alpha", retries=2)`.
-Argument capture adds memory reads, bypasses caller-frame reuse, and stores the
-bounded previews in the profile. Supported scalar types and built-in containers
-are decoded; custom objects remain opaque typed addresses. For matching details,
-supported parameter kinds, output behavior, and practical guidance, see
+A method label includes the instance, for example
+`Worker.process(self=<Worker at 0x7f...>, job="alpha", retries=2)`.
+Chronon shows `<?>` for a deleted parameter or a value it cannot read.
+If it cannot read the frame or detects a different code object, it keeps the
+original function name.
+
+Argument capture adds memory reads and bypasses caller-frame reuse. The profile
+stores a bounded preview for each matching frame. For supported types and
+guidance on selecting functions, see
 [How to split a profile by argument values](how-to.md#how-to-split-a-profile-by-argument-values).
 
 !!! note "Option interactions"
@@ -123,42 +138,42 @@ supported parameter kinds, output behavior, and practical guidance, see
 
 !!! note "Perf mode"
 
-    `--perf` records through the kernel's perf events instead of reading the
-    target's memory. It captures Python, native, and kernel frames in one
-    trace and samples CPU time only (threads that are blocked or sleeping do
-    not appear). Add `--subprocesses` to include child processes in the same
-    trace. Python frames need perf support in the target: spawned commands
-    get `PYTHONPERFSUPPORT=1` automatically. In `--pid` attach mode,
-    Python frames resolve only if the target already runs with `-X perf`
-    or `PYTHONPERFSUPPORT=1`; otherwise Chronon warns and still records
-    the perf stacks it can. All output formats are supported, including binary output
-    that `chronon replay` can reprocess. The only stack options that apply
-    in perf mode are `--kernel`, `--native-stack-size`, and
-    `--show-python-runtime`; flags that tune Chronon's own sampler are
-    rejected, including `--mode`,
-    `--blocking`, `--native`, `--native-only`, `--native-all-threads`,
-    `--native-symbols`, `--native-max-frames`,
-    `--no-gc`, `--no-cache`, `--opcodes`,
-    `--show-importlib`, `--control`,
-    `--startup-timeout`, `--poll-interval`, `--merge`, and
-    `--merge-downsample`. Unprivileged runs usually need
-    `kernel.perf_event_paranoid=-1` or CAP_PERFMON; failures can also
-    come from the perf ring-buffer memory-lock budget
-    (`kernel.perf_event_mlock_kb`) or an oversized
-    `--native-stack-size`. If only kernel stacks are blocked, retry with
-    `--kernel false` for user-space stacks only.
+    `--perf` uses kernel perf events to capture Python, native, and kernel frames in one trace.
+    It samples CPU time. Threads that sleep or block do not appear.
+    Add `--subprocesses` to include child processes in the trace.
+
+    Python frames need perf support in the target.
+    Chronon sets `PYTHONPERFSUPPORT=1` for commands it starts.
+    For `--pid`, the target must already run with `-X perf` or `PYTHONPERFSUPPORT=1`.
+    Otherwise, Chronon warns and records the perf stacks it can resolve.
+    All output formats work. Binary output also works with `chronon replay`.
+
+    These stack options apply in perf mode: `--kernel`, `--native-stack-size`, and `--show-python-runtime`.
+    Perf mode rejects options for Chronon's own sampler:
+
+    - Modes and threads: `--mode`, `--blocking`, `--native`, `--native-only`, `--native-all-threads`.
+    - Frames: `--native-symbols`, `--native-max-frames`, `--no-gc`, `--no-cache`, `--opcodes`, `--show-importlib`.
+    - Session control: `--control`, `--control-mode`, `--startup-timeout`, `--poll-interval`.
+    - Merging: `--merge`, `--merge-downsample`.
+
+    Unprivileged runs usually need `kernel.perf_event_paranoid=-1` or CAP_PERFMON.
+    The perf memory-lock budget (`kernel.perf_event_mlock_kb`) or an oversized `--native-stack-size` can also cause failure.
+    If only kernel stacks fail, retry with `--kernel false` for user-space stacks.
 
 
-`chronon run` selects interpreter ID 0 by default. Add `--subinterpreters`
-to include other interpreters. Nested interpreters on one OS thread produce one
-stack and one sample weight, with `<interpreter N>` markers identifying their
-Python stack segments. Sleeping threads that have released the GIL remain visible
-in wall mode.
+`chronon run` selects interpreter ID 0 by default.
+Add `--subinterpreters` to include other interpreters.
+Nested interpreter calls on one OS thread produce one stack that counts as one sample.
+`<interpreter N>` markers identify each interpreter's Python frames.
+Threads that sleep remain visible in wall mode after release of the GIL.
 
 `--subinterpreters` cannot be combined with `--native-only` or `--perf`. Perf uses
 its own sampling path and does not apply interpreter selection. With
 `--native --native-all-threads`, excluded interpreter threads can still appear as
-native stacks; `--subinterpreters` controls which Python frames are included.
+native stacks. `--subinterpreters` controls which Python frames are included.
+
+See [How to profile subinterpreters](how-to.md#how-to-profile-subinterpreters)
+for a complete example.
 
 ### Output options
 
@@ -170,45 +185,60 @@ For format-specific workflow details, see
 | `--format <FORMAT>`, `-f <FORMAT>` | `flamegraph` | Output format: `flamegraph`, `binary`, `gecko`, `speedscope`, `chrometrace`, `stackcollapse`, `pprof`, `pyroscope`. Repeat once to combine one local format with Pyroscope. |
 | `--output <FILE>`, `-o <FILE>` | auto | Output file path. Default: `profile.<ext>` |
 | `--binary-compression <BOOL>` | `true` | Enable/disable zstd compression for `binary` output |
-| `--gecko-skip-idle` | off | Skip idle threads in Gecko output |
+| `--gecko-skip-idle` | off | Skip idle stack samples in Gecko output. Keep thread-state markers |
 | `--full-filenames` | off | Show full file paths instead of basenames in output (useful when disambiguating identically-named files across packages) |
 | `--label <KEY=VALUE>` | none | Attach a label to the captured profile. Repeat for several. |
-| `--label-from-env <[LABEL=]ENV_VAR>` | none | Attach a label whose value is read from the target process's environment. `RANK` names the label after the variable; `rank=SLURM_PROCID` renames it. Unset variables are skipped. Repeat for several. |
+| `--label-from-env <[LABEL=]ENV_VAR>` | none | Attach a label whose value is read from the target process's environment. `RANK` names the label after the variable. `rank=SLURM_PROCID` renames it. Unset variables are skipped. Repeat for several. |
+
+On Linux, binary captures also retain OS thread names. Firefox Profiler,
+Speedscope, and Perfetto display those names through direct output, replay,
+and merge. See [Identify threads by name](how-to.md#how-to-identify-threads-by-name).
 
 Pyroscope output uses `http://127.0.0.1:4040` by default.
+See [Send profiles to Pyroscope](how-to.md#how-to-send-profiles-to-pyroscope)
+for server setup, authentication, and a capture example.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--pyroscope-base-url <URL>` | `http://127.0.0.1:4040` | Server base URL; Chronon appends the push path |
+| `--otel-context` | off | Add `trace_id` and `span_id` sample labels from published Python thread context. Requires `-f pyroscope` and Linux on x86-64 or ARM64 with glibc or musl. |
+| `--pyroscope-base-url <URL>` | `http://127.0.0.1:4040` | Server base URL. Chronon appends the push path |
 | `--pyroscope-service-name <NAME>` | generated | Set the `service_name` label |
-| `--pyroscope-label <KEY=VALUE>` | none | Add a static label; repeat for several |
-| `--pyroscope-label-from-env <[LABEL=]ENV_VAR>` | none | Read a label from the target environment; repeat for several |
+| `--pyroscope-label <KEY=VALUE>` | none | Add a static label. Repeat for several |
+| `--pyroscope-label-from-env <[LABEL=]ENV_VAR>` | none | Read a label from the target environment. Repeat for several |
 | `--pyroscope-tenant-id <TENANT>` | none | Set the `X-Scope-OrgID` tenant header |
 | `--pyroscope-basic-auth <USER:PASSWORD>` | none | Use HTTP basic authentication |
 | `--pyroscope-bearer-token <TOKEN>` | none | Use bearer-token authentication |
-| `--pyroscope-header <KEY=VALUE>` | none | Add an HTTP header; repeat for several |
+| `--pyroscope-header <KEY=VALUE>` | none | Add an HTTP header. Repeat for several |
 | `--pyroscope-upload-interval <DURATION>` | `10s` | Set the pprof upload window interval |
 | `--pyroscope-upload-timeout <DURATION>` | `10s` | Set the HTTP upload timeout |
-| `--pyroscope-queue-size <N>` | `6` | Bound queued upload windows; the oldest is dropped when full |
+| `--pyroscope-queue-size <N>` | `6` | Bound queued upload windows. The oldest is dropped when full |
 | `--pyroscope-max-retries <N>` | `3` | Set upload retries per window |
 
 Prefer the authentication environment variables documented below so secrets
 do not appear in process listings.
 
+`--otel-context` requires an application that publishes shared OpenTelemetry
+context. It does not install instrumentation or export traces. It cannot be
+combined with `--perf` or `--native-only`. The option only labels the Pyroscope
+stream, even when the run also produces a local profile.
+
+See [Link Pyroscope profiles to OpenTelemetry spans](how-to.md#how-to-link-pyroscope-profiles-to-opentelemetry-spans)
+for application requirements and Grafana configuration.
+
 !!! tip "Choose output format before tuning sample settings"
 
-    Start by picking the consumer workflow (`flamegraph`, Gecko, Speedscope, or binary capture).
+    Select the output workflow (`flamegraph`, Gecko, Speedscope, or binary capture).
     Then tune `--rate`, `--duration`, and mode for that workflow.
 
 
 ### Capture metadata
 
-Every profile records the capture timestamp, host, user, pid, and command line.
-The recorded user is the owner of the *target* process, so elevated and
-cross-user captures identify the profiled user. It is left unset when the owner
-can't be resolved. `--label` and
-`--label-from-env` add arbitrary key/value labels on top of that; a repeated key
-keeps its last value.
+Chronon collects the capture timestamp, host, user, PID, and command line.
+The output format determines which fields it retains.
+Chronon records the owner of the *target* process for elevated and
+cross-user captures too. If Chronon cannot resolve the owner, it leaves the user unset.
+`--label` and `--label-from-env` add arbitrary key/value labels.
+A repeated key keeps its last value.
 
 Labels are stored per process, so a merge of captures from different ranks keeps
 each one distinguishable:
@@ -221,10 +251,14 @@ chronon replay --merge rank0.chronon rank1.chronon -f binary -o merged.chronon
 
 Metadata round-trips through `chronon replay` and `chronon replay --merge`, and
 `chronon replay` prints it in the profile header. The binary format persists it
-in full; other formats surface it where their schema allows (a flamegraph
+in full. Other formats surface it where their schema allows (a flamegraph
 subtitle, Gecko `meta`, Speedscope metadata, and Perfetto annotations). The
 Python API exposes it via `Profile.host`, `.user`, `.command_line`, `.labels`,
 `.processes`, and `.profiler_version`.
+
+Local pprof output omits process IDs, thread IDs, status flags, and custom capture labels.
+Collapsed output contains stacks and counts without capture metadata.
+Retain a binary file when later analysis needs the full capture context.
 
 ### Subprocess options
 
@@ -233,33 +267,35 @@ For recursive child-process behavior and output naming, see
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--subprocesses` | off | Track and profile the whole process tree below the target, including Python processes started through non-Python launchers. Normal sampling writes one output per child; perf mode includes child samples in the same output. |
-| `--merge` | off | Merge a subprocess tree into one final profile (requires `--subprocesses`) |
+| `--subprocesses` | off | Track and profile the whole process tree below the target. This includes Python processes started through non-Python launchers. Normal sampling writes one output per child. Perf mode includes child samples in the same output. |
+| `--merge` | off | Merge a subprocess tree into one profile. Requires `--subprocesses` and one format: `binary`, `gecko`, `speedscope`, `chrometrace`, or `pprof` |
 | `--merge-downsample <N>` | off | Keep every Nth logical sample per process in merged output (requires `--merge`) |
-| `--poll-interval <DURATION>` | `500ms` | How often to scan for new child processes. Accepts unit suffixes (`500ms`, `1s`); bare numbers are milliseconds. |
-| `--startup-timeout <DURATION>` | `500ms` | How long to poll for the target's Python runtime to become discoverable. Accepts unit suffixes; bare numbers are milliseconds. |
-| `--startup-method <METHOD>` | — | Accepted and ignored for compatibility; startup always polls for Python readiness |
+| `--poll-interval <DURATION>` | `500ms` | How often to scan for new child processes. Accepts unit suffixes (`500ms`, `1s`). Bare numbers are milliseconds. |
+| `--startup-timeout <DURATION>` | `500ms` | How long to poll for the target's Python runtime to become discoverable. Accepts unit suffixes. Bare numbers are milliseconds. |
+| `--startup-method <METHOD>` | — | Accepted and ignored for compatibility. Startup always polls for Python readiness |
 
 
 ### Control channel options
 
-For runtime control of long-running profiling sessions, see
+For runtime control of long capture sessions, see
 [How-To: Use the control channel](how-to.md#how-to-use-the-control-channel-for-runtime-commands)
 and [Concepts: Runtime control channel](concepts.md#runtime-control-channel).
 
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--control <SPEC>` | off | Runtime control channel: `fifo:<path>` or `unix:<path>` |
+| `--control-mode <MODE>` | OS default (umask applies) | Exact octal permissions, such as `0660` or `0777`. Overrides umask |
 
 The control channel lets external processes send commands to a running
-profiling session without stopping collection. Two transport types are
+profiling session while capture continues. Two transport types are
 supported:
 
-- **`fifo:<path>`**; creates a named pipe (FIFO) for fire-and-forget
-  commands. Write a command to the pipe; Chronon reads and executes it.
-  No response is sent back.
-- **`unix:<path>`**; creates a Unix domain socket for request/response
-  interaction. Send a command; receive a structured one-line reply
+- **`fifo:<path>`** creates a named pipe (FIFO) for fire-and-forget
+  commands. Write a command to the pipe. Chronon reads and executes it.
+  Chronon does not send a response.
+
+- **`unix:<path>`** creates a Unix domain socket for request/response
+  interaction. Send a command. Receive a structured one-line reply
   (`ok <command> [detail]` or `err <command> <message>`).
 
 Supported commands:
@@ -269,7 +305,7 @@ Supported commands:
 | `snapshot` | Flush current data to disk with a sequenced filename, continue profiling. Under `--subprocesses --merge`, fan out to descendants and produce one merged snapshot. |
 | `stop` | Stop profiling gracefully |
 | `enable` | Resume sample collection (after a previous `disable`) |
-| `disable` | Pause sample collection; profiling continues but samples are discarded |
+| `disable` | Pause sample collection. Profiling continues but samples are discarded |
 
 With `--subprocesses`, `snapshot`, `enable`, and `disable` also apply to
 the worker profilers. Workers attached while paused start with collection
@@ -288,12 +324,12 @@ ends the session and shuts down all worker profilers.
 
 Frame-pointer fallback counters report successful recovery steps, not failed
 samples. Their reason breakdown identifies missing modules or unusable unwind
-metadata. Native unwind issues are reported separately; Framehop does not pair
+metadata. Native unwind issues are reported separately. Framehop does not pair
 terminal frame-pointer errors with fallback reasons.
 
-Use `--quiet` for scripts and CI: status lines, per-subprocess attach
-chatter, and the final summary all disappear, leaving only warnings and
-errors. Pass `-o` so you already know the output path.
+Use `--quiet` for scripts and CI to show only warnings and errors.
+This hides status lines, subprocess attachment messages, and the final summary.
+Pass `-o` to select a known output path.
 
 
 ### Examples
@@ -329,8 +365,8 @@ chronon run -- python3 pipeline.py
 # Attach to a running Jupyter kernel for 60 seconds
 chronon run --pid 12345 --duration 60
 
-# CPU mode with hybrid stacks, output to Firefox Profiler
-chronon run --pid 12345 --mode cpu --native --format gecko -o profile.gecko.json
+# Hybrid stacks, output to Firefox Profiler
+chronon run --pid 12345 --native --format gecko -o profile.gecko.json
 
 # Profile at 10k samples/sec per captured thread for 30 seconds
 chronon run --pid 12345 --rate 10k --duration 30
@@ -345,7 +381,7 @@ chronon run --subprocesses -- python3 parallel_etl.py
 chronon run --native-only -- /usr/bin/myapp arg1 arg2
 
 # GIL contention analysis on a training loop
-chronon run --pid 12345 --mode gil --duration 60 --format gecko -o gil.gecko.json
+chronon run --pid 12345 --duration 60 --format gecko -o gil.gecko.json
 
 # FIFO control channel (fire-and-forget commands)
 chronon run --control fifo:/tmp/chronon-ctl -- python3 app.py
@@ -390,29 +426,31 @@ One of these is required:
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--locals[=MODE]` | off | Show locals and arguments for function frames; show module globals for top-level module frames under `Globals:`. `--locals` and `--locals=normal` emit user-facing values and expand user objects to their attributes; `--locals=verbose` also surfaces dunder and slot bookkeeping. |
+| `--locals[=MODE]` | off | Show locals and arguments for function frames. Show module globals for top-level module frames under `Globals:`. `--locals` and `--locals=normal` emit user-facing values and expand user objects to their attributes. `--locals=verbose` also surfaces dunder and slot bookkeeping. |
 | `--native` | off | Include native (C/C++/Rust) frames |
 | `--native-only` | off | Dump native-only stacks, skip Python detection |
 | `--native-all-threads` | off | Sample all OS threads, not just Python ones (requires `--native` or `--native-only`) |
-| `--native-symbols <LEVEL>` | `full` | Native symbol detail: ELF-exported `dynsym`, all available `functions`, or `full` debug information; unresolved frames use module+offset |
-| `--with-gsym` | off | Linux only. Generate missing GSYM files in the background and imply `--native-symbols full`; existing GSYM files are read without this option |
-| `--native-stack-size <BYTES>` | engine default | Maximum native stack capture size in bytes (requires `--native` or `--native-only`; max 16 MiB) |
+| `--native-symbols <LEVEL>` | `full` | Native symbol detail: ELF-exported `dynsym`, all available `functions`, or `full` debug information. Unresolved frames use module+offset |
+| `--with-gsym` | off | Linux only. Generate missing GSYM files in the background and imply `--native-symbols full`. Existing GSYM files are read without this option |
+| `--native-stack-size <BYTES>` | engine default | Maximum native stack capture size in bytes. Requires `--native` or `--native-only`. Maximum 16 MiB |
 | `--native-max-frames <FRAMES>` | engine default | Maximum native frames to unwind before truncating (requires `--native` or `--native-only`) |
 | `--show-python-runtime` | off | Show Python runtime frames (libpython internals) in native mode |
 | `--no-gc` | off | Exclude garbage collection frames |
-| `--no-source` | off | Don't display source code context alongside frames |
+| `--no-cache` | off | Disable the Python frame cache. Conflicts with `--native-only`. |
+| `--no-source` | off | Do not display source code context alongside frames |
 | `--source-context <LINES>` | `0` | Source lines to show before and after the active line (`0` = active line only) |
 | `--opcodes` | off | Show bytecode opcodes for Python frames |
+| `--json` | off | Write one JSON object per dumped process instead of text. See [JSON output](#json-output). |
 | `--syscalls` | off | Show the Linux syscall each thread is blocked in, resolving resources and paths when possible. Live processes only. |
 | `--show-importlib` | off | Show the raw `_find_and_load_unlocked` bootstrap tower instead of the default `<import foo.bar>` synthetic frames. |
 | `--blocking` | off | Suspend threads during the dump for consistent snapshots |
 
 `--syscalls` reads the live thread snapshots under `/proc`. Descriptor targets
 come from `/proc/<tid>/fd`, while pathname arguments require access to
-`/proc/<pid>/mem`. Decoding is best-effort: if an argument cannot be read,
-Chronon still prints the syscall name and any arguments it could resolve. These
+`/proc/<pid>/mem`. If Chronon cannot read an argument,
+Chronon still prints the syscall name and any arguments it resolved. These
 lookups are not atomic with the syscall snapshot, so a target that concurrently
-replaces a descriptor or pathname may race the displayed resource. The
+replaces a descriptor or pathname can race the displayed resource. The
 syscall snapshot is taken immediately after stack collection and assumes the
 target uses the same Linux syscall ABI as the Chronon binary.
 
@@ -421,15 +459,14 @@ target uses the same Linux syscall ABI as the Chronon binary.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--subprocesses` | off | Also dump every descendant of `--pid`, one stack dump per process. By default only Python descendants are dumped; combine with `--native` or `--native-only` to include non-Python processes. Cannot be combined with `--core`. |
+| `--subprocesses` | off | Also dump every descendant of `--pid`, one stack dump per process. By default only Python descendants are dumped. Combine with `--native` or `--native-only` to include non-Python processes. Cannot be combined with `--core`. |
 
-A dump is a single instantaneous snapshot, so `--subprocesses` walks the
-target's process tree once (no polling) and emits a `Subprocess dump:`
-summary line reporting how many descendants were dumped, skipped (vanished
-or not Python), and failed to attach.
+A dump captures one snapshot.
+With `--subprocesses`, Chronon walks the target's process tree once, without repeated checks.
+The `Subprocess dump:` summary reports the number of captured, skipped, and failed descendants.
+Skipped descendants exited or were not Python processes.
 
-Each dumped descendant's header includes its lineage in gray. Siblings are
-ordered by PID, and their subtrees are kept together:
+Each dumped descendant's header includes its lineage in gray. Chronon orders siblings by PID and keeps their subtrees together:
 
 ```text
 ● Stack dump for PID 63204 (child 5/10 of 63202; 1/2 of 63201; …; 1/1 of 62199)
@@ -441,8 +478,8 @@ relationship. Non-Python intermediary processes still appear in the lineage
 even when their own stacks are skipped.
 
 Because the `--pid` target is treated as the tree root under
-`--subprocesses`, it may itself be a non-Python process (a shell wrapper,
-a supervisor, a launcher); Chronon prints a one-line warning and continues
+`--subprocesses`, it can itself be a non-Python process (a shell wrapper,
+a supervisor, a launcher). Chronon prints a one-line warning and continues
 the sweep with whatever Python descendants exist. With `--native` or
 `--native-only` the root is dumped natively like any other non-Python
 process instead.
@@ -470,6 +507,47 @@ The dump command prints to stdout. For each thread, it shows:
 - Bytecode opcodes for Python frames (with `--opcodes`)
 - Blocking syscalls and resolved resources (with `--syscalls`, Linux only)
 
+### JSON output
+
+`chronon dump --json` writes one JSON object per process on stdout. With
+`--subprocesses`, each descendant that Chronon can dump gets a separate line.
+Diagnostics go to stderr. The JSON contains source positions without source text.
+
+Each record has `version` (currently 1), `pid` (null for core files),
+`command_line`, `python_version`, `complete`, and `interpreters`. A new field
+or enum value can appear within version 1. Removing a field or changing its
+meaning requires a new version.
+
+- Each interpreter has an `interpreter_id` and `threads`. A native-only group
+  has a null ID. In hybrid mode, the first group can include native threads.
+- Each thread has its OS `thread_id`, `status` flags, `syscall`,
+  `incomplete_reason`, `native_frames_unavailable`, and `frames`, innermost first.
+  `incomplete_reason` is null or a diagnostic message whose wording can change.
+  `complete` describes stack collection. An individual Python stack can be partial.
+- Python frames have `kind` set to `python` and include `function`, `file`,
+  `line`, `end_line`, `column`, and `end_column`. Columns are zero-based UTF-8
+  byte offsets. On real frames, `--opcodes` adds `opcode` and `opcode_name`.
+  Unknown positions and opcodes are null.
+- Native frames have `kind` set to `native` and include `function`, `module`,
+  hexadecimal `pc`, `file`, `line`, and a one-based `column`. The byte `offset`
+  starts at the module base (`offset_origin` is `module`) or function entry
+  (`function`). Both fields are null if the base is unknown.
+
+With `--locals`, each real Python frame has a `locals` object with `scope`
+and `variables`. The scope is `locals`, `globals`, or null if unknown.
+Each variable has a `name`, an `argument` flag, and a typed `value`. Scalars
+have a `kind` and, where applicable, a `value`. Containers have `items`.
+Dictionary items have `key` and `value`. Object attributes have `name` and
+`value`. Opaque objects have a hexadecimal `address`. Bytes use Latin-1.
+Python surrogate code points and invalid UTF-8 in type names become U+FFFD.
+Non-finite floats use the strings `nan`, `inf`, and `-inf`. A cycle has kind
+`recursion`. An unidentified value has kind `unknown`. An unreadable value
+has kind `unavailable` and a `reason`.
+
+`omitted` gives the number of missing items or text units, or `true` if the
+count is unknown. If capture stops before it can confirm an omission,
+`unverified` gives the reason. The same fields use the prefixes `name_` and
+`type_` for partial names.
 
 ### Examples
 
@@ -497,6 +575,9 @@ chronon dump --pid 12345 --source-context 4
 
 # Show bytecode opcodes in frame headers
 chronon dump --pid 12345 --opcodes
+
+# Machine-readable stacks and locals
+chronon dump --pid 12345 --locals --json | jq '.interpreters[].threads[].frames[0].function'
 
 # Show where threads are blocked in the kernel
 chronon dump --pid 12345 --syscalls
@@ -528,11 +609,18 @@ chronon dump --core /tmp/core.12345 --lib-method nt-file
 
 Replay a binary profile into a different output format. This lets you
 capture once with `--format binary` (fastest, lowest overhead) and
-produce multiple visualizations later without re-profiling.
+produce multiple visualizations later without another capture.
 
 ```
-chronon replay <INPUT> [OPTIONS]
+chronon replay [OPTIONS] <INPUTS>...
 ```
+
+Without `--merge`, pass one binary profile file. With `--merge`, inputs can be
+files or directories.
+
+The current reader accepts only binary format v5. For older captures, use
+the Chronon version that created the file. See
+[Binary format compatibility](how-to.md#binary-format-compatibility).
 
 
 ### Options
@@ -541,20 +629,21 @@ chronon replay <INPUT> [OPTIONS]
 |--------|---------|-------------|
 | `--format <FORMAT>`, `-f <FORMAT>` | `flamegraph` | Output format: `flamegraph`, `binary`, `gecko`, `speedscope`, `chrometrace`, `stackcollapse`, `pprof` |
 | `--output <FILE>`, `-o <FILE>` | auto | Output file path |
-| `--binary-compression <BOOL>` | `true` | Enable or disable zstd for binary output, including merged output |
-| `--opcodes` | off | Insert synthetic per-frame opcode markers into the replayed output (requires the original profile to have been captured with `--opcodes`) |
+| `--binary-compression <BOOL>` | `true` | Enable or disable zstd for binary output. This also applies to merged output |
+| `--opcodes` | off | Insert synthetic per-frame opcode markers into the replayed output (requires an original capture with `--opcodes`) |
 | `--full-filenames` | off | Show full file paths instead of basenames in output |
-| `--hide-importlib` | off | Drop importlib bootstrap frames from the replayed output. Useful when the binary was captured with `--show-importlib`; under the default capture, the bootstrap frames are already gone and this flag is a no-op. |
-| `--merge` | off | Merge multiple input profiles into one output; supported by `binary`, `gecko`, `speedscope`, `chrometrace`, and `pprof` |
+| `--hide-importlib` | off | Drop importlib bootstrap frames from the replayed output. Useful when the binary was captured with `--show-importlib`. Under the default capture, the bootstrap frames are already gone and this flag is a no-op. |
+| `--merge` | off | Merge multiple input profiles into one output. Supported by `binary`, `gecko`, `speedscope`, `chrometrace`, and `pprof` |
 | `--merge-downsample <N>` | off | Keep every Nth logical sample per process while merging |
 
 !!! note "Progress and intermediate files"
 
-    Replay progress is written to **stderr** so that pipelines redirecting
-    stdout into a file (e.g. `chronon replay profile.bin -f stackcollapse > out.folded`)
-    are not corrupted by progress-bar output.
+    Replay sends progress to **stderr** and metadata to **stdout**.
+    Profile data goes to the output file. Use
+    `chronon replay profile.bin -f stackcollapse -o out.folded`
+    to write collapsed stacks.
 
-    The `gecko` and `speedscope` replays may create a temporary `.d/`
+    The `gecko` and `speedscope` replays can create a temporary `.d/`
     sidecar directory next to the output file while streaming records to
     disk. The directory is cleaned up automatically when the replay
     finishes.
@@ -595,23 +684,23 @@ chronon replay profile.bin --format stackcollapse --opcodes -o profile.folded
 | `CHRONON_DEBUG_DIRS` | Colon-separated roots to search for GSYM sidecars and `.build-id` debug files |
 | `CHRONON_DEBUGINFOD_CACHE_DIR` | Directory for caching downloaded debuginfod files |
 | `CHRONON_GSYM_CACHE_DIR` | Override the generated GSYM cache root (default: the XDG cache directory) |
-| `CHRONON_WITH_GSYM` | Set to `true` to generate missing GSYM files in the background; existing files are read regardless |
+| `CHRONON_WITH_GSYM` | Set to `true` to generate missing GSYM files in the background. Existing files are read regardless |
 | `CHRONON_MEMORY_READER` | Linux process-memory reader: `process-vm-readv` (default) or `proc-mem`. See [below](#memory-reader) |
 | `CHRONON_PYROSCOPE_BASIC_AUTH` | Pyroscope credentials as `USER:PASSWORD` |
 | `CHRONON_PYROSCOPE_BEARER_TOKEN` | Pyroscope bearer token |
+| `CHRONON_TELEMETRY` | Set to `1` to log each invocation to the local syslog: command, user, options, and the start of the target command line. Off by default |
 
 ### Memory reader
 
-Chronon reads the target's memory with `process_vm_readv`, which batches many
-scattered reads into one syscall. On a machine that has nearly run out of
-hugepages, that syscall can make the kernel take a shared page away from a
-forked child of the target instead of splitting it, killing the child. Reading
-through `/proc/<pid>/mem` avoids this.
+Chronon uses `process_vm_readv` to combine many scattered memory reads into one syscall.
+When hugepages are almost exhausted, the kernel can remove a shared page from a forked child instead of a page split.
+This can kill the child.
+Reads through `/proc/<pid>/mem` avoid this behavior.
 
-Set `CHRONON_MEMORY_READER=proc-mem` if you hit that crash or are profiling
-under hugepage pressure. It is not the default because the procfs path issues
-one read per region rather than batching, which is likely slower and has not
-been measured.
+Set `CHRONON_MEMORY_READER=proc-mem` if this crash occurs or hugepages are almost exhausted.
+The procfs path issues one read per region instead of a batch.
+This can be slower, so it is not the default.
+Chronon does not yet include measurements of that overhead.
 
 If the kernel has no `process_vm_readv` at all, Chronon falls back to
 `proc-mem` on its own.
