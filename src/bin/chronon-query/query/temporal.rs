@@ -140,8 +140,8 @@ fn timeline_from_buckets(
          FROM buckets b
          LEFT JOIN sample_bucket AS sb INDEXED BY {sample_index}
            ON sb.bucket_us = ?2
-          AND sb.bucket_start_us >= b.bucket_start_us
-          AND sb.bucket_start_us < b.bucket_start_us + ?1
+          AND sb.bucket_start_us >= MAX(b.bucket_start_us, (?4 / ?2) * ?2)
+          AND sb.bucket_start_us < MIN(b.bucket_start_us + ?1, ?5)
           {thread_filter}
           {process_filter}
          GROUP BY b.bucket_start_us

@@ -40,6 +40,9 @@ page](https://hudson-trading.github.io/chronon/changelog/).
   and `--syscalls` still need more privileges there.
 - On Linux, `--subprocesses` could profile the parent in place of a Python child
   that had not called `exec` yet. Chronon now waits for the `exec`.
+- `chronon-query timeline` counted samples outside `--from` and `--to` when the
+  bucket width was a whole number of seconds and a whole-second bound fell
+  inside a bucket, for example `--bucket 2s --from 1s`.
 
 ## 0.17.1 - 2026-11-26
 

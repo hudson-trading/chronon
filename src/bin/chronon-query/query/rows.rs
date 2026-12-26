@@ -1399,6 +1399,41 @@ mod tests {
     }
 
     #[test]
+    fn bucket_timeline_counts_only_samples_in_scope() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let profile = temp.path().join("scoped-timeline.bin");
+        let mut writer = new_test_writer(&profile)?;
+        for timestamp_us in [1_000_500, 2_000_500, 3_000_500] {
+            write_sample(
+                &mut writer,
+                11,
+                timestamp_us,
+                ThreadStatus::ON_CPU,
+                &[("app.py", "work", 1)],
+            )?;
+        }
+        finish_test_writer(writer)?;
+
+        let width = 2 * FRAME_BUCKET_US;
+        for scope in [
+            query_scope(Some(FRAME_BUCKET_US), Some(width), None),
+            query_scope(None, Some(FRAME_BUCKET_US), None),
+        ] {
+            let response = timeline(&profile, width, &scope, limit(5))?;
+            assert_eq!(response["rows"].as_array().map(Vec::len), Some(1));
+            assert_eq!(response["rows"][0]["samples"], 1);
+            assert_eq!(response["rows"][0]["percent"], 100.0);
+        }
+
+        // The first sample starts 500 µs into the first frame bucket.
+        let response = timeline(&profile, width, &QueryScope::default(), limit(5))?;
+        assert_eq!(response["rows"][0]["bucket_start_us"], 500);
+        assert_eq!(response["rows"][0]["samples"], 2);
+        assert_eq!(response["rows"][1]["samples"], 1);
+        Ok(())
+    }
+
+    #[test]
     fn bucket_temporal_queries_keep_partial_and_sparse_windows() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let profile = temp.path().join("sparse-temporal.bin");
