@@ -46,7 +46,7 @@ jobs:
               with subprocess.Popen([sys.executable, "-c", "import time; print('ready',flush=True); time.sleep(10)"], stdout=subprocess.PIPE, text=True) as child:
                   try:
                       assert child.stdout.readline().strip()=="ready"
-                      profiler = chronon.Profiler(child.pid, blocking=True)
+                      profiler = chronon.types.Profiler(child.pid, blocking=True)
                       assert profiler.sample()
                       del profiler
                   finally:
