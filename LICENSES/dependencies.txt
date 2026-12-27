@@ -1,7 +1,7 @@
 Dependency licenses
 ===================
 
-Cargo.lock SHA-256: 978391d6df7e1b5266b1c8d59ea3f153a77cea6de5696498b8e1b90fffeadfd8
+Cargo.lock SHA-256: 9555d25f53759f192e0a067a539179da1d44d41d94918c9ef45866e3874a87a4
 Inventory tool: cargo-about 0.9.3. Reviewed license texts supplement its output.
 
 This inventory covers the workspace with all features for the release targets.

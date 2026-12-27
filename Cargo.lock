@@ -295,7 +295,7 @@ dependencies = [
 
 [[package]]
 name = "chronon-formats"
-version = "0.17.1"
+version = "0.18.0"
 dependencies = [
  "bytes",
  "chronon-model",
@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "chronon-model"
-version = "0.17.1"
+version = "0.18.0"
 dependencies = [
  "bitflags",
  "memchr",
@@ -333,7 +333,7 @@ dependencies = [
 
 [[package]]
 name = "chronon-native-engine"
-version = "0.17.1"
+version = "0.18.0"
 dependencies = [
  "bytemuck",
  "chronon-process",
@@ -362,7 +362,7 @@ dependencies = [
 
 [[package]]
 name = "chronon-perf"
-version = "0.17.1"
+version = "0.18.0"
 dependencies = [
  "chronon-formats",
  "chronon-native-engine",
@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "chronon-process"
-version = "0.17.1"
+version = "0.18.0"
 dependencies = [
  "bytemuck",
  "chronon-model",
@@ -402,7 +402,7 @@ dependencies = [
 
 [[package]]
 name = "chronon-profiler"
-version = "0.17.1"
+version = "0.18.0"
 dependencies = [
  "anyhow",
  "chronon-formats",
@@ -445,7 +445,7 @@ dependencies = [
 
 [[package]]
 name = "chronon-py"
-version = "0.17.1"
+version = "0.18.0"
 dependencies = [
  "chronon-formats",
  "chronon-process",
@@ -456,7 +456,7 @@ dependencies = [
 
 [[package]]
 name = "chronon-python-engine"
-version = "0.17.1"
+version = "0.18.0"
 dependencies = [
  "bytemuck",
  "chronon-process",
@@ -478,7 +478,7 @@ dependencies = [
 
 [[package]]
 name = "chronon-suspend"
-version = "0.17.1"
+version = "0.18.0"
 dependencies = [
  "chronon-process",
  "libc",
@@ -504,7 +504,7 @@ dependencies = [
 
 [[package]]
 name = "chronon-unwind"
-version = "0.17.1"
+version = "0.18.0"
 dependencies = [
  "chronon-native-engine",
  "chronon-process",

@@ -36,7 +36,7 @@ from the project. Check that the command works:
 chronon --version
 ```
 
-Chronon prints its version, such as `chronon 0.17.1`.
+Chronon prints its version, such as `chronon 0.18.0`.
 
 For prebuilt archives, Cargo, and source builds, see the
 [installation guide](https://github.com/hudson-trading/chronon#installation).

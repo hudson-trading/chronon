@@ -338,8 +338,8 @@ After a download, check the asset's checksum locally. With a recent GitHub CLI, 
 also verify the attestations of the release and its assets:
 
 ```bash
-gh release verify v0.17.1 --repo hudson-trading/chronon
-gh release verify-asset v0.17.1 chronon-profiler-aarch64-apple-darwin.tar.gz \
+gh release verify v0.18.0 --repo hudson-trading/chronon
+gh release verify-asset v0.18.0 chronon-profiler-aarch64-apple-darwin.tar.gz \
   --repo hudson-trading/chronon
 ```
 

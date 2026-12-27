@@ -1170,7 +1170,7 @@ chronon replay rank0.bin -f binary -o rank0-inspected.bin
 ```
 ● Profile metadata
   ...
-  Profiler: chronon 0.17.1
+  Profiler: chronon 0.18.0
   Process: 40264
     Host: worker-07
     User: alice

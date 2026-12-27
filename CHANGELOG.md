@@ -9,53 +9,68 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ## [Unreleased]
 
+## 0.18.0 - 2026-12-27
+
 ### Added
 
-- Python wheels, prebuilt archives, and `cargo install chronon-profiler` now
-  include `chronon-query`. Run `chronon-query summary profile.bin` to get a
-  JSON summary of a binary profile.
-- Add OpenTelemetry span labels to Pyroscope samples for Linux targets that use ARM64 glibc, ARM64 musl, or x86-64 musl.
-- `chronon dump --json` writes the dump as one JSON object per process. The
-  output includes the structured values that `--locals` reads.
+- Python wheels, standalone archives, and `cargo install chronon-profiler` now
+  include `chronon-query`. Run `chronon-query summary profile.bin` for a JSON
+  summary, or use `top`, `timeline`, `diff`, and `sql` to explore the recording.
+- `chronon dump --json` writes one JSON object per process, one per line.
+  Add `--locals` to inspect arguments, container items, and object attributes
+  as structured values.
+- JSON dumps and the Rust API now identify whether a native offset is
+  relative to the module or the function if Chronon can determine the origin.
+- On Linux, `chronon run --otel-context` can now add OpenTelemetry span labels
+  to Pyroscope samples on ARM64 with glibc or musl and on x86-64 with musl.
 
 ### Changed
 
-- On Linux, `chronon run --perf` reduces the cost of recording repeated
-  stacks by reusing common caller frames and skipping hash lookups for
-  consecutive stack nodes.
+- The guides now use `uv` for installation and include diagrams of capture
+  and replay. The Gecko examples explain when to use `--mode all` for a
+  binary recording that you plan to replay in Firefox Profiler.
+- `chronon replay --help` lists all output formats. The CLI reference shows
+  how to replay multiple files and when directories require `--merge`.
+
+### Performance
+
+- Chronon spends less time finding source lines in long Python functions
+  and locating bytecode on free-threaded Python.
+- On Linux, Chronon checks thread states faster and spends less time
+  resolving native stacks that cross several shared libraries.
+- Chronon records repeated stacks faster in binary profiles and with
+  `chronon run --perf` on Linux. It also resolves JIT symbols faster.
+- Gecko and Speedscope recordings need fewer disk writes when profiling
+  many threads.
+- Chronon replays and indexes binary profiles faster when stacks repeat,
+  even when several threads take turns running.
 
 ### Fixed
 
-- `chronon-query sql` accepts queries that put a newline or tab after the
-  leading `SELECT` or `WITH`. It previously rejected them as not read-only.
-- On Linux, Chronon now delivers real-time signals during profiling. A missed
-  signal could cause a multithreaded program to hang in `setgid()`.
-- On Linux, Chronon could attribute samples in a native function to an unrelated
-  `@plt` symbol when the program stored function pointers in global data.
-- Limit the final wait for perf events to the time left in a timed recording.
-  An idle target could extend a recording by up to 100 ms.
-- Keep tracking a subprocess that still shares its parent's memory when `kcmp`
-  is unavailable (for example under Docker's default seccomp profile), instead
-  of attaching to the parent's interpreter in its place.
-- Correct the Gecko examples and notes that combined `--format gecko` with an
-  explicit non-wall `--mode`.
-- Correct the `chronon replay` help text, which listed only three of its output
-  formats, and its usage line in the CLI reference, which showed a single input.
-- Preserve the source filename and frame locals in dumps of Python files named `~`.
-- Read sets and frozensets on free-threaded CPython 3.13 when the runtime omits
-  the set offsets.
+- On Linux, Chronon now passes real-time signals to the profiled program.
+  A missed signal could cause a multithreaded program to hang in `setgid()`.
+- On Linux, `chronon run --subprocesses` can profile children with
+  `ptrace_scope=1`, the Ubuntu default. The `--blocking`, `--native`,
+  `--native-only`, and `--syscalls` options still need extra privileges.
+- On Linux, `--subprocesses` no longer records the parent in place of a child
+  that still shares its parent's memory. This also applies inside Docker
+  with the default security settings.
+- Linux native profiles no longer label unrelated functions with `@plt`
+  names when a program stores function pointers in global variables.
+- On Linux, `chronon run --perf` no longer waits up to 100 ms past the
+  requested duration when the target is idle.
+- `--control` leaves existing regular files and symbolic links intact.
+  Chronon can still replace a named pipe or socket.
+- Firefox Profiler now shows the start and end of a run of identical
+  samples. A long idle period could make a short call look much longer.
+  A selection that excludes both endpoints still misses those samples.
+- `chronon dump` preserves filenames and local variables for Python files
+  named `~`. On free-threaded CPython 3.13, `--locals` can now read sets
+  and frozensets that were previously unavailable.
+- `chronon-query timeline` counts only samples within `--from` and `--to`,
+  even when a boundary falls inside a bucket, as in `--bucket 2s --from 1s`.
 - `chronon-query diff` rounds `delta_percent_points` to two decimal places.
-- Preserve a regular file or symlink at a `--control` path. Existing FIFOs and
-  sockets can be replaced.
-- `chronon run --subprocesses` profiles child processes on Linux when
-  `ptrace_scope` is 1, the default on Ubuntu. Every child failed with
-  `attach failed: permission denied`. `--blocking`, `--native`, `--native-only`,
-  and `--syscalls` still need more privileges there.
-- On Linux, `--subprocesses` could profile the parent in place of a Python child
-  that had not called `exec` yet. Chronon now waits for the `exec`.
-- `chronon-query timeline` counted samples outside `--from` and `--to` when the
-  bucket width was a whole number of seconds and a whole-second bound fell
-  inside a bucket, for example `--bucket 2s --from 1s`.
+- `chronon-query sql` accepts a newline or tab after `SELECT` or `WITH`.
 
 ## 0.17.1 - 2026-11-26
 
