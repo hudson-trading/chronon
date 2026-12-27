@@ -1,0 +1,169 @@
+name: Chronon 0.18.0 published packages
+on:
+  push:
+    branches: [verify/release-0.18.0]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  AUDIT: ${{ github.workspace }}/.github/release-audit
+
+jobs:
+  archive:
+    name: Archive on ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu}
+          - {runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl}
+          - {runner: macos-15, target: aarch64-apple-darwin}
+          - {runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu}
+          - {runner: ubuntu-24.04, target: x86_64-unknown-linux-musl}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.15'
+      - name: Verify the published archive and both commands
+        working-directory: ${{ runner.temp }}
+        run: |
+          uname -a
+          arch=$(uname -m)
+          [[ "${arch/arm64/aarch64}" == "${TARGET%%-*}" ]]
+          archive="chronon-profiler-$TARGET.tar.gz"
+          curl -fsSL --retry 3 "https://github.com/hudson-trading/chronon/releases/download/v0.18.0/$archive" -o "$archive"
+          grep -F "*$archive" "$AUDIT/sha256.sum" > "$archive.sha256"
+          python "$GITHUB_WORKSPACE/scripts/verify_release_archive.py" --archive "$archive" --version 0.18.0
+          tar -xzf "$archive"
+          echo "BIN=$RUNNER_TEMP/chronon-profiler-$TARGET" >> "$GITHUB_ENV"
+      - name: Prepare the macOS interpreter
+        if: runner.os == 'macOS'
+        run: scripts/codesign_macos_python.sh "$(command -v python)"
+      - name: Capture, attach, dump, export, merge and query
+        run: |
+          flags=()
+          if [[ "$RUNNER_OS" == Linux ]]; then flags+=(--perf); fi
+          sudo -n "$(command -v python)" "$AUDIT/smoke_cli.py" "$BIN/chronon" "$RUNNER_TEMP/profiles" "${flags[@]}"
+          sudo -n "$(command -v python)" "$AUDIT/queries.py" "$BIN/chronon-query" "$RUNNER_TEMP/profiles/python-capture.bin"
+      - name: Run all release workloads on the published programs
+        if: always() && env.BIN != ''
+        run: |
+          sudo -n "$(command -v python)" scripts/train_release_pgo.py "$BIN/chronon" "$RUNNER_TEMP/workloads"
+          cat "$RUNNER_TEMP/workloads/summary.json"
+
+  wheel:
+    name: PyPI on ${{ matrix.os }} / ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, macos-15, ubuntu-24.04]
+        python: ['3.15t', '3.15', '3.14t', '3.14', '3.13', '3.12']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: ${{ matrix.python }}
+          allow-prereleases: true
+      - name: Install from PyPI in a clean environment
+        working-directory: ${{ runner.temp }}
+        run: |
+          uname -a
+          python -VV
+          python -c 'import sys,sysconfig; assert f"{sys.version_info.major}.{sys.version_info.minor}" + ("t" if sysconfig.get_config_var("Py_GIL_DISABLED") else "") == "${{ matrix.python }}"'
+          python -m venv wheel
+          source wheel/bin/activate
+          python -m pip install --only-binary=chronon-profiler 'chronon-profiler[jupyter]==0.18.0' 'pytest==9.1.1'
+          python -m pip check
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            "$GITHUB_WORKSPACE/scripts/codesign_macos_python.sh" "$(command -v python)"
+          fi
+          python "$GITHUB_WORKSPACE/scripts/verify_installed_wheel.py"
+          python "$AUDIT/queries.py" "$(command -v chronon-query)"
+      - name: Exercise the installed Python API
+        if: matrix.python != '3.12'
+        working-directory: ${{ runner.temp }}
+        run: |
+          source wheel/bin/activate
+          sudo -n env PATH="$(rustc --print sysroot)/bin:$PATH" "$VIRTUAL_ENV/bin/python" -m pytest -p no:cacheprovider --import-mode=importlib "$GITHUB_WORKSPACE/python/tests" -q -ra
+
+  cargo:
+    name: crates.io on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, ubuntu-24.04]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+      - name: Install both commands from the registry
+        working-directory: ${{ runner.temp }}
+        run: |
+          uname -a
+          cargo install --locked --version '=0.18.0' chronon-profiler --root "$RUNNER_TEMP/cli"
+          sudo -n "$(command -v python)" "$AUDIT/smoke_cli.py" "$RUNNER_TEMP/cli/bin/chronon" "$RUNNER_TEMP/profiles" --perf
+          sudo -n "$(command -v python)" "$AUDIT/queries.py" "$RUNNER_TEMP/cli/bin/chronon-query" "$RUNNER_TEMP/profiles/python-capture.bin"
+      - name: Use the nine public crates from a separate Rust project
+        if: always()
+        working-directory: ${{ runner.temp }}
+        run: |
+          cp -r "$GITHUB_WORKSPACE/.github/release-consumer" consumer
+          cd consumer
+          export CHRONON_TEST_PYTHON="$(command -v python)"
+          cargo test
+          cargo test --locked --features full
+          cargo tree --locked --depth 1
+
+  source:
+    name: Published source on Linux ARM64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+      - name: Build and use the PyPI source distribution
+        working-directory: ${{ runner.temp }}
+        run: |
+          uname -a
+          python -m venv source
+          source source/bin/activate
+          python -m pip install --no-cache-dir --no-binary=chronon-profiler 'chronon-profiler[jupyter]==0.18.0'
+          python "$GITHUB_WORKSPACE/scripts/verify_installed_wheel.py"
+          python "$AUDIT/queries.py" "$(command -v chronon-query)"
+      - name: Build the GitHub source archive and exercise both commands
+        if: always()
+        working-directory: ${{ runner.temp }}
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+        run: |
+          curl -fsSL --retry 3 https://github.com/hudson-trading/chronon/releases/download/v0.18.0/source.tar.gz -o source.tar.gz
+          grep -F '*source.tar.gz' "$AUDIT/sha256.sum" | sha256sum --check
+          tar -xzf source.tar.gz
+          cd chronon-profiler-0.18.0
+          cargo build --locked -p chronon-profiler --bins
+          sudo -n "$(command -v python)" "$AUDIT/smoke_cli.py" target/debug/chronon "$RUNNER_TEMP/profiles" --perf
+          sudo -n "$(command -v python)" "$AUDIT/queries.py" target/debug/chronon-query "$RUNNER_TEMP/profiles/python-capture.bin"
