@@ -1,21 +1,25 @@
+---
+description: "Why chronon dump --locals captures values first and formats them afterwards."
+---
+
 # Locals Renderer Design Note
 
-What this PR is trying to do is make `chronon dump --locals` actually useful in real debugging conditions, not just in toy examples. The objective is to show local values from live processes and core files without executing target code. We do not get values from unwind, we get pointers. So the real problem is: take raw `PyObject*` pointers from remote memory and produce readable output safely, even when memory is partial, stale, recursive, or huge.
+This note explains why `chronon dump --locals` captures values first and formats them later. The feature shows local values from live processes and core files without executing target code. A frame gives Chronon pointers instead of values, so the problem is to turn raw `PyObject*` pointers from remote memory into readable output, even when that memory is partial, stale, recursive, or huge. [Local variable inspection](internals/locals.md) describes the current implementation and its limits.
 
-The data path starts with frame locals extraction. For each non-synthetic Python frame, we read local names from `localsplusnames` on the code object and read slot pointers from `localsplus` on the frame. That gives us `name -> pointer` bindings and preserves argument vs local classification by slot index. At that stage we still have no rendered values, only addresses.
+The data path starts with frame locals extraction. For each Python frame, except markers such as `<GC>` that Chronon adds to the stack itself, it reads local names from `co_localsplusnames` on the code object and slot pointers from `localsplus` on the frame. That gives `name -> pointer` bindings. The slot index shows which names are arguments. Module and class frames keep their variables in a namespace dictionary, so Chronon reads that dictionary instead.
 
-The core design choice is splitting rendering into two phases: planning and formatting. This is deliberate, and it is the center of the implementation.
+The core design choice is to split the work into two phases, capture and formatting.
 
-In the planning phase, we walk from a root pointer and build a bounded object graph. Nodes are object addresses with summaries. Edges represent container relationships (item edges or dict key/value edges). This phase enforces hard quotas for depth, node count, edge count, per-container fanout, and total char budget. If we hit limits or remote reads fail, we mark truncation and stop expanding that branch.
+The capture phase walks from a root pointer and builds a bounded table of owned values. Each record is a scalar or a container whose children are other records in the table. Every appearance of an object gets its own record. This phase enforces limits on depth, on items per container, on the number of records, and on the memory and work it can use. If it reaches a limit or a remote read fails, it marks the value as incomplete and stops expanding that branch.
 
-In the formatting phase, we turn that planned graph into Python-like text. Because structure is already decided, formatting is deterministic: no surprise expansion decisions in the middle of string building, no repeated structural pointer-chasing, and consistent truncation (`...`) and recursion markers (`<recursion>`).
+The formatting phase turns that table into Python-like text. It cannot read target memory. It decides layout, escapes, and truncation (`...`), and it shows recursion markers (`<recursion>`) that the capture recorded. The same captured value always produces the same text for a given width and color setting.
 
-Why not gather and render in one recursive pass? Because one-pass recursion mixes structural exploration with string assembly, and that creates unstable behavior under budget pressure and bad memory. One early deep branch can eat the entire budget and starve siblings. Mid-render read failures leave awkward partial-state logic. Shared/cyclic graphs push you into ad-hoc memoization inside the formatter anyway. You end up with output that is order-sensitive, harder to reason about, and harder to keep bounded.
+A single recursive pass would mix structural exploration with string assembly, and that behaves badly under a limited budget or bad memory. One deep early branch can consume the whole budget before its siblings are read. A read failure in the middle of formatting leaves partial output to repair. Shared and cyclic objects need extra bookkeeping inside the formatter.
 
-Why BFS-style planning instead of DFS-style planning? For this use case, we want useful summaries under tight budgets. BFS preserves top-level signal across siblings and gives a better “shape first” view of containers. DFS tends to tunnel into the first branch and can spend budget before you see peer items, which is usually worse for triage output.
+Capture is breadth-first because useful summaries under a tight budget need the outer shape of a container first. Breadth-first order reads the top-level items before it expands any of them. Depth-first order can spend the budget inside the first item before it reaches the others.
 
-The split also improves correctness and maintainability. Traversal logic and CPython layout handling stay isolated from presentation. We can test structural invariants separately from rendering style. We can change formatter policy later without touching pointer-chasing code. This matters because dict/set/unicode internals are version/layout-sensitive, and we want that complexity contained in traversal/read modules, not scattered through display code.
+The split also keeps CPython layout handling away from presentation. The layouts of dictionaries, sets, and strings depend on the Python version, and that code stays in the capture modules. Each phase can be tested and changed on its own. The cost is that capture must decide what to copy without knowing how much of it will fit on the line, so it can read values that the formatter then truncates.
 
-Safety-wise, the renderer assumes remote memory is hostile. Reads are bounded. Arithmetic is overflow-checked. Container scans skip invalid/deleted/tombstone entries. Unknown types degrade to stable pointer reprs instead of guessing. Failure mode is intentionally “bounded partial output,” not “try forever” and not “crash trying.”
+Capture treats remote memory as untrusted. Reads are bounded, and address arithmetic is checked for overflow. Container scans skip deleted entries. Unknown types appear as their type name and address. When something fails, the result is bounded partial output.
 
-So the right framing for this PR is: `--locals` is the user-facing feature, but the main technical asset is a bounded remote object graph renderer that converts raw CPython pointers into deterministic debug output under hard constraints.
+For the exact limits and the markers in the output, see [Local Variable Inspection](internals/locals.md). To use the feature, see [How to inspect local variables](guide/how-to.md#how-to-inspect-local-variables).

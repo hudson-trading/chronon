@@ -1,44 +1,94 @@
+---
+description: "Capture, stream, and analyze profiles from Python scripts, tests, CI jobs, and notebooks."
+---
+
+<div class="chr-dawn chr-dawn--noon" markdown>
+
 # Python API
 
-Chronon's Python package lets you capture and analyze profiles from Python code.
-Your scripts can attach to processes, collect samples, load profiles, and query time estimates.
-Use the API in scripts, test harnesses, CI jobs, or Jupyter notebooks.
+</div>
+
+Chronon's Python package captures and analyzes profiles from your own code. A
+script can attach to a running process, collect samples, load a saved profile,
+and work out where the time went. You can use it in scripts, test suites, CI
+jobs, and Jupyter notebooks.
 
 ```python
 import chronon
 ```
 
-Capture functions are available through `chronon`.
-Classes and enumerations are available through `chronon.types`.
-For example, use `chronon.types.Profiler` for live samples.
+Functions such as `chronon.profile_process()` live in the top-level package.
+Classes and enumerations live in `chronon.types`, for example
+`chronon.types.Profiler`.
 
 
-## Why use the Python API instead of the CLI?
+## What's in this section
 
-The CLI is the fastest path from "I wonder what is slow" to a flamegraph.
-The Python API is for situations where you need more control:
+<div class="chr-cards" markdown>
 
-- **Automated workflows**: profiling a subprocess in a test suite,
-  CI pipeline, or benchmark harness where you want to collect, analyze,
-  and assert on results without shell commands.
-- **Custom analysis**: the CLI produces flamegraphs and exports. The
-  Python API gives you raw per-sample, per-line, and per-opcode timing
-  data so you can build your own reports, comparisons, or regressions.
-- **Live monitoring**: `stream_process()` and `Profiler` let you
-  observe thread state in real time, build watchdogs, or integrate
-  profiling into custom dashboards.
-- **Notebook integration**: profile a cell and see an inline heatmap
-  inside Jupyter.
+- **[Tutorial](tutorial.md)**
+
+    Profile a small program, find its slowest lines, and watch it run live, all
+    from one script. Start here if you are new to the API.
+
+- **[How-To Guides](how-to.md)**
+
+    Recipes for specific goals, such as finding slow lines, diagnosing GIL
+    contention, taking snapshots, comparing profiles, and running in CI.
+
+- **[Concepts](concepts.md)**
+
+    How the API is designed, what samples and frames are, how self time differs
+    from cumulative time, and what each capture mode keeps.
+
+- **[API Reference](reference.md)**
+
+    Every function, class, and enumeration, with signatures, defaults, and
+    exceptions.
+
+- **[Jupyter Integration](jupyter.md)**
+
+    The `%%profile` cell magic, which shows a heatmap of your code below the
+    cell.
+
+</div>
+
+
+## When to use the Python API {#why-use-the-python-api-instead-of-the-cli}
+
+The CLI is the fastest path from "I wonder what is slow" to a flamegraph. The
+Python API is for the cases where you want to act on the result in code:
+
+- **Automated workflows**: Profile a subprocess in a test suite, CI pipeline, or
+  benchmark, and assert on the result without shell commands.
+- **Custom analysis**: Read every sample, line, and opcode, and build your own
+  reports, comparisons, or regression checks.
+- **Live monitoring**: Watch thread state while a process runs, to build a
+  watchdog or feed a dashboard.
+- **Notebooks**: Profile a cell and read the heatmap below it.
 
 
 ## The three layers of the API
 
-The Python API has three distinct layers that match three different
-profiling workflows.
+The layers differ in who decides when to sample and where the samples go:
+
+| Layer | Entry point | Samples go to | Use it to |
+|-------|-------------|---------------|-----------|
+| Batch | `profile_process()` | a file | investigate performance after the run |
+| Streaming | `stream_process()` | your loop, as they arrive | monitor a process over time |
+| Live | `types.Profiler` | your code, once per call | look at a process when you choose |
+
+The following examples use `12345` as the process ID. Replace it with the ID of
+a running Python process.
 
 ### Batch: profile now, analyze later
 
+This example samples a process for 10 seconds and prints the five lines of
+`my_module.py` that used the most CPU time:
+
 ```python
+from collections import Counter
+
 import chronon
 
 # Attach, sample for 10 seconds, write a binary file
@@ -50,12 +100,10 @@ job = chronon.profile_process(
 )
 result = job.wait(timeout=30.0)
 
-# Load the file and iterate over samples
+# Load the file and add up the time per line
 profile = chronon.read_profile("profile.bin")
-from collections import Counter
-line_times = Counter()
 interval_us = profile.sample_interval_us
-assert interval_us is not None
+line_times = Counter()
 for sample in profile:
     if len(sample) == 0:
         continue
@@ -67,17 +115,20 @@ for line, time_us in line_times.most_common(5):
     print(f"  line {line}: {time_us / 1000:.1f}ms self")
 ```
 
-`profile_process()` launches a background sampling thread and returns a
-`ProfileProcessJob` immediately. Call `wait()` to block until sampling
-finishes. `read_profile()` loads the binary file into a `Profile` object
-that you can iterate over to build custom aggregations. For long-running
-sessions, call `job.snapshot()` to capture point-in-time checkpoints
-while capture continues.
+`profile_process()` samples in a background thread and returns a job as soon as
+it has attached. `wait()` blocks until the capture ends. During a long capture,
+`job.snapshot()` saves the samples collected so far while the job continues.
 
-This is the workflow for performance investigations: collect a complete
-profile, then slice it any way you want.
+`read_profile()` loads the file, and you can then go through the same samples as
+often as you like, each time with a different question.
+
+To profile the program that is running the code, use
+[`profile_self()`](reference.md#chronon.profile_self) in a `with` block.
 
 ### Streaming: observe threads in real time
+
+This example prints what each thread is doing, 1,000 times per second for 5
+seconds:
 
 ```python
 import chronon
@@ -89,13 +140,12 @@ with chronon.stream_process(pid=12345, duration_secs=5.0) as records:
             print(f"Thread {thread.id}: {top}")
 ```
 
-`stream_process()` yields `SampleRecord` objects as they are collected.
-Each record contains one tick's worth of thread snapshots with status
-flags and call stacks. The selected mode determines which flags Chronon collects.
-Use this for monitoring dashboards, watchdogs,
-and real-time diagnostics.
+Each `SampleRecord` holds one sampling pass over the process: the call stack and
+state flags of every thread at that moment. No file is involved.
 
 ### Live: single-shot sampling
+
+This example looks at the process once:
 
 ```python
 import chronon
@@ -108,39 +158,13 @@ for thread in threads:
     print(f"Thread {thread.id}: {top}")
 ```
 
-`Profiler` attaches once and stays attached. Each call to `sample()`
-takes a single snapshot and returns a list of `ThreadSnapshot` objects.
-There is no file, no loop, no duration. You control the sampling
-cadence and do whatever you want with each snapshot.
-
-For a deeper discussion of how these layers relate and when to choose
-each one, see [Concepts](concepts.md).
+A `Profiler` attaches once and stays attached, and each call to `sample()` takes
+one sampling pass. You decide when to call it: on a timer, when a request is
+slow, or when a health check fails.
 
 
-## What's in this section
+## Next steps
 
-This section follows the [Diataxis](https://diataxis.fr/) framework.
-Each page has a different purpose:
-
-- **[Tutorial](tutorial.md)**: A hands-on, start-to-finish walkthrough.
-  You will profile a real program, load the results, drill into samples
-  and frames, find where time goes, check runtime statistics, and stream
-  live data. Start here if you are new to the Python API.
-
-- **[How-To Guides](how-to.md)**: Task-oriented recipes. Each one
-  addresses a specific goal, such as subprocess capture, session snapshots, slow lines, or GIL contention.
-  Other recipes cover profile comparisons, stack export, live data, and CI integration.
-  Select the recipe that matches your task.
-
-- **[Concepts](concepts.md)**: Explanations of the API layers, samples, frames, and cumulative and self time.
-  This page also explains capture modes, the binary format, native stacks, and the relationship between the API and CLI.
-
-- **[API Reference](reference.md)**: Complete reference for every public
-  class, function, enum, and type in `chronon`. Includes signatures,
-  parameter tables, return types, and descriptions. Covers
-  `profile_process`, `stream_process`, `Profiler`, `Profile`, and all
-  data types.
-
-- **[Jupyter Integration](jupyter.md)**: How to use the `%%profile`
-  cell magic to profile notebook cells and view interactive heatmap
-  visualizations inline.
+Follow the [Tutorial](tutorial.md) for a complete example with real output, or
+read [Concepts](concepts.md#the-three-layer-api) for more on how to
+choose a layer.

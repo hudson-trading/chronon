@@ -1,0 +1,232 @@
+/* The changelog page. changelog.js builds every .cl-* from the list of changes, so
+   nothing here needs an update for a new release. */
+
+/* ----------------------------------------------------- Kinds of change */
+
+.chr-log {
+  --added: #bc9f4f;
+  --changed: #6f7fae;
+  --performance: #b0623f;
+  --fixed: #a9b1c4;
+
+  /* Any other heading in CHANGELOG.md. */
+  --kind: #8f8578;
+}
+
+@media screen {
+  [data-md-color-scheme="slate"] .chr-log {
+    --added: #eccc65;
+    --changed: #7d8cc0;
+    --performance: #d98d66;
+    --fixed: #46536f;
+  }
+}
+
+[data-kind="Added"] { --kind: var(--added); }
+[data-kind="Changed"] { --kind: var(--changed); }
+[data-kind="Performance"] { --kind: var(--performance); }
+[data-kind="Fixed"] { --kind: var(--fixed); }
+
+/* The square before the name of a kind. */
+.cl-filter button:not([value="All"])::before,
+.cl-block h3::before {
+  content: "";
+  display: inline-block;
+  background: var(--kind);
+}
+
+/* --------------------------------------------------------------- Chart */
+
+/* The chart, the two versions at its ends, and the buttons. */
+.cl-head {
+  margin: 2rem 0 1.4rem;
+}
+
+/* One ray for each release: new things above the line, fixes below. */
+.md-typeset ol.cl-chart {
+  display: flex;
+  margin: 0;
+  list-style: none;
+}
+
+.md-typeset ol.cl-chart > li {
+  flex: 1;
+  margin: 0;
+}
+
+.md-typeset .cl-chart a {
+  display: grid;
+  grid-template-rows: var(--rows);
+  row-gap: 1px;
+  border-radius: .15rem;
+}
+
+.cl-chart a:is(:hover, :focus-visible) {
+  background: var(--chr-accent-soft);
+}
+
+.cl-side {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+}
+
+/* The second side of a ray, below the line. */
+.cl-side + .cl-side {
+  flex-direction: column;
+  box-shadow: 0 -1px var(--chr-accent-border);
+}
+
+.cl-side i {
+  width: min(.55rem, 70%);
+  border: 0 solid transparent;
+  border-top-width: 1px;
+  background: var(--kind) padding-box;
+  transition: opacity .2s;
+}
+
+.cl-side + .cl-side i {
+  border-width: 0 0 1px;
+}
+
+.cl-side .is-dim {
+  opacity: .15;
+}
+
+.cl-ends {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 1rem;
+  text-align: center;
+  margin-top: .3rem;
+  color: var(--md-default-fg-color--light);
+  font-size: .65rem;
+}
+
+@media (max-width: 44.984375em) {
+  .cl-ends {
+    grid-template-columns: 1fr 2fr 1fr;
+  }
+}
+
+.cl-ends :first-child {
+  text-align: left;
+}
+
+.cl-ends :last-child {
+  text-align: right;
+}
+
+/* ------------------------------------------------------------- Buttons */
+
+.cl-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-top: 1rem;
+}
+
+.cl-filter button {
+  padding: .25rem .65rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 1rem;
+  color: var(--md-default-fg-color);
+  font: inherit;
+  font-size: .68rem;
+  cursor: pointer;
+}
+
+.cl-filter button:not([value="All"])::before {
+  width: .45rem;
+  height: .45rem;
+  margin-right: .4rem;
+  vertical-align: .02rem;
+}
+
+.cl-filter span {
+  margin-left: .4rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.cl-filter button:hover,
+.cl-filter button[aria-pressed="true"] {
+  border-color: var(--chr-accent-border);
+  background: var(--chr-accent-soft);
+}
+
+.cl-filter button:focus-visible {
+  outline: 2px solid var(--chr-accent);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------ Releases */
+
+/* The releases hang on one line, each with a small sun. eclipse.css draws the sun,
+   and .cl-release::before puts it on the line. */
+.cl-release {
+  position: relative;
+  padding: 0 0 1.6rem 1.7rem;
+  border-left: 1px solid var(--chr-accent-border);
+}
+
+.cl-release:last-child {
+  border-left-color: transparent;
+}
+
+/* The line starts at the first sun. */
+.cl-head + .cl-release {
+  border-image: linear-gradient(transparent .75rem, var(--chr-accent-border) .75rem) 1;
+}
+
+.cl-release::before {
+  background: var(--md-default-bg-color);
+  top: .45rem;
+  left: calc(-.3rem - .5px);
+}
+
+.md-typeset .cl-release > h2::before {
+  content: none;
+}
+
+.md-typeset .cl-release > h2 {
+  margin: 0 0 .8rem;
+  padding-left: 0;
+  font-size: 1.5rem;
+  line-height: 1.5rem;
+}
+
+.cl-release time {
+  margin-left: .5rem;
+  color: var(--md-default-fg-color--light);
+  font-size: .72rem;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.md-typeset .cl-block h3 {
+  margin: 1.1rem 0 .4rem;
+  font-size: .8rem;
+}
+
+.cl-block h3::before {
+  width: .5rem;
+  height: .5rem;
+  margin-right: .45rem;
+  vertical-align: .04rem;
+}
+
+.md-typeset .cl-block li {
+  margin-bottom: .45rem;
+}
+
+/* --------------------------------------------------------------- Menus */
+
+.md-nav__link time {
+  margin-left: .2rem;
+  opacity: .7;
+}
+
+/* "Added" and "Fixed" under each release only make the contents long. */
+body:has(.chr-log) .md-sidebar--secondary .md-nav__item .md-nav {
+  display: none;
+}

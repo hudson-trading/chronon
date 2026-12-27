@@ -1,41 +1,51 @@
+---
+title: "Tutorial: Profile a Python Program"
+description: "Profile a small Python program, read its flamegraph, attach to a running process, and inspect it with a stack dump."
+---
+
 # Tutorial
 
-A practical introduction to Chronon.
-Install Chronon and capture your first profile.
-Then read the flamegraph, try CPU mode, attach to a process, and inspect a stack dump.
-Start here if you are new to Chronon.
+In this tutorial you profile a small signal-processing program, read its
+flamegraph, and find the function worth optimizing. Then you attach to a program
+that is already running, separate its waiting from its computing, and look inside
+it with a stack dump. You need no earlier experience with profilers.
 
 !!! info "Prerequisites"
 
-    This tutorial uses uv to set up CPython 3.14.
-    On Linux, ensure you have ptrace permissions. See
+    This tutorial uses uv to set up CPython 3.14. Linux and macOS both restrict
+    access to another process's memory. If Chronon reports a permission error, see
     [How to set up platform permissions](how-to.md#how-to-set-up-platform-permissions).
 
 
 ## Installation
 
-[Install uv](https://docs.astral.sh/uv/getting-started/installation/), then
-create a project for the tutorial. The example uses NumPy to process a signal.
+[Install uv](https://docs.astral.sh/uv/getting-started/installation/), then create a
+project for the tutorial. The example program uses NumPy, so add it as well:
 
 ```bash
 uv init --bare --python 3.14 chronon-tutorial
 cd chronon-tutorial
 uv add chronon-profiler numpy
 source .venv/bin/activate
-chronon --help
 ```
 
-Run the remaining commands in the same terminal so that `chronon` and
-`python3` use the project environment.
+Run the rest of the tutorial in this terminal, so that `chronon` and `python3` come
+from the project. Check that the command works:
+
+```bash
+chronon --version
+```
+
+Chronon prints its version, such as `chronon 0.17.1`.
 
 For prebuilt archives, Cargo, and source builds, see the
 [installation guide](https://github.com/hudson-trading/chronon#installation).
-To read binary profiles as JSON, see [chronon-query](llm-support.md).
 
 
 ## Your first profile
 
-Save this program as `first_profile.py` in the `chronon-tutorial` directory.
+The program generates a noisy signal, smooths it, and computes its spectrum, three
+times over. Save it as `first_profile.py` in the `chronon-tutorial` directory:
 
 ```python
 # first_profile.py
@@ -68,191 +78,375 @@ if __name__ == "__main__":
         run_analysis()
 ```
 
-Profile it:
+Put `chronon run --` in front of the command that you would normally type:
 
-=== "Launch a command (most common)"
+```bash
+chronon run -- python3 first_profile.py
+```
 
-    ```bash
-    chronon run -- python3 first_profile.py
-    ```
-
-=== "Attach to an existing process"
-
-    ```bash
-    chronon run --pid 12345 --duration 30
-    ```
-
-This capture does not need code changes or decorators.
-
-Chronon launches the script, attaches to it, and begins sampling:
+Chronon starts the script, takes snapshots of it until it exits, and writes the result:
 
 ```
 ● Running: python3 first_profile.py
-● Attaching to process 97543...
+● Attaching to process 2606418...
 ● Profiling (Ctrl-C to stop)...
 
-● Collected 150 sample records in 1.5s
+● Collected 194 sample records in 2.0s
 ● Writing to profile.svg...
 ● Wrote profile to profile.svg
 ```
 
-The output tells you:
+Each sample record is a snapshot of one thread's call stack: the function that
+is executing, the function that called it, and so on up to the start of the
+program. Chronon recorded 194 of them in 2.0 seconds, which matches the default
+rate of 100 per second. Your process ID, sample count, and duration will differ.
 
-- **150 sample records** describe snapshots of the call stack.
-- The result is an SVG flamegraph.
-
-Sample counts and duration depend on your machine and workload.
-
-Pass `--show-stats` for detailed capture statistics.
-The output reports sample attempts, failures, failure percentage, and error categories.
-
-!!! tip "Fast sanity check"
-
-    A successful first run shows attach/start messages, a non-zero
-    sample count, and a written output file.
-    If sample count is near zero, increase runtime or profile during active work.
+If your sample count is close to zero, the program ended too soon. Give it more
+work, for example with a larger `range` in the last lines.
 
 
 ## Reading the flamegraph
 
-Open the SVG in your browser. You will see nested rectangles that represent
-the call stack, with width proportional to the number of samples:
+Open `profile.svg` in your browser. Each rectangle is a function, labeled with the
+file and line that it was executing. It sits on top of the function that called it,
+and its width is its share of the samples:
 
 <div class="flamegraph-embed">
   <object class="flamegraph-svg" type="image/svg+xml" data="../../images/getting_started.svg"
           aria-label="Getting started flamegraph">
     <img src="../images/getting_started.svg" alt="Getting started flamegraph" />
   </object>
-  <div class="caption">Getting started - hover to inspect, click to zoom, Ctrl+F to search</div>
+  <div class="caption">One run of the script. Hover over a rectangle to see its full name.</div>
 </div>
 
-In this example, `generate_signal`, `smooth`, and `compute_spectrum`
-each account for a significant share of samples. The width of a rectangle
-tells you how much time that function consumed (directly or through functions
-it called).
+Read the graph from the bottom up. `all` is the whole capture, and `<module>` is the
+script itself. It calls `run_analysis`, which calls `generate_signal`, `smooth`, and
+`compute_spectrum`. `run_analysis` has three rectangles because each source line gets
+its own: lines 21, 22, and 23 make the three calls. The time of `run_analysis` is the
+three widths together.
 
-You can:
+<figure class="chr-fig">
+<svg viewBox="0 0 420 204" role="img" aria-labelledby="three-calls-title three-calls-desc">
+  <title id="three-calls-title">Three calls in run_analysis give three rectangles</title>
+  <desc id="three-calls-desc">Above, the calls of run_analysis: generate_signal in line 21, smooth in line 22, and compute_spectrum in line 23. A line joins each call to its own rectangle below, with 58, 87, and 42 samples. Together they are run_analysis, with 187 samples.</desc>
+  <text class="t-mono t-accent t-start" x="160" y="18">21</text>
+  <text class="t-mono t-start" x="184" y="18">generate_signal()</text>
+  <text class="t-mono t-accent t-start" x="160" y="44">22</text>
+  <text class="t-mono t-start" x="184" y="44">smooth(signal)</text>
+  <text class="t-mono t-accent t-start" x="160" y="70">23</text>
+  <text class="t-mono t-start" x="184" y="70">compute_spectrum(cleaned)</text>
+  <path class="fig-line fig-line--accent" d="M152 14 H70 V108 M152 40 H142 V108 M372 66 H382 V108"/>
+  <rect class="fig-box fig-box--accent" x="8" y="108" width="123.3" height="44" rx="3"/>
+  <text class="t-mono" x="69.6" y="126">line 21</text>
+  <text class="t-sm" x="69.6" y="143">58 samples</text>
+  <rect class="fig-box fig-box--accent" x="133.3" y="108" width="186" height="44" rx="3"/>
+  <text class="t-mono" x="226.3" y="126">line 22</text>
+  <text class="t-sm" x="226.3" y="143">87 samples</text>
+  <rect class="fig-box fig-box--accent" x="321.3" y="108" width="90.7" height="44" rx="3"/>
+  <text class="t-mono" x="366.6" y="126">line 23</text>
+  <text class="t-sm" x="366.6" y="143">42 samples</text>
+  <path class="fig-line" d="M8 160 V168 H412 V160"/>
+  <text x="210" y="192"><tspan class="t-mono">run_analysis</tspan>: 187 samples</text>
+</svg>
+<figcaption>Each line that makes a call gets its own rectangle. Add them up for the whole function.</figcaption>
+</figure>
 
-- **Hover** over a rectangle to see function name, file, line number, and
-  sample count.
-- **Click** to zoom into that subtree.
-- **Search** for a function by name.
+The narrow towers at the left are Python importing NumPy. Each rectangle includes the
+time of everything above it.
 
-For a deeper explanation of flamegraph anatomy, see
+<figure class="chr-fig chr-moves">
+<svg viewBox="0 0 420 268" role="img" aria-labelledby="read-flamegraph-title read-flamegraph-desc">
+  <title id="read-flamegraph-title">How to read the flamegraph of first_profile.py</title>
+  <desc id="read-flamegraph-desc">Climb from the bottom: all, module, then the widest run_analysis, smooth and convolve. convolve is the widest rectangle with nothing on top, but it is NumPy's code. The place to start is smooth below it, which is your code.</desc>
+  <rect class="fig-box" x="9" y="234" width="402" height="30" rx="3"/>
+  <text class="t-mono" x="210" y="253">all</text>
+  <rect class="fig-box" x="23.58" y="188" width="387.42" height="42" rx="3"/>
+  <text class="t-mono" x="217.29" y="206">&lt;module&gt;</text>
+  <rect class="fig-box" x="23.58" y="142" width="118.8" height="42" rx="3"/>
+  <rect class="fig-box" x="144.38" y="142" width="179.15" height="42" rx="3"/>
+  <text class="t-mono" x="233.95" y="160">run_analysis</text>
+  <rect class="fig-box" x="325.53" y="142" width="85.47" height="42" rx="3"/>
+  <rect class="fig-box" x="34.01" y="96" width="108.37" height="42" rx="3"/>
+  <rect class="fig-box" x="144.38" y="96" width="179.15" height="42" rx="3"/>
+  <text class="t-mono" x="233.95" y="114">smooth</text>
+  <rect class="fig-box" x="325.53" y="96" width="79.2" height="42" rx="3"/>
+  <rect class="fig-box" x="144.38" y="50" width="179.15" height="42" rx="3"/>
+  <text class="t-mono" x="233.95" y="68">convolve</text>
+  <rect class="fig-box" x="325.53" y="50" width="79.2" height="42" rx="3"/>
+  <rect class="fig-box" x="325.53" y="4" width="79.2" height="42" rx="3"/>
+  <g class="fig-only-1">
+    <rect class="fig-box fig-box--accent" x="23.58" y="188" width="387.42" height="42" rx="3"/>
+  </g>
+  <g class="fig-in-1">
+    <text class="t-sm" x="217.29" y="222">your script</text>
+  </g>
+  <g class="fig-only-2">
+    <rect class="fig-box fig-box--accent" x="144.38" y="142" width="179.15" height="42" rx="3"/>
+    <rect class="fig-box fig-box--accent" x="144.38" y="96" width="179.15" height="42" rx="3"/>
+  </g>
+  <g class="fig-in-2">
+    <text class="t-sm" x="233.95" y="176">follow the widest</text>
+  </g>
+  <g class="fig-in-3">
+    <rect class="fig-box fig-box--accent" x="144.38" y="50" width="179.15" height="42" rx="3"/>
+    <text class="t-sm" x="233.95" y="84">NumPy's code</text>
+    <text x="233.95" y="36">widest, nothing on top</text>
+  </g>
+  <g class="fig-in-4">
+    <rect class="fig-ring" x="145.38" y="97" width="177.15" height="40" rx="2"/>
+    <text class="t-accent" x="233.95" y="130">your code: start here</text>
+  </g>
+</svg>
+<figcaption>Go up to the widest rectangle with nothing on top. Then start with your own function below it.</figcaption>
+</figure>
+
+Now look for the widest rectangle with nothing on top. Here it is `convolve`, which
+belongs to NumPy and has 45% of the samples. To make this program faster, start with
+your own function that calls it, `smooth`. On your machine another function, such as
+`generate_signal`, may come first.
+
+The graph is interactive, both here and in your browser:
+
+- **Hover** over a rectangle to see its function, file, line number, and sample count.
+- **Click** a rectangle to zoom into it. **Reset Zoom** at the top left takes you back.
+- **Search** for a function by name with Ctrl+F.
+
+For more on what the shapes mean, see
 [Concepts: Flamegraphs](concepts.md#flamegraphs).
 
 
 ## Trying CPU mode
 
-By default Chronon uses **wall-clock mode**, which records every sample
-regardless of thread state. To focus on CPU hotspots only, use CPU mode:
+A function can take a long time because it computes or because it waits. By
+default, Chronon uses **wall-clock mode**, which records every sample and so shows
+both. **CPU mode** keeps only the samples in which the thread was using the CPU:
 
 ```bash
-chronon run --mode cpu -- python3 first_profile.py
+chronon run --mode cpu -o cpu.svg -- python3 first_profile.py
 ```
 
-Wall mode shows where elapsed time goes (such as I/O waits and sleeps).
-CPU mode shows where CPU cycles are actually consumed, with all idle time
-filtered out.
+The `-o` option names the output file, so `profile.svg` from the first run is still
+there. Open both. They look much alike, because this script computes from start to
+end and never waits.
 
-If a function is prominent in both wall and CPU profiles, it is a true
-computational hotspot. If it is prominent in wall but absent from CPU, it is
-I/O-bound. See [Concepts: Profiling modes and thread state](concepts.md#profiling-modes-and-thread-state)
-for the full picture.
+That is the mark of a function that computes: it is wide in both graphs. In
+the next section you profile a program for which the two modes disagree.
 
 
 ## Attaching to a running process
 
-Attach by PID to a Python process that is already active.
-Examples include an ETL job, a Jupyter kernel, or a training loop:
+Often the program that you want to profile is already running: a web server, a
+training loop, or a Jupyter kernel. Chronon can attach to it without a restart.
 
-```bash
-chronon run --pid 12345 --duration 30
+To try this, make a program that does not stop. It repeats the same analysis and
+sleeps for a second after each one. Save it as `long_running.py` next to
+`first_profile.py`:
+
+```python
+# long_running.py
+import os
+import time
+
+from first_profile import run_analysis
+
+print(f"PID {os.getpid()}", flush=True)
+while True:
+    run_analysis()
+    time.sleep(1)
 ```
 
-Chronon collects samples for 30 seconds, then writes a flamegraph.
-The default Python capture does not suspend target threads.
-Native capture and `--blocking` suspend target threads during capture.
-Profiler overhead depends on the capture options and sample rate.
+Open a second terminal in the same directory and start it there. It prints its
+process ID (PID) and runs until you stop it:
 
-Press Ctrl+C at any time to stop early. Chronon will finalize the output
-with the samples collected so far.
+```bash
+source .venv/bin/activate
+python3 long_running.py
+```
+
+Back in the first terminal, attach to that process for 10 seconds. Replace `12345`
+with the PID that the script printed:
+
+```bash
+chronon run --pid 12345 --duration 10 -o attached.svg
+```
+
+The script does not notice. By default, Chronon reads the stacks from the
+process's memory and does not stop its threads.
+
+!!! tip "If Chronon cannot attach"
+
+    Many Linux systems let a program inspect only the processes that it started, so
+    `chronon run -- ...` works and `--pid` is refused. See
+    [How to set up platform permissions](how-to.md#how-to-set-up-platform-permissions).
+
+Open `attached.svg`. Beside the familiar functions there is a new `<module>` rectangle
+for line 10 of `long_running.py`, the `time.sleep(1)`, with nothing on top of it. In
+our capture it held 61% of the samples: one analysis takes about 0.6 seconds, and the
+sleep one second.
+
+Now capture the same process in CPU mode:
+
+```bash
+chronon run --pid 12345 --mode cpu --duration 10 -o attached_cpu.svg
+```
+
+The sleep is gone from `attached_cpu.svg`, and `run_analysis` fills its whole width. A
+function that is wide in wall-clock mode and missing in CPU mode is waiting: for I/O,
+for a lock, or, as here, for a timer. A faster algorithm will not help it. See
+[Concepts: Profiling modes and thread
+state](concepts.md#profiling-modes-and-thread-state) for the other modes.
+
+<figure class="chr-fig">
+<svg viewBox="0 0 360 194" role="img" aria-labelledby="wall-and-cpu-title wall-and-cpu-desc">
+  <title id="wall-and-cpu-title">The attached program in wall mode and in CPU mode</title>
+  <desc id="wall-and-cpu-desc">In wall mode, line 10 of the module, which sleeps, has 61% of the width and run_analysis 39%. In CPU mode, the sleep is gone and run_analysis fills the whole width.</desc>
+  <text class="t-title t-start" x="10" y="16">WALL MODE</text>
+  <rect class="fig-box" x="10" y="26" width="205.2" height="38" rx="3"/>
+  <text class="t-mono" x="112.6" y="49">&lt;module&gt;, line 10</text>
+  <rect class="fig-box fig-box--accent" x="217.2" y="26" width="132.8" height="38" rx="3"/>
+  <text class="t-mono" x="283.6" y="49">run_analysis</text>
+  <path class="fig-fill" d="M217.2 68 H350 V122 H10Z"/>
+  <text class="t-sm" x="112.6" y="81">sleeps</text>
+  <text class="t-accent" x="283.6" y="100">computes</text>
+  <text class="t-title t-start" x="10" y="142">CPU MODE</text>
+  <rect class="fig-box fig-box--accent" x="10" y="152" width="340" height="38" rx="3"/>
+  <text class="t-mono" x="180" y="175">run_analysis</text>
+</svg>
+<figcaption>CPU mode leaves out the sleep, so <code>run_analysis</code> gets the whole width.</figcaption>
+</figure>
+
+You can press Ctrl+C at any time to stop a capture early. Chronon writes the
+samples that it has collected so far. Without `--duration`, that is the normal way
+to end a capture of a running process.
+
 
 ## Stack dumps
 
-For a quick snapshot of a process's current activity, use `dump`:
-
-!!! info "When to use `run` vs `dump`"
-
-    Use `run` when you need statistical hotspots over time and output files.
-    Use `dump` when you need an immediate backtrace of current thread state.
+A profile shows where time goes over many samples. When a program seems stuck, one
+question matters more: what is it doing right now? `chronon dump` answers it
+in the terminal. Leave `long_running.py` running and dump it:
 
 ```bash
 chronon dump --pid 12345
 ```
 
-This prints the full call stack of every thread with status badges and
-source context:
+Chronon prints the call stack of every thread. Each function call on the stack is a
+**frame**, shown with its file, line, column, and source code:
 
 ```
-● Stack dump for PID 97626
+● Stack dump for PID 2758916
+  Command line: python3 long_running.py
 
   Interpreter #0
 
-    ◎ Thread 97626 IDLE
-      ├   0 smooth → first_profile.py:50
-      ╰   1 <module> → first_profile.py:65
+    ◎ Thread 2758916 CPU
+      Frame 0  generate_signal @ /home/me/demo/first_profile.py:8:36
+          >  8 |     return np.sin(2 * np.pi * t) + rng.standard_normal(n) * 0.5
+
+      Frame 1  run_analysis @ /home/me/demo/first_profile.py:21:14
+          > 21 |     signal = generate_signal()
+
+      Frame 2  <module> @ /home/me/demo/long_running.py:9:5
+          >  9 |     run_analysis()
 ```
 
-The status badges show each thread's current activity:
+Frame 0 is the function that was executing, and each frame after it is the caller
+of the one before. The `CPU` badge beside the thread shows that it was running. If
+yours shows only `<module>` and an `IDLE` badge, you caught the script asleep. Run the
+command a few more times to catch it in one of its three functions.
 
-| Badge | Meaning |
-|-------|---------|
-| **GIL** | Thread holds the global interpreter lock |
-| **CPU** | OS state indicates CPU activity |
-| **WAIT** | Thread waits to acquire the GIL |
-| **ERR** | Thread has an active exception |
-| **IDLE** | None of the above (sleeping, waiting on I/O, etc.) |
+Several badges refer to the global interpreter lock (GIL), which lets one thread at a
+time run Python code. This thread has no `GIL` badge because NumPy releases the lock
+during long computations. The [CLI Reference](cli-reference.md#output) explains every
+badge.
 
-`dump` is the fastest way to diagnose a stuck or slow process. The dump prints the current stacks in the terminal.
+Add `--locals` to see the values that each function is working with:
 
-!!! tip "Use `--locals` to see local variables in dumps"
+```bash
+chronon dump --pid 12345 --locals
+```
 
-    By default, Chronon only shows function names and source lines.
-    Pass `--locals` to include local variable names and values in each frame.
+Each function now lists its arguments and local variables, and `<module>` its global
+variables. This is the frame of `smooth`:
+
+```
+      Frame 1  smooth @ /home/me/demo/first_profile.py:13:12
+          > 13 |     return np.convolve(signal, kernel, mode="same")
+
+             Arguments: (signal: <numpy.ndarray at 0x789eae362c10>, window: 500)
+
+             Locals:
+               kernel: <numpy.ndarray at 0x789eae30e910>
+```
+
+When you have seen enough, press Ctrl+C in the second terminal to stop the script.
 
 
 ## Choosing an output format
 
-By default Chronon writes an SVG flamegraph. You can choose a different
-format with `--format`:
+A flamegraph adds up the whole run, so it cannot show what happened first and what
+came later. Other formats keep the order of events. Choose one with `--format`:
 
 ```bash
 # Firefox Profiler (timeline, call tree, markers)
-chronon run --pid 12345 --format gecko -o profile.gecko.json
+chronon run --format gecko -o profile.gecko.json -- python3 first_profile.py
 
 # Speedscope (time-ordered and left-heavy views)
-chronon run --pid 12345 --format speedscope -o profile.speedscope.json
+chronon run --format speedscope -o profile.speedscope.json \
+    -- python3 first_profile.py
 
-# Compact binary (fastest capture, replay later)
-chronon run --pid 12345 --format binary -o profile.bin
-
-# Write a local flamegraph and stream the same samples to Pyroscope
-chronon run --pid 12345 --format flamegraph --format pyroscope -o profile.svg
+# Compact binary (convert it later with chronon replay)
+chronon run --format binary -o profile.bin -- python3 first_profile.py
 ```
 
-See [How-To Guides](how-to.md#how-to-output-to-firefox-profiler) for
-step-by-step instructions on each format, or
-[Concepts: Output formats](concepts.md#output-formats) for when to choose
-each one.
+<figure class="chr-fig">
+<svg viewBox="0 0 420 184" role="img" aria-labelledby="time-order-title time-order-desc">
+  <title id="time-order-title">The same samples in time order and added up</title>
+  <desc id="time-order-desc">Above, a run in time order, without the imports: generate_signal, smooth and compute_spectrum, three times. The three smooth blocks have 33, 27 and 28 samples. Below, the flamegraph of the same run, with one smooth block of 88 samples.</desc>
+  <text class="t-title t-start" x="14" y="16">IN ORDER</text>
+  <rect class="fig-box" x="15" y="28" width="40.27" height="40" rx="3"/>
+  <rect class="fig-box fig-box--accent" x="57.27" y="28" width="61.41" height="40" rx="3"/>
+  <text class="t-sm" x="87.97" y="52">smooth</text>
+  <path class="fig-fill" d="M57.27 72 H118.68 L201.31 132 H139.9Z"/>
+  <rect class="fig-box" x="120.69" y="28" width="28.75" height="40" rx="3"/>
+  <rect class="fig-box" x="151.43" y="28" width="38.35" height="40" rx="3"/>
+  <rect class="fig-box fig-box--accent" x="191.78" y="28" width="49.88" height="40" rx="3"/>
+  <text class="t-sm" x="216.72" y="52">smooth</text>
+  <path class="fig-fill" d="M191.78 72 H241.66 L253.19 132 H203.31Z"/>
+  <rect class="fig-box" x="243.67" y="28" width="26.82" height="40" rx="3"/>
+  <rect class="fig-box" x="272.49" y="28" width="40.27" height="40" rx="3"/>
+  <rect class="fig-box fig-box--accent" x="314.76" y="28" width="51.8" height="40" rx="3"/>
+  <text class="t-sm" x="340.66" y="52">smooth</text>
+  <path class="fig-fill" d="M314.76 72 H366.56 L306.99 132 H255.19Z"/>
+  <rect class="fig-box" x="368.57" y="28" width="36.43" height="40" rx="3"/>
+  <text class="t-title t-start" x="14" y="124">ADDED UP</text>
+  <rect class="fig-box" x="15" y="136" width="122.9" height="40" rx="3"/>
+  <text class="t-sm" x="76.45" y="160">generate_signal</text>
+  <rect class="fig-box fig-box--accent" x="139.9" y="136" width="167.1" height="40" rx="3"/>
+  <text x="223.45" y="160.5">smooth</text>
+  <rect class="fig-box" x="309" y="136" width="96" height="40" rx="3"/>
+  <text class="t-sm" x="357" y="160">compute_..</text>
+</svg>
+<figcaption>The flamegraph adds up the three calls of <code>smooth</code>, so it no longer shows when they ran.</figcaption>
+</figure>
+
+Open the first file at [Firefox Profiler](https://profiler.firefox.com/) and the
+second at [Speedscope](https://www.speedscope.app/). The binary file is for
+Chronon itself. It lets you capture once and decide on a format later:
+
+```bash
+chronon replay profile.bin --format speedscope -o replayed.speedscope.json
+```
+
+For help with the choice, see
+[Concepts: Output formats](concepts.md#output-formats).
 
 
 ## Next steps
 
-- **[How-To Guides](how-to.md)**: task-oriented recipes for specific goals,
-  such as runtime control channels for long-running sessions.
-- **[Concepts](concepts.md)**: explanations of profiling modes,
-  flamegraphs, native stacks, control channels, and more.
-- **[CLI Reference](cli-reference.md)**: complete command and option reference.
-- **[Python API](../python-api/index.md)**: programmatic profiling and
-  analysis from Python code.
+- **[How-To Guides](how-to.md)**: recipes for specific goals, such as finding
+  slow imports, following Python calls into C code, or profiling worker processes.
+- **[Concepts](concepts.md)**: what the modes, graphs, and formats mean, and how
+  to choose between them.
+- **[CLI Reference](cli-reference.md)**: every command and option.
+- **[Python API](../python-api/index.md)**: profiling and analysis from Python code.

@@ -10,7 +10,7 @@ def simulate_returns(n_assets=1500, n_days=2000):
 
 
 def compute_risk(returns):
-    """Covariance + SVD  -  hits BLAS dgemm and LAPACK dgesdd."""
+    """Covariance + SVD  -  hits BLAS dsyrk and LAPACK dgesdd."""
     cov = returns.T @ returns / len(returns)
     U, s, Vt = np.linalg.svd(cov)
     return s

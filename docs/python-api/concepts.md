@@ -1,303 +1,412 @@
+---
+title: "Python API Concepts"
+description: "How the Python API is organized, what samples and frames contain, and how self time differs from cumulative time."
+---
+
 # Python API Concepts
 
-This page explains the API layers, data model, and design constraints.
-For a guided introduction, see [Tutorial](tutorial.md).
-For signatures and types, see [API Reference](reference.md).
+This page explains how the Python API is organized, what a sample contains, and
+how to read the numbers in a profile. It then covers the choices you make for
+each capture: the sampling mode, native frames, and opcodes.
+
+For a guided introduction, see the [Tutorial](tutorial.md).
+For signatures and types, see the [API Reference](reference.md).
 
 ---
 
 ## The three-layer API
 
-Chronon exposes three ways to collect and analyze profiling data from
-Python, each designed for a fundamentally different workflow.
+Chronon offers three ways to collect data from Python. They share one capture
+engine, which attaches to the target, reads its memory, and walks its stacks.
+They differ in who controls the sampling loop and where the data goes:
 
-[**`profile_process()`**](reference.md#chronon.profile_process) is the
-batch API. You supply a PID, an output path, and an optional duration.
-It starts a background capture and returns a
-[`ProfileProcessJob`](reference.md#chronon.types.ProfileProcessJob).
-Use that job to poll the capture state, cancel capture, or wait for completion.
+<figure class="chr-fig">
+<svg viewBox="0 0 420 240" role="img" aria-labelledby="sampling-loop-title sampling-loop-desc">
+  <title id="sampling-loop-title">Who runs the sampling loop</title>
+  <desc id="sampling-loop-desc">Three rows. Batch: Chronon runs the loop, and its samples go into profile.bin. Streaming: Chronon runs the loop, and its samples go to your code. Live: your code runs the loop. It calls sample(), and one result comes back.</desc>
+  <text class="t-title t-start" x="4" y="14">BATCH</text>
+  <rect class="fig-box" x="4" y="24" width="130" height="44" rx="4"/>
+  <rect class="fig-box" x="286" y="24" width="130" height="44" rx="4"/>
+  <path class="fig-line fig-line--accent" d="M37.53 40.5 A11 11 0 1 1 28 35 H35.2" marker-end="url(#arrow-accent)"/>
+  <text class="t-start" x="50" y="50.5">Chronon</text>
+  <path class="fig-line" d="M134 46 H284.5" marker-end="url(#arrow)"/>
+  <circle class="fig-dot" cx="162" cy="46" r="5"/>
+  <circle class="fig-dot" cx="192" cy="46" r="5"/>
+  <circle class="fig-dot" cx="222" cy="46" r="5"/>
+  <circle class="fig-dot" cx="252" cy="46" r="5"/>
+  <text class="t-mono" x="351" y="50.5">profile.bin</text>
+  <text class="t-title t-start" x="4" y="98">STREAMING</text>
+  <rect class="fig-box" x="4" y="108" width="130" height="44" rx="4"/>
+  <rect class="fig-box" x="286" y="108" width="130" height="44" rx="4"/>
+  <path class="fig-line fig-line--accent" d="M37.53 124.5 A11 11 0 1 1 28 119 H35.2" marker-end="url(#arrow-accent)"/>
+  <text class="t-start" x="50" y="134.5">Chronon</text>
+  <path class="fig-line" d="M134 130 H284.5" marker-end="url(#arrow)"/>
+  <circle class="fig-dot" cx="162" cy="130" r="5"/>
+  <circle class="fig-dot" cx="192" cy="130" r="5"/>
+  <circle class="fig-dot" cx="222" cy="130" r="5"/>
+  <circle class="fig-dot" cx="252" cy="130" r="5"/>
+  <text x="351" y="134.5">your code</text>
+  <text class="t-title t-start" x="4" y="182">LIVE</text>
+  <rect class="fig-box" x="4" y="192" width="130" height="44" rx="4"/>
+  <rect class="fig-box" x="286" y="192" width="130" height="44" rx="4"/>
+  <text x="69" y="218.5">Chronon</text>
+  <path class="fig-line" d="M286 206 H135.5" marker-end="url(#arrow)"/>
+  <text class="t-mono" x="210" y="199">sample()</text>
+  <path class="fig-line" d="M134 226 H284.5" marker-end="url(#arrow)"/>
+  <circle class="fig-dot" cx="207" cy="226" r="5"/>
+  <path class="fig-line fig-line--accent" d="M319.53 208.5 A11 11 0 1 1 310 203 H317.2" marker-end="url(#arrow-accent)"/>
+  <text class="t-start" x="332" y="218.5">your code</text>
+</svg>
+<figcaption>The round arrow is the sampling loop. Chronon runs it, or your code does and asks for each sample.</figcaption>
+</figure>
 
-The binary file retains the stacks, status flags, and metadata that the selected capture mode collects.
-You can read the file later for analysis.
+**Batch** is for performance analysis. You give
+[`profile_process()`](reference.md#chronon.profile_process) a PID, an output
+path, and a duration, and it returns a
+[`ProfileProcessJob`](reference.md#chronon.types.ProfileProcessJob) that you use
+to check, cancel, or wait for the capture. You might profile a production
+process for 30 seconds, copy the file to your laptop, and explore it there with
+[`read_profile()`](reference.md#chronon.read_profile). Use this layer to compute
+timing breakdowns, compare two runs, or
+[export a flamegraph](how-to.md#how-to-export-profile-data-for-external-tools).
 
-[**`stream_process()`**](reference.md#chronon.stream_process) is the streaming API.
-Supply a PID and iterate over [`SampleRecord`](reference.md#chronon.types.SampleRecord) objects as they arrive.
-Each record contains thread snapshots from one capture tick.
-Data flows directly to your code without a file.
-You can display, aggregate, check, or discard each record.
+**Streaming** is for observing a process while it runs.
+[`stream_process()`](reference.md#chronon.stream_process) samples in the
+background, and you iterate over
+[`SampleRecord`](reference.md#chronon.types.SampleRecord) objects and display,
+aggregate, or discard each one, without a file. Use it for a dashboard that shows
+what each thread is doing, a watchdog that reports a thread stuck in one
+function, or an integration test that checks thread state.
 
-[**`Profiler`**](reference.md#chronon.types.Profiler) is the low-level live
-API. You give it a PID, and it attaches to the process and stays
-attached. Each call to
-[`sample()`](reference.md#chronon.types.Profiler.sample) takes a single
-snapshot of all threads and returns it immediately as a list of
-`ThreadSnapshot` objects. There is no file, no loop, no duration. You
-control when to sample, how often, and what to do with the result.
+**Live** gives you the most control. A
+[`Profiler`](reference.md#chronon.types.Profiler) attaches once and stays
+attached. Each call to [`sample()`](reference.md#chronon.types.Profiler.sample)
+samples every thread once and returns the result. Use it to fit sampling into
+your own event loop, or when the moment of each sample matters.
 
-The distinction mirrors a real difference in how people use profilers:
-
-- **Batch** is for performance analysis. You profile a production
-  process for 30 seconds, transfer the file to your laptop, and analyze it later. The file is the artifact. You want it to be
-  complete, compact, and queryable.
-  [`profile_process()`](reference.md#chronon.profile_process) plus
-  [`read_profile()`](reference.md#chronon.read_profile) gives you this
-  workflow.
-
-- **Streaming** is for observability. You build a dashboard that shows
-  which function each thread is in, right now. You build a watchdog
-  that alerts when repeated samples show a thread in the same function for too long. You build a test harness that checks assertions about thread
-  state during integration tests.
-  [`stream_process()`](reference.md#chronon.stream_process) gives you
-  this workflow with structured per-tick records.
-
-- **Live** is the lowest level. `Profiler` gives you single-shot
-  sampling for maximum control. Useful when you need to integrate
-  sampling into a custom event loop or need precise control over when
-  each sample is taken.
-
-The three layers use the same capture engine for attachment, memory reads, and stack walks.
-`profile_process()` adds a background loop and binary file output.
-Select the API layer that fits your workflow.
-
-!!! note "When to pick which"
-
-    If you want to generate a flamegraph, compute timing breakdowns, or
-    compare two runs, use
-    [`profile_process()`](reference.md#chronon.profile_process). If you
-    want to process data in real time with structured per-tick records,
-    use
-    [`stream_process()`](reference.md#chronon.stream_process). If you
-    need single-shot sampling for maximum control, use
-    [`Profiler`](reference.md#chronon.types.Profiler).
-
-There are also convenience wrappers for profiling the current process:
+To profile the current process, use the wrappers
 [`profile_self()`](reference.md#chronon.profile_self) and
-[`stream_self()`](reference.md#chronon.stream_self). These call
-`profile_process()` and `stream_process()` with `os.getpid()` and
-handle lifecycle management automatically.
+[`stream_self()`](reference.md#chronon.stream_self). They call
+`profile_process()` and `stream_process()` with `os.getpid()`.
 
 ---
 
 ## Samples, frames, and the sampling model
 
-The fundamental unit of data in Chronon is the **sample**. A sample is a
-snapshot of one thread's state at one instant in time. It captures:
+The basic unit of data in Chronon is the **sample**: a snapshot of one thread
+at one instant. It records:
 
-- Which thread was observed (the OS thread ID).
-- The thread's activity (a set of status flags: GIL held, on CPU,
-  exception active, garbage collection running, GIL requested).
-- Where the thread was in its code (the call stack, as a list of
-  frames).
-- When the observation happened (a timestamp).
+- which thread was observed (the OS thread ID)
+- when it was observed (a timestamp)
+- where the thread was in its code (the call stack, as a list of frames)
+- what state the thread was in (a set of [status flags](#status-flags))
 
-A capture session collects many samples.
-Their distribution estimates where the program spends time.
-A leaf function in 40% of samples accounts for approximately 40% of sampled thread time.
-The capture mode determines which thread states contribute to that estimate.
-
-### Frames and their ordering
-
-Each sample contains **frames** in innermost-first order.
-Index 0 identifies the leaf function active at capture time.
-The last frame is the outermost caller, typically `<module>` or `main`.
-Chronon walks from `current_frame` through `previous` pointers to produce that order.
-
-For a call chain `main` → `process_data` → `sort_array`, the first frame is `sort_array`.
-The last frame is `main`.
-
-### Status flags
-
-The boolean flags on each sample tell you what the thread's runtime
-state was at the moment of capture:
-
-- **`has_gil`**: the thread held the Global Interpreter Lock.
-  On Python 3.15, Chronon reads a field directly from the thread state.
-  On earlier versions, it compares the thread's address with the interpreter's
-  `gil_holder_tstate` pointer.
-
-- **`on_cpu`**: the OS state indicated CPU activity for the thread.
-  On Linux, this includes runnable threads that wait on a run queue.
-  Chronon reads `/proc` on Linux or uses `proc_pidinfo` on macOS.
-
-  Only modes that need CPU state populate this flag.
-  The Python API's `SamplingMode.All`
-  maps to CLI wall mode and does not collect CPU state.
-  Use CLI `--mode all` for CPU percentages across wall-clock samples.
-  `SamplingMode.CpuOnly` retains only on-CPU samples.
-
-- **`has_exception`**: the thread had an active exception, either
-  during propagation or inside an `except` block.
-
-- **`in_gc`**: an interpreter in the sample was in garbage collection.
-  This flag describes interpreter state, not each thread's activity.
-  With subinterpreters, Chronon combines the flags from all interpreter
-  segments on the same OS thread.
-
-- **`gil_requested`**: the thread waited to acquire the GIL.
-
-These flags serve two purposes: they are the mechanism behind sampling
-modes (CPU mode keeps only samples where `on_cpu` is true), and they
-are metadata you can use in your own analysis to understand runtime
-behavior.
+A capture collects many samples, and their distribution estimates where the
+program spends time. If a function is the innermost one in 40% of the samples,
+it accounts for about 40% of the sampled thread time. The
+[sampling mode](#sampling-modes-and-what-they-filter) decides which samples
+count.
 
 ### What `sample_count` means
 
-`sample_count` is the number of **per-thread records**, not the number
-of sampling ticks. If one tick captures 6 threads, that tick contributes
-6 to `sample_count`. This applies to both `Profile.sample_count` and
-`ProfileRunResult.sample_count`.
+Chronon samples in ticks. A **tick** is one sampling pass over all threads. Each
+tick produces one sample per captured thread, all with the same timestamp. Four
+ticks of a program with three threads look like this:
+
+<figure class="chr-fig">
+<svg viewBox="0 0 420 162" role="img" aria-labelledby="ticks-title ticks-desc">
+  <title id="ticks-title">Each tick takes one sample of every thread</title>
+  <desc id="ticks-desc">A grid of three threads and four ticks, twelve samples in all, each named after its leaf function. Thread A has parse, parse, parse, sleep; thread B has sleep, sleep, sleep, parse; thread C has sleep, parse, sleep, parse. The three samples of tick 3 are marked.</desc>
+  <rect class="fig-box fig-box--accent" x="254" y="8" width="82" height="146" rx="7"/>
+  <text class="t-sm" x="127" y="28">tick 1</text>
+  <text class="t-sm" x="211" y="28">tick 2</text>
+  <text class="t-sm" x="295" y="28">tick 3</text>
+  <text class="t-sm" x="379" y="28">tick 4</text>
+  <text class="t-start" x="4" y="59.5">thread A</text>
+  <rect class="fig-box" x="90" y="40" width="74" height="30" rx="5"/>
+  <text class="t-mono" x="127" y="59">parse</text>
+  <rect class="fig-box" x="174" y="40" width="74" height="30" rx="5"/>
+  <text class="t-mono" x="211" y="59">parse</text>
+  <rect class="fig-box" x="258" y="40" width="74" height="30" rx="5"/>
+  <text class="t-mono" x="295" y="59">parse</text>
+  <rect class="fig-box" x="342" y="40" width="74" height="30" rx="5"/>
+  <text class="t-mono t-off" x="379" y="59">sleep</text>
+  <text class="t-start" x="4" y="97.5">thread B</text>
+  <rect class="fig-box" x="90" y="78" width="74" height="30" rx="5"/>
+  <text class="t-mono t-off" x="127" y="97">sleep</text>
+  <rect class="fig-box" x="174" y="78" width="74" height="30" rx="5"/>
+  <text class="t-mono t-off" x="211" y="97">sleep</text>
+  <rect class="fig-box" x="258" y="78" width="74" height="30" rx="5"/>
+  <text class="t-mono t-off" x="295" y="97">sleep</text>
+  <rect class="fig-box" x="342" y="78" width="74" height="30" rx="5"/>
+  <text class="t-mono" x="379" y="97">parse</text>
+  <text class="t-start" x="4" y="135.5">thread C</text>
+  <rect class="fig-box" x="90" y="116" width="74" height="30" rx="5"/>
+  <text class="t-mono t-off" x="127" y="135">sleep</text>
+  <rect class="fig-box" x="174" y="116" width="74" height="30" rx="5"/>
+  <text class="t-mono" x="211" y="135">parse</text>
+  <rect class="fig-box" x="258" y="116" width="74" height="30" rx="5"/>
+  <text class="t-mono t-off" x="295" y="135">sleep</text>
+  <rect class="fig-box" x="342" y="116" width="74" height="30" rx="5"/>
+  <text class="t-mono" x="379" y="135">parse</text>
+</svg>
+<figcaption>Each box is one sample, labeled with its leaf function. A tick, in gold, adds one per thread.</figcaption>
+</figure>
+
+`sample_count` is the number of samples, so here it is 12. `parse` is in 6 of the
+12 samples: 50% of the sampled thread time. The same definition applies to
+`Profile.sample_count` and `ProfileRunResult.sample_count`. To count ticks
+instead, count the distinct timestamps:
+
+```python
+import chronon
+
+profile = chronon.read_profile("profile.bin")
+ticks = len({sample.timestamp_us for sample in profile})
+```
+
+In filtered modes, threads that do not match are left out, so a tick can produce
+fewer samples than there are threads, or none.
+
+### Frames and their ordering
+
+The **frames** of a sample are in innermost-first order. Index 0 is the leaf:
+the function that was running when the sample was taken. The last frame is the
+outermost caller, typically `<module>` in the main thread. This is the order in
+which Chronon finds them, because CPython links each frame to its caller.
+
+<figure class="chr-fig">
+<svg viewBox="0 0 420 184" role="img" aria-labelledby="frame-order-title frame-order-desc">
+  <title id="frame-order-title">One stack, numbered in two directions</title>
+  <desc id="frame-order-desc">The stack main, process_data, sort_array, with the newest frame, sort_array, on top. In a file from profile_process(), sort_array is sample[0], process_data is sample[1] and main is sample[2]. In a file from chronon run, sort_array is sample[-1], process_data is sample[1] and main is sample[0].</desc>
+  <text class="t-sm" x="72" y="20">from Python</text>
+  <text class="t-mono" x="72" y="38">profile_process()</text>
+  <text class="t-sm" x="356" y="20">from the CLI</text>
+  <text class="t-mono" x="356" y="38">chronon run</text>
+  <rect class="fig-box fig-box--accent" x="124" y="56" width="172" height="36" rx="5"/>
+  <text class="t-mono t-start" x="136" y="79">sort_array</text>
+  <text class="t-sm t-end" x="286" y="79">newest</text>
+  <text class="t-mono t-accent t-end" x="112" y="79">sample[0]</text>
+  <text class="t-mono t-accent t-start" x="308" y="79">sample[-1]</text>
+  <rect class="fig-box" x="124" y="98" width="172" height="36" rx="5"/>
+  <text class="t-mono t-start" x="136" y="121">process_data</text>
+  <text class="t-mono t-end" x="112" y="121">sample[1]</text>
+  <text class="t-mono t-start" x="308" y="121">sample[1]</text>
+  <rect class="fig-box" x="124" y="140" width="172" height="36" rx="5"/>
+  <text class="t-mono t-start" x="136" y="163">main</text>
+  <text class="t-sm t-end" x="286" y="163">oldest</text>
+  <text class="t-mono t-end" x="112" y="163">sample[2]</text>
+  <text class="t-mono t-start" x="308" y="163">sample[0]</text>
+</svg>
+<figcaption>The same stack in two files. The leaf, in gold, comes first from Python and last from the CLI.</figcaption>
+</figure>
+
+!!! warning "Files from the CLI use the opposite order"
+
+    `chronon run --format binary` stores the outermost caller first, and
+    `read_profile()` returns the frames as they are stored, so the leaf is
+    `sample[-1]`. State flags and timestamps are not affected.
+
+    The reverse also holds: `chronon replay` and `chronon-query` expect the CLI's
+    order. With a file from `profile_process()`, `replay` draws the stacks upside
+    down and `chronon-query` reports callers as leaves.
+
+    <figure class="chr-fig">
+    <svg viewBox="0 0 420 250" role="img" aria-labelledby="upside-down-title upside-down-desc">
+      <title id="upside-down-title">The flamegraph of a file with the wrong frame order</title>
+      <desc id="upside-down-desc">Two flamegraphs that chronon replay makes from the same samples. From a CLI file, main is at the bottom, process_data is on it, and sort_array and validate are on top. From a Python file, sort_array and validate are at the bottom, and each has its own process_data and main on top.</desc>
+      <text class="t-start" x="4" y="16">file from the CLI</text>
+      <text class="t-warn t-start" x="4" y="146">file from Python: upside down</text>
+      <rect class="fig-box" x="4" y="26" width="309" height="30" rx="3"/>
+      <text class="t-mono t-start" x="14" y="45">sort_array</text>
+      <rect class="fig-box" x="313" y="26" width="103" height="30" rx="3"/>
+      <text class="t-mono t-start" x="318" y="45">validate</text>
+      <rect class="fig-box" x="4" y="56" width="412" height="30" rx="3"/>
+      <text class="t-mono t-start" x="14" y="75">process_data</text>
+      <rect class="fig-box fig-box--accent" x="4" y="86" width="412" height="30" rx="3"/>
+      <text class="t-mono t-start" x="14" y="105">main</text>
+      <rect class="fig-box fig-box--accent" x="4" y="156" width="309" height="30" rx="3"/>
+      <text class="t-mono t-start" x="14" y="175">main</text>
+      <rect class="fig-box fig-box--accent" x="313" y="156" width="103" height="30" rx="3"/>
+      <text class="t-mono t-start" x="318" y="175">main</text>
+      <rect class="fig-box" x="4" y="186" width="309" height="30" rx="3"/>
+      <text class="t-mono t-start" x="14" y="205">process_data</text>
+      <rect class="fig-box" x="313" y="186" width="103" height="30" rx="3"/>
+      <text class="t-mono t-start" x="318" y="205">process_data</text>
+      <rect class="fig-box" x="4" y="216" width="309" height="30" rx="3"/>
+      <text class="t-mono t-start" x="14" y="235">sort_array</text>
+      <rect class="fig-box" x="313" y="216" width="103" height="30" rx="3"/>
+      <text class="t-mono t-start" x="318" y="235">validate</text>
+    </svg>
+    <figcaption>The flamegraphs that <code>chronon replay</code> makes. With the wrong order, <code>main</code> is on top, once per leaf.</figcaption>
+    </figure>
+
+    To make a flamegraph from such a file,
+    [export collapsed stacks](how-to.md#how-to-export-profile-data-for-external-tools).
+
+### Status flags
+
+Each sample carries flags that describe the thread's state when it was taken.
+The [sampling modes](#sampling-modes-and-what-they-filter) use them to choose
+samples, and you can use them in your own analysis:
+
+| Flag | The thread or interpreter... | Collected when |
+|------|------------------------------|----------------|
+| `has_gil` | held the Global Interpreter Lock (GIL). In a free-threaded build: was attached to the interpreter | Always |
+| `gil_requested` | was waiting for the GIL | The target runs Python 3.15 or Chronon-patched 3.12, in a build with a GIL |
+| `on_cpu` | was running on a CPU. On Linux, also: was ready to run and waiting for a CPU | The mode is `SamplingMode.CpuOnly`, or the file comes from CLI `--mode cpu`, `--mode all`, or `--perf` |
+| `cpu_unknown` | had a state that Chronon could not determine | The file comes from CLI `--perf`, which sets it on every sample |
+| `has_exception` | had an active exception, either propagating or inside an `except` block | The target runs Python 3.15 |
+| `in_gc` | belonged to an interpreter that was collecting garbage | Always |
+
+A flag that was not collected is `False`. A profile without any `on_cpu` samples
+therefore usually means that the mode did not collect CPU state.
+
+Two flags need care. `in_gc` describes the whole interpreter, so it is set for
+every thread of that interpreter, including those that do not run the collector.
+When a stack crosses several [subinterpreters](how-to.md#how-to-profile-subinterpreters),
+Chronon combines the flags of all of them.
+
+Chronon reads the CPU state from `/proc` on Linux and through `proc_pidinfo` on
+macOS. The other flags come from CPython's own thread and interpreter
+structures.
 
 ### Live samples vs recorded samples
 
-The API layers use two sample representations:
-
-- **Streaming and live APIs** return
-  [`ThreadSnapshot`](reference.md#chronon.types.ThreadSnapshot) objects via
-  [`SampleRecord.threads`](reference.md#chronon.types.SampleRecord) (from
-  `stream_process()`) or directly from
-  [`Profiler.sample()`](reference.md#chronon.types.Profiler.sample). Each
-  snapshot contains the thread's status flags and a `frames` list of
-  [`FrameSnapshot`](reference.md#chronon.types.FrameSnapshot) objects. Live
-  frames include an `is_native` flag that tells you whether the frame
-  came from Python code or from a native (C/C++/Rust) extension.
-
-- **Recorded profiles** (from
-  [`read_profile()`](reference.md#chronon.read_profile)) are iterable
-  over [`Sample`](reference.md#chronon.types.Sample) objects, each with
-  [`Frame`](reference.md#chronon.types.Frame) objects. The recorded
-  representation retains `is_native` and carries richer position data:
-  `Frame` objects have `column`, `end_line`, `end_column`, and `opcode`
-  properties that live snapshots do not carry. These extra fields come
-  from the binary format, which stores the full position information
-  that CPython's line table provides.
-
-The trade-off is intentional. The live API optimizes for speed and
-simplicity at the point of capture. The recorded API optimizes for
-richness and convenience at the point of analysis.
+Live and recorded captures return different classes with the same basic content.
+[Live data vs recorded data](#live-data-vs-recorded-data) compares them.
 
 ---
 
 ## Cumulative time vs self time
 
-Chronon computes both cumulative time and self time.
-Use them to distinguish a function's direct work from work in its callees.
+A function's cost has two parts: the work it does itself, and the work of the
+functions it calls. Two measures separate them.
 
-**Cumulative time** (also called inclusive time) estimates the time that a function appears anywhere in the call stack.
-If `process_data` calls `sort_array`, a sample inside `sort_array` contributes to both functions.
-Use cumulative time to find callers whose work includes expensive callees.
+**Self time** (also called exclusive time) counts the samples in which the
+function is the leaf frame. Use it to find the code that does the work.
 
-**Self time** (also called exclusive time) estimates time with a function at the top of the stack.
-That function is the leaf frame.
-If `process_data` calls `sort_array`, samples inside that call give self-time credit only to `sort_array`.
+**Cumulative time** (also called inclusive time) counts the samples in which the
+function appears anywhere on the stack. Use it to find the callers that lead to
+expensive work.
 
-Here is a concrete example. Suppose you profile a program and get
-1000 samples:
+Suppose you profile a program with one thread and get 1,000 samples with these
+stacks, written with the outermost caller first:
 
 ```
-process_data → sort_array     600 samples
-process_data → validate       200 samples
-process_data (leaf)           100 samples
-main → setup                  100 samples
+main;process_data;sort_array     600 samples
+main;process_data;validate       200 samples
+main;process_data                100 samples
+main;setup                       100 samples
 ```
 
 The time breakdown is:
 
 | Function | Cumulative time | Self time |
 |----------|----------------|-----------|
-| `main` | 1000 (100%) | 0 (0%) |
+| `main` | 1,000 (100%) | 0 (0%) |
 | `process_data` | 900 (90%) | 100 (10%) |
 | `sort_array` | 600 (60%) | 600 (60%) |
 | `validate` | 200 (20%) | 200 (20%) |
 | `setup` | 100 (10%) | 100 (10%) |
 
-Notice that `main` has 100% cumulative time (it is in every stack) but
-0% self time because it is never the leaf. This
-is normal for entry-point functions. They are responsible for everything
-but do nothing themselves.
+<figure class="chr-fig">
+<svg viewBox="0 0 420 178" role="img" aria-labelledby="self-time-title self-time-desc">
+  <title id="self-time-title">Self time is the part of a frame with nothing on top</title>
+  <desc id="self-time-desc">A flamegraph with callers at the bottom. main spans the whole width and is covered completely. On it are process_data and setup, and on process_data are sort_array and validate. Gold marks what has nothing on top: all of sort_array, validate and setup, and the last part of process_data, 10% of the samples.</desc>
+  <rect class="fig-box fig-box--accent" x="4" y="34" width="247.2" height="44" rx="3"/>
+  <rect class="fig-box fig-box--accent" x="251.2" y="34" width="82.4" height="44" rx="3"/>
+  <rect class="fig-box" x="4" y="82" width="370.8" height="44" rx="3"/>
+  <rect class="fig-box fig-box--accent" x="336.6" y="85" width="35.2" height="38" rx="2"/>
+  <rect class="fig-box fig-box--accent" x="374.8" y="82" width="41.2" height="44" rx="3"/>
+  <rect class="fig-box" x="4" y="130" width="412" height="44" rx="3"/>
+  <text class="t-mono t-start" x="14" y="60">sort_array</text>
+  <text class="t-mono" x="292.4" y="60">validate</text>
+  <text class="t-mono t-start" x="14" y="108">process_data</text>
+  <text class="t-mono" x="395.4" y="108" style="font-size:11px">setup</text>
+  <text class="t-mono t-start" x="14" y="156">main</text>
+  <text class="t-accent t-end" x="416" y="14">self time of process_data, 10%</text>
+  <path class="fig-line fig-line--accent" d="M354.2 22 V96"/>
+  <circle class="fig-dot" cx="354.2" cy="104" r="5"/>
+</svg>
+<figcaption>The width of a frame is its cumulative time. Gold is self time: nothing runs on top.</figcaption>
+</figure>
 
-`process_data` has 90% cumulative time but only 10% self time. Most of
-its time is spent in callees (`sort_array` and `validate`). The 10% self
-time represents work it does directly, between calls to its children.
+`main` is on every stack but is never the leaf, so it has 100% cumulative time
+and no self time. This is normal for an entry point.
 
-In this example, `process_data` accounts for its own work and work in `sort_array`.
-Cumulative time includes both parts.
-Self time includes only the work directly in `process_data`.
+Cumulative times add up to more than 100%, because one sample counts for every
+function on its stack.
 
 ### When to use which
 
-Use **cumulative time** when you want to understand the high-level
-structure of where time goes. "Which subsystem is slow?" "Which API
-endpoint takes the longest?" These are cumulative-time questions.
+Start with **cumulative time** to learn which subsystem or endpoint takes the
+longest. Then use **self time** to find the code inside it that does the work.
 
-Use **self time** to find the code that accounts for time directly.
-It answers questions such as which line needs optimization.
-
-High cumulative time with low self time indicates that callees account for most of a function's cost.
-Inspect those callees or change how the function calls them.
-High self time indicates work inside the function itself.
-Inspect its code for optimization opportunities.
+| Cumulative | Self | What it means | What to do |
+|------------|------|---------------|------------|
+| High | Low | The function's callees are expensive | Inspect the callees, or call them less |
+| High | High | The function itself is expensive | Optimize its own code |
 
 ### Accessing timing data
 
-In the current API, you access timing data when you iterate over a `Profile`
-directly. Each `Sample` carries per-thread state flags and a stack of
-`Frame` objects, so you can compute your own aggregations and build
-custom timing breakdowns.
-
-See [How-To: Find where time goes](how-to.md#how-to-find-out-why-your-program-is-slow)
-for practical examples.
+A `Profile` gives you the samples, and you count them. See
+[How to find out why your program is slow](how-to.md#how-to-find-out-why-your-program-is-slow)
+for both measures in a few lines of code.
 
 ---
 
 ## Sampling modes and what they filter
 
-A sampling mode tells Chronon which samples to keep and which to
-discard. The filtering happens at collection time, based on the thread's
-status flags at the moment each sample is taken.
+A sampling mode tells Chronon which samples to keep. The filter runs during the
+capture and uses the thread's status flags at that moment, so samples that a mode
+discards cannot be recovered later.
 
 ### [`SamplingMode.All`](reference.md#chronon.types.SamplingMode) (the default)
 
-Keeps every sample regardless of thread state. It includes compute time,
-I/O waits, sleep, and GIL waits. This mode maps to CLI `--mode wall`.
-It collects Python status flags without a CPU-state lookup.
-The `on_cpu` flag therefore remains `False`.
-CLI `--mode all` additionally collects CPU state for the same wall-clock view.
+Keeps every sample, whatever the thread was doing: computing, sleeping, or
+waiting for I/O or the GIL. The profile shows elapsed time, also called
+wall-clock time.
+
+Despite its name, this mode matches the CLI's `--mode wall`. It does not collect
+CPU state, so `on_cpu` stays `False`. The CLI's `--mode all` keeps the same
+samples and adds the CPU state.
 
 ### [`SamplingMode.CpuOnly`](reference.md#chronon.types.SamplingMode)
 
-Keeps samples whose OS state indicates CPU activity (`on_cpu` is true).
-It excludes threads that sleep or block on I/O or locks.
-On Linux, runnable threads that wait on a run queue also count as CPU activity.
+Keeps a sample only if the operating system reports the thread as running
+(`on_cpu` is true). Threads that sleep or wait for I/O or locks drop out. On
+Linux, a thread that is ready to run and waits for a CPU also counts.
 
-Compare this profile with an All-mode profile of the same workload.
-A function prominent in wall samples but absent from CPU samples can indicate
-off-CPU time. Percentages in the two profiles use different denominators.
-Their difference does not directly measure a function's wait time.
-The CLI equivalent is `--mode cpu`.
+Comparing this profile with an `All` profile of the same workload shows where
+the program waits: a function that is prominent in the wall-clock profile and
+absent from the CPU profile spends its time off the CPU. Compare sample counts,
+because the percentages of the two profiles have different totals. The guide has a
+[worked example](../guide/concepts.md#comparing-wall-and-cpu-profiles).
 
 ### [`SamplingMode.GilOnly`](reference.md#chronon.types.SamplingMode)
 
-Keeps samples where the thread holds the GIL.
-This identifies code paths that hold the interpreter lock.
-Other threads in a GIL-enabled interpreter cannot execute Python bytecode while that lock is held.
+Keeps a sample only if the thread holds the GIL, the lock that a thread needs to
+execute Python bytecode in a standard build. Use this mode to find the code that
+keeps other threads waiting.
 
-Use GilOnly to inspect contention: if a C extension releases
-the GIL during computation, its Python wrapper will not appear in a
-GIL-only profile, even though it uses CPU time. This is the same
-distinction described in the [Profiling Modes](../guide/concepts.md#profiling-modes-and-thread-state)
-guide, where `matrix_multiply` (NumPy, releases GIL) nearly vanishes in
-GIL mode while `python_aggregation` (pure Python, holds GIL) dominates.
+A C extension that releases the GIL while it computes disappears from this
+profile, even though it uses the CPU. The
+[GIL mode](../guide/concepts.md#gil-mode) section of the guide shows an example
+in which a NumPy function falls from about 60% of the CPU profile to about 1% of
+the GIL profile.
 
 ### [`SamplingMode.Exception`](reference.md#chronon.types.SamplingMode)
 
-Keeps samples where the thread has an active exception.
-This requires Python 3.15, which exposes the necessary thread state through debug offsets.
-Use it to inspect exception handling costs, such as exceptions for control flow.
+Keeps a sample only if the thread has an active exception. Use it to see what
+exception handling costs, for example in code that uses exceptions for control
+flow.
+
+This mode needs a target that runs Python 3.15, the first version that exposes
+the exception state. On older versions the capture succeeds but contains no
+samples.
 
 ### Modes and the CLI
-
-The Python API's `SamplingMode` enum maps directly to the CLI's
-`--mode` flag:
 
 | Python API | CLI flag |
 |------------|----------|
@@ -305,268 +414,335 @@ The Python API's `SamplingMode` enum maps directly to the CLI's
 | `SamplingMode.CpuOnly` | `--mode cpu` |
 | `SamplingMode.GilOnly` | `--mode gil` |
 | `SamplingMode.Exception` | `--mode exception` |
+| No equivalent | `--mode all` |
 
-The Python API's `All` and the CLI's default `wall` use the same mode.
-The Python API has no separate equivalent of CLI `--mode all`.
-Use a CLI capture when analysis requires CPU flags across unfiltered samples.
+To analyze CPU flags across unfiltered samples in Python, capture with the CLI
+and open the file with `read_profile()`. See
+[CPU-bound or I/O-bound](how-to.md#how-to-understand-whether-your-code-is-cpu-bound-or-io-bound).
 
 ---
 
 ## The binary profile format and why it exists
 
-When you call `profile_process()`, Chronon does not return a list of
-samples. It writes a binary file and returns a job handle. This can
-seem like an inconvenient extra step, but it is a deliberate design
-choice driven by two constraints.
+`profile_process()` writes a file instead of returning a list of samples. There
+are two reasons for the extra step.
 
-**Constraint 1: collection must be fast.** The profiler can collect thousands of samples per second alongside the target.
-Serialization time delays the next sample.
-The binary writer uses preallocated buffers, varint encoding, delta compression, and run-length encoding to reduce this cost.
-Python objects such as lists and class instances add allocation and garbage collection overhead.
+**Collection must be fast.** A capture can take thousands of samples per second
+next to the program it measures, and time spent on storing one sample delays the
+next. Building Python objects for every frame would add allocations and garbage
+collection to that loop. The binary writer stores each distinct string and frame
+once, and encodes each stack as the difference from the thread's previous one.
 
-**Constraint 2: analysis needs can change.** A capture can support cumulative time, self time, thread analysis, runtime statistics, collapsed stacks, and opcode counts.
-The binary format retains collected samples, frames, timestamps, and selected status flags.
-It cannot recover data that the capture mode omitted.
+**Analysis needs change.** One capture can answer many questions: self time,
+cumulative time, activity per thread, flag percentages, or collapsed stacks. The
+file keeps the samples, frames, timestamps, and flags, so you can ask a new
+question without a new capture. It cannot supply data that the capture did not
+collect, such as CPU state from a wall-clock capture or opcodes from a capture
+without `opcodes=True`.
 
-The workflow is:
+The workflow has three steps:
 
-1. **Collect fast**: `profile_process()` writes the binary file during
-   profiling in a background thread.
-2. **Synchronize**: `job.wait()` returns a `ProfileRunResult` once the
-   file is complete.
-3. **Analyze later**: `read_profile()` loads the file into a `Profile`
-   object in memory, and you iterate or aggregate the data however you
-   need.
+1. `profile_process()` writes the file from a background thread.
+2. `job.wait()` returns when the file is complete.
+3. `read_profile()` opens the file as a `Profile`, which you iterate over as often
+   as you like.
 
-This separation of concerns is the same principle behind database
-write-ahead logs, compiler intermediate representations, and scientific
-data formats like HDF5. The write path is optimized for throughput. The
-read path is optimized for flexibility.
-
-For details on the binary format's structure (header, delta-compressed
-samples, string and frame tables, optional zstd compression), see
+For the file's structure (header, sample blocks, string and frame tables, and
+optional zstd compression), see
 [Internals: Binary Profile Format](../internals/binary-format.md).
 
 ---
 
 ## The job and stream lifecycle
 
-The batch and streaming APIs return objects that control the capture lifecycle.
-Use them to start and stop capture and handle errors.
+The batch and streaming layers sample in a background thread. The object they
+return controls that thread.
 
 ### Batch: `ProfileProcessJob`
 
-`profile_process()` returns immediately with a
-[`ProfileProcessJob`](reference.md#chronon.types.ProfileProcessJob). The
-sampling runs in a background thread. You interact with the job through
-three methods:
+`profile_process()` attaches to the target before it returns, so a wrong PID or a
+missing permission raises an exception at once. It then returns a
+[`ProfileProcessJob`](reference.md#chronon.types.ProfileProcessJob) while the
+sampling continues in the background.
+
+<figure class="chr-fig">
+<svg viewBox="0 0 420 258" role="img" aria-labelledby="background-capture-title background-capture-desc">
+  <title id="background-capture-title">The capture runs beside your script</title>
+  <desc id="background-capture-desc">Time goes down. Your script calls profile_process(), which starts the sampling in Chronon and returns. Your script does its own work while the sampling runs. Then it calls wait(), which ends when profile.bin is written. After that it calls read_profile().</desc>
+  <text class="t-sm t-start" x="2" y="16">time</text>
+  <path class="fig-line fig-line--faint" d="M14 28 V252.5" marker-end="url(#arrow)"/>
+  <text class="t-title" x="113" y="16">YOUR SCRIPT</text>
+  <text class="t-title" x="343" y="16">CHRONON</text>
+  <rect class="fig-box" x="38" y="28" width="150" height="34" rx="4"/>
+  <text class="t-mono" x="113" y="49">profile_process()</text>
+  <rect class="fig-box fig-box--muted" x="38" y="70" width="150" height="54" rx="4"/>
+  <text x="113" y="101.5">your own work</text>
+  <rect class="fig-box" x="38" y="132" width="150" height="80" rx="4"/>
+  <text class="t-mono" x="113" y="176">wait()</text>
+  <rect class="fig-box" x="38" y="220" width="150" height="34" rx="4"/>
+  <text class="t-mono" x="113" y="241">read_profile()</text>
+  <path class="fig-line" d="M188 45 H268.5" marker-end="url(#arrow)"/>
+  <rect class="fig-box" x="270" y="28" width="146" height="34" rx="4"/>
+  <text x="343" y="49.5">starts sampling</text>
+  <path class="fig-line fig-line--faint" d="M343 62 V166"/>
+  <circle class="fig-dot" cx="343" cy="75" r="4"/>
+  <circle class="fig-dot" cx="343" cy="88" r="4"/>
+  <circle class="fig-dot" cx="343" cy="101" r="4"/>
+  <circle class="fig-dot" cx="343" cy="114" r="4"/>
+  <circle class="fig-dot" cx="343" cy="127" r="4"/>
+  <circle class="fig-dot" cx="343" cy="140" r="4"/>
+  <circle class="fig-dot" cx="343" cy="153" r="4"/>
+  <text class="t-accent t-start" x="358" y="118.5">samples</text>
+  <rect class="fig-box" x="270" y="166" width="146" height="34" rx="4"/>
+  <text class="t-mono" x="343" y="187">profile.bin</text>
+  <path class="fig-line" d="M270 183 H189.5" marker-end="url(#arrow)"/>
+</svg>
+<figcaption>The sampling runs beside your own work, and <code>wait()</code> ends when the file is ready.</figcaption>
+</figure>
+
+The job has four methods:
 
 - **`poll()`** returns the current
-  [`JobState`](reference.md#chronon.types.JobState) (`Pending`, `Running`,
-  `Done`, `Failed`, `Cancelled`) without blocking.
-- **`cancel()`** requests early termination. The profiler stops sampling
-  and writes the data collected so far.
-
-- **`snapshot(output=None)`** captures a point-in-time snapshot of all
-  data collected so far and writes it to disk, while capture continues. Returns the `Path` to the snapshot file. If `output` is
-  `None`, filenames are generated sequentially (`profile.001.bin`,
-  `profile.002.bin`, etc.). This is the programmatic equivalent of the
-  CLI's `--control` channel `snapshot` command.
-
-- **`wait(timeout)`** blocks until the job finishes and returns a
+  [`JobState`](reference.md#chronon.types.JobState) without blocking.
+- **`snapshot(output=None)`** writes everything collected so far to a separate
+  file and returns its `Path`. Sampling pauses during the write and then
+  continues. Without an argument it numbers the files after the output path: `profile.001.bin`,
+  `profile.002.bin`, and so on. The CLI's `--control` channel has the same
+  command.
+- **`cancel()`** asks the profiler to stop early and write the data collected so
+  far. It does not wait.
+- **`wait(timeout=None)`** blocks until the job finishes and returns a
   [`ProfileRunResult`](reference.md#chronon.types.ProfileRunResult) with the
-  final sample count, duration, and output path.
+  sample count, duration, and output path.
 
-Treat `wait()` as the synchronization point: after it returns, the
-output file is guaranteed to be complete and safe to read.
+A job starts as `Pending`, becomes `Running`, and ends in one of three states:
+
+| State | What happened | What `wait()` does |
+|-------|---------------|--------------------|
+| `Done` | The duration expired or the target exited | Returns the result |
+| `Cancelled` | You called `cancel()` | Returns the result, or raises `RuntimeError` if the file could not be written |
+| `Failed` | The capture or the file write failed | Raises the error |
+
+If you open the output file too early, `read_profile()` raises `IOError`. If
+`wait()` raises `TimeoutError`, the capture is still running, and you can call
+`wait()` again or `cancel()`.
+
+Keep a reference to the job. When the object is garbage collected, its capture
+stops.
 
 ### Streaming: `ProcessRecordStream`
 
 `stream_process()` returns a
 [`ProcessRecordStream`](reference.md#chronon.types.ProcessRecordStream), which
-is both an iterator and a context manager. Each iteration yields a
-[`SampleRecord`](reference.md#chronon.types.SampleRecord) with thread snapshots from one tick. The stream ends when the duration
-expires, the target exits, or you call `close()`.
-
-Use it as a context manager to ensure cleanup:
+is both an iterator and a context manager. Each step yields a
+[`SampleRecord`](reference.md#chronon.types.SampleRecord) with the thread
+snapshots of one tick. Use `with`, so that the capture stops when you leave the
+block:
 
 ```python
-with chronon.stream_process(pid, duration_secs=5.0) as records:
+import chronon
+
+with chronon.stream_process(12345, duration_secs=5.0) as records:
     for record in records:
-        # process each tick
-        pass
+        print(record.timestamp_us, len(record.threads))
 ```
+
+The iteration ends when the duration expires, the target exits, or you call
+`close()`. Unlike the batch layer, the stream attaches in the background, so
+attachment errors come from the loop.
+
+The stream buffers up to 128 records. If your loop falls further behind than
+that, sampling pauses until you read the next record.
 
 ### Self-profiling helpers
 
-`profile_self()` is a context manager that wraps `profile_process()` for
-the current process. It starts profiling on entry and cancels it on exit:
+`profile_self()` starts a capture of the current process when you enter its
+`with` block. When you leave, it cancels the capture and waits for the file:
 
 ```python
+import chronon
+
 with chronon.profile_self("output.bin") as job:
-    # your workload runs here
-    pass
-# job.wait() has been called; output.bin is ready
+    sum(i * i for i in range(10_000_000))  # your workload runs here
+
+profile = chronon.read_profile("output.bin")
 ```
 
-`stream_self()` is the equivalent for `stream_process()`, for the current process.
+`stream_self()` does the same for streaming and returns a `ProcessRecordStream`.
 
 ---
 
 ## Live data vs recorded data
 
-Each API layer returns types suited to its workflow.
-The differences below help you select the right layer.
+Live and recorded samples have the same basic content. A stream groups the
+samples of each tick in a `SampleRecord`. A `Profile` is one row of samples, each
+with its own timestamp. A file can also hold more detail about each frame:
+
+| | Live and streaming | Recorded |
+|---|---|---|
+| Comes from | `Profiler.sample()`, `SampleRecord.threads` | Iterating over a `Profile` |
+| One thread's sample | [`ThreadSnapshot`](reference.md#chronon.types.ThreadSnapshot) | [`Sample`](reference.md#chronon.types.Sample) |
+| Thread ID | `id` | `thread_id` |
+| Frames | The `frames` list | The sample itself: iterate over it, index it, or call `len()` |
+| One frame | [`FrameSnapshot`](reference.md#chronon.types.FrameSnapshot) | [`Frame`](reference.md#chronon.types.Frame) |
+| Frame fields | `function`, `file`, `line`, `is_native` | The same, plus `end_line`, `column`, `end_column`, `opcode` |
+| Status flags | All six | All six |
+| Only here | `interpreter_id` | `process_id` |
 
 ### Live API: snapshot classes
 
-`Profiler.sample()` and `stream_process()` return
-[`ThreadSnapshot`](reference.md#chronon.types.ThreadSnapshot) objects. Each
-snapshot contains the thread's ID, status flags, and a list of
-[`FrameSnapshot`](reference.md#chronon.types.FrameSnapshot) entries.
+A snapshot is a plain copy of the data. It stays valid after the target exits
+and after you take the next sample.
 
-A `FrameSnapshot` has four fields: `function`, `file`, `line`, and
-`is_native`. The flag tells you whether a frame came from Python code or
-from a native (C/C++/Rust) extension. This is useful in live monitoring
-scenarios where you want to distinguish "thread is in Python code" from
-"thread is deep in a C library."
+`is_native` tells you whether a frame comes from Python code or from native code
+(C, C++, or Rust). In a monitor, it separates "the thread is running Python"
+from "the thread is deep in a C library". Native frames appear only if you
+sample with `native=True`.
 
 ### Recorded API: classes with rich data
 
-Iteration over a `Profile` yields
-[`Sample`](reference.md#chronon.types.Sample) objects, each with
-[`Frame`](reference.md#chronon.types.Frame) objects. They also expose
-`is_native` and carry data that live frames do not: `end_line`, `column`,
-`end_column`, and `opcode`.
-This information comes from the binary format's frame table, which
-stores the full source position extracted from CPython's line table.
+The four extra `Frame` fields give the exact expression and bytecode instruction
+that was running. The positions come from CPython's line table. In a file from
+`profile_process()`, the fields are `None` unless you pass `opcodes=True`, and
+they are always `None` for native frames. A CLI capture records the opcode with
+`--opcodes`, but no end position or column for Python frames.
 
-The recorded `opcode` field identifies the bytecode instruction active in each frame.
-Capture with `opcodes=True` to include it.
-Live frames omit this field to avoid the additional capture cost.
-
-The trade-off is intentional. The live API optimizes for speed and
-simplicity at the point of capture. The recorded API optimizes for
-richness and convenience at the point of analysis.
+Live frames never carry these fields. `stream_process()` accepts `opcodes=True`,
+but its frames have nowhere to show the result.
 
 ---
 
 ## Native stack unwinding
 
-By default, Chronon captures Python frames only.
-Time inside a C extension appears at its Python caller.
-The profile does not show individual C functions.
+By default, Chronon captures Python frames only. Time inside a C extension
+appears at the Python line that called it, without the C functions.
 
 Set `native=True` on [`profile_process()`](reference.md#chronon.profile_process),
-[`stream_process()`](reference.md#chronon.stream_process), or [`Profiler`](reference.md#chronon.types.Profiler) to include native frames.
-Chronon combines the Python frame chain and native stack into one hybrid stack.
-It finds CPython's bytecode evaluation loop in the native stack and replaces those frames with Python frames.
-The result retains native frames from extensions, system libraries, and the Python runtime.
+[`stream_process()`](reference.md#chronon.stream_process), or
+[`Profiler`](reference.md#chronon.types.Profiler) to capture both stacks.
+Chronon finds CPython's eval loop in the native stack and puts
+the Python frames in its place. The result is one stack that runs from your
+Python code, through the interpreter and the extension, to the system libraries.
 
-This is valuable when:
+Native frames help when:
 
-- You suspect a C extension is the real bottleneck, but the Python-only
-  profile just shows the wrapper function.
-- You want to see which BLAS routine NumPy calls, or which SSL
-  function is slow.
-- You want to inspect interpreter overhead (object allocation, garbage
-  collection internals, bytecode dispatch).
+- a line that calls a C extension is hot, and you want to know which C function
+  is responsible
+- you want to see which routine a library chose, such as the BLAS function behind
+  a NumPy call
+- you want to see the interpreter's own work, such as object allocation or
+  garbage collection
 
-Native capture briefly suspends target threads for register and stack reads.
-This adds overhead compared with default Python capture, which reads memory while target threads remain active.
-High sample rates can increase that overhead.
-For pure Python analysis, keep `native=False`.
+To read registers and native stacks, Chronon must briefly suspend the target's
+threads for each sample. The default capture reads memory while they run. Native
+capture therefore costs more and, at short intervals, collects fewer samples than
+you asked for. For pure Python analysis, keep `native=False`.
 
-For the full story on how native unwinding works internally, see
-[Internals: Native Unwinding](../internals/native-unwinding.md) and
-[Internals: Hybrid Merging](../internals/hybrid-merging.md). For
-practical guidance on when and how to use it, see
-[Native Profiling](../guide/concepts.md#native-stack-unwinding).
+For practical guidance, see
+[Native Profiling](../guide/concepts.md#native-stack-unwinding). For the
+mechanism, see [Internals: Native Unwinding](../internals/native-unwinding.md)
+and [Internals: Hybrid Merging](../internals/hybrid-merging.md).
 
 ---
 
 ## Opcodes and bytecode-level profiling
 
-Set `opcodes=True` in [`profile_process()`](reference.md#chronon.profile_process) to record each frame's active bytecode instruction.
-Opcode data provides more detail than function or line totals.
+A profile normally stops at the source line. Set `opcodes=True` in
+[`profile_process()`](reference.md#chronon.profile_process) to also record which
+bytecode instruction each frame was executing.
 
 ### What opcodes reveal
 
-Every line of Python source code compiles to one or more bytecode
-instructions. A line like `result = a + b * c` can compile to
-`LOAD_FAST`, `LOAD_FAST`, `BINARY_OP` (multiply), `LOAD_FAST`,
-`BINARY_OP` (add), `STORE_FAST`. With opcode profiling, you can see
-which of those instructions is actually hot.
+CPython compiles each line to one or more bytecode instructions. On Python 3.14,
+`result = a + b * c` becomes:
 
-Python 3.11+ includes a specialization mechanism: CPython's
-**specializing adaptive interpreter** rewrites bytecodes at runtime.
-A `BINARY_OP` that always sees integers gets specialized to
-`BINARY_OP_ADD_INT`. With opcode capture, you can see which
-specializations the interpreter chose, and whether a particular
-operation failed to specialize (fell back to the generic path).
+```
+LOAD_FAST_BORROW_LOAD_FAST_BORROW    a, b
+LOAD_FAST_BORROW                     c
+BINARY_OP                            *
+BINARY_OP                            +
+STORE_FAST                           result
+```
+
+If this line is hot, the opcodes and their column positions tell you whether the
+time goes to the multiplication or to the addition.
+
+<figure class="chr-fig">
+<svg viewBox="0 0 420 130" role="img" aria-labelledby="operations-title operations-desc">
+  <title id="operations-title">Which operation of the line is hot</title>
+  <desc id="operations-desc">The line result = a + b * c. The multiplication covers b * c and has 80 samples. The addition covers a + b * c and has 20 samples. Both are BINARY_OP instructions.</desc>
+  <text class="t-mono t-code t-start" x="4" y="28" textLength="237.6">result = a + b <tspan class="t-accent">*</tspan> c</text>
+  <path class="fig-line fig-line--accent" d="M177.4 50 V58 H199"/>
+  <path class="fig-line fig-line--accent" d="M218.2 58 H239.8 V50"/>
+  <text class="t-mono t-code t-accent" x="208.6" y="66">*</text>
+  <text class="t-accent t-start" x="258" y="62">multiply: 80 samples</text>
+  <text class="t-mono t-off t-start" x="258" y="78">BINARY_OP</text>
+  <path class="fig-line" d="M124.6 94 V102 H146.2"/>
+  <path class="fig-line" d="M165.4 102 H239.8 V94"/>
+  <text class="t-mono t-code" x="155.8" y="110">+</text>
+  <text class="t-start" x="258" y="106">add: 20 samples</text>
+  <text class="t-mono t-off t-start" x="258" y="122">BINARY_OP</text>
+</svg>
+<figcaption>Each bracket covers the operands of one operation. In this example, the multiplication is hot.</figcaption>
+</figure>
+
+They also show how well CPython optimizes the line. Since Python 3.11, the
+interpreter replaces an instruction with a faster, specialized version when its
+operands keep the same type. After a few runs with integers, the two operations
+above become `BINARY_OP_MULTIPLY_INT` and `BINARY_OP_ADD_INT`. A hot operation
+that still shows the generic `BINARY_OP` did not specialize.
 
 ### Accessing opcode data
 
-For a capture with `opcodes=True`, iterate over the samples and inspect `Frame.opcode`.
-First, call `profile.has_opcodes()` to confirm that the file contains opcode data.
+Call `profile.has_opcodes()` to confirm that the file contains opcodes, then read
+`Frame.opcode`, `Frame.column`, and `Frame.end_column`. See
+[How to capture and analyze per-opcode hotspot data](how-to.md#how-to-capture-and-analyze-per-opcode-hotspot-data).
 
-Opcode capture adds a small amount of overhead per sample (one extra
-memory read per frame to extract the instruction pointer), which is why
-it is off by default. For routine profiling, line-level granularity is
-usually sufficient. Opcode-level analysis is for when you need to go
-deeper.
+Opcode capture is off by default because it adds a small cost to each sample and
+line numbers are enough for most work.
 
 ---
 
 ## Relationship to the CLI
 
-The Python API and the `chronon` command-line tool are two interfaces to
-the same profiling engine. They share the same Rust core, the same
-memory-reading code, the same frame-walking logic, and the same output
-format writers.
-
-The mapping is straightforward:
+The Python API and the `chronon` command are two interfaces to the same Rust
+capture engine. These rows do the same job:
 
 | Python API | CLI equivalent |
 |------------|----------------|
 | `profile_process(pid, "out.bin")` | `chronon run --pid <pid> --format binary -o out.bin` |
 | `profile_process(pid, "out.bin", mode=SamplingMode.CpuOnly)` | `chronon run --pid <pid> --format binary --mode cpu -o out.bin` |
-| `profile_process(pid, "out.bin", native=True)` | `chronon run --pid <pid> --format binary --native -o out.bin` |
-| `stream_process(pid)` | *No CLI equivalent. Use the streaming API.* |
+| `profile_process(pid, "out.bin", native=True)` | `chronon run --pid <pid> --format binary --native --show-python-runtime -o out.bin` |
+| `stream_process(pid)` | None |
 | `Profiler(pid).sample()` | `chronon dump --pid <pid>` |
-| `read_profile("out.bin")` | *No CLI equivalent. Use the analysis API.* |
+| `read_profile("out.bin")` | `chronon replay out.bin`, which converts a CLI capture to another format |
 
-These rows compare workflows. The default capture intervals and durations differ.
-`profile_process()` defaults to 1,000 microseconds and five seconds.
-`chronon run` defaults to 100 Hz and capture until exit or interruption.
+The defaults differ. `profile_process()` waits 1,000 microseconds between
+samples and stops after five seconds. `chronon run` samples 100 times per second
+and continues until the target exits or you press Ctrl+C. With `native=True`, the
+API also keeps the frames of the Python runtime, which the CLI hides unless you
+pass `--show-python-runtime`.
 
-The CLI can produce output formats that the Python API cannot (SVG
-flamegraphs, Gecko JSON, Speedscope JSON) because those formats are
-primarily for visual consumption, not programmatic analysis. The Python
-API can do things the CLI cannot (live per-sample inspection, custom
-aggregations, integration with Python data tools). Together they cover
-the full range from quick command-line investigation to deep programmatic
-analysis.
+Both write the same binary format, and `read_profile()` opens either file. The
+[order of the frames](#frames-and-their-ordering) differs, however, so check it
+before you use code written for one kind of file on the other.
 
-The key insight is that `profile_process()` with the default binary
-format produces the exact same file that `chronon run --format binary`
-does. You can profile with the CLI and analyze with the Python API, or
-profile with the Python API and visualize with external tools. The binary
-format is the common interchange point.
+The CLI produces the formats made for viewers: SVG flamegraphs, Gecko, Speedscope,
+and others. The Python API gives you the samples themselves, for live inspection,
+custom aggregations, and use with other Python data tools.
 
 ---
 
 ## See also
 
-- **[Tutorial](tutorial.md)**: hands-on walkthrough of the API.
-- **[How-To Guides](how-to.md)**: practical recipes for common tasks.
-- **[API Reference](reference.md)**: complete reference for every
-  class, function, and type.
-- **[Profiling Modes](../guide/concepts.md#profiling-modes-and-thread-state)**: detailed guide
-  to wall, CPU, GIL, and exception modes.
+- **[Tutorial](tutorial.md)**: one small program, from capture to analysis.
+- **[How-To Guides](how-to.md)**: recipes for specific tasks.
+- **[API Reference](reference.md)**: every function, class, and enumeration.
+- **[Profiling Modes](../guide/concepts.md#profiling-modes-and-thread-state)**: when to use
+  the wall, CPU, GIL, and exception modes.
 - **[Native Profiling](../guide/concepts.md#native-stack-unwinding)**: when and how
   to capture C extension frames.
 - **[Internals: Sampling Python](../internals/sampling-python.md)**:
-  how the sampling loop works under the hood.
+  how the sampling loop works.
 - **[Internals: Binary Format](../internals/binary-format.md)**:
   structure of the binary profile file.

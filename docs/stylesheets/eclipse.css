@@ -1,0 +1,387 @@
+/* The eclipse of the landing page on every other page: a horizon behind the title,
+   always at night, small suns at the headings and in the menus, and the cards of
+   a section.
+
+   The page that opens a section has the full band, .chr-dawn, with rays that breathe.
+   Every other page has a lower, still one, drawn by the h1 itself. */
+
+/* ------------------------------------------------------------ The band */
+
+/* --sun is the place of the light, --apex the height of the horizon. */
+.md-typeset .chr-dawn,
+.md-content__inner > h1 {
+  --sun: 30%;
+  --disc: #080c15;
+  --chr-accent: #eccc65;
+
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  overflow: hidden;
+  border-radius: .5rem;
+  background: linear-gradient(#0b1222, #101a33);
+}
+
+/* On a dark page the band has no edges. */
+@media screen {
+  [data-md-color-scheme="slate"] .md-typeset .chr-dawn,
+  [data-md-color-scheme="slate"] .md-content__inner > h1 {
+    --disc: var(--md-default-bg-color);
+
+    background: linear-gradient(var(--md-default-bg-color), #0f1830);
+    mask:
+      linear-gradient(90deg, transparent, #000 7% 93%, transparent),
+      linear-gradient(transparent, #000 1.2rem);
+    mask-composite: intersect;
+  }
+}
+
+/* The streamers, and the glow they rise from. */
+.chr-dawn::before,
+.md-content__inner > h1::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background:
+    radial-gradient(3.4rem 1.5rem at var(--sun) calc(var(--apex) + .4rem),
+      #fff3c4, rgba(255, 214, 110, .5) 45%, transparent),
+    radial-gradient(48% 3.2rem at var(--sun) calc(var(--apex) + .6rem),
+      rgba(236, 180, 70, .6), transparent),
+    conic-gradient(from -22deg at 50% calc(var(--apex) + 130cqi),
+      transparent 0.4deg, rgba(240, 190, 80, .4) 1.2deg, transparent 2.2deg,
+      transparent 2.5deg, rgba(240, 190, 80, .25) 2.8deg, transparent 3.2deg,
+      transparent 4.0deg, rgba(240, 190, 80, .6) 4.4deg, transparent 4.8deg,
+      transparent 5.6deg, rgba(240, 190, 80, .4) 6.0deg, transparent 6.4deg,
+      transparent 6.5deg, rgba(240, 190, 80, .85) 6.8deg, transparent 7.2deg,
+      transparent 7.5deg, rgba(240, 190, 80, .4) 7.9deg, transparent 8.3deg,
+      transparent 8.4deg, rgba(240, 190, 80, .25) 9.6deg, transparent 11.1deg,
+      transparent 11.9deg, rgba(240, 190, 80, .4) 12.2deg, transparent 12.6deg,
+      transparent 13.4deg, rgba(240, 190, 80, .85) 13.8deg, transparent 14.2deg,
+      transparent 14.3deg, rgba(240, 190, 80, .25) 14.8deg, transparent 15.4deg,
+      transparent 16.2deg, rgba(240, 190, 80, .6) 16.7deg, transparent 17.3deg,
+      transparent 17.6deg, rgba(240, 190, 80, .25) 18.1deg, transparent 18.7deg,
+      transparent 19.5deg, rgba(240, 190, 80, .4) 20.3deg, transparent 21.2deg,
+      transparent 21.3deg, rgba(240, 190, 80, .6) 21.8deg, transparent 22.4deg,
+      transparent 22.5deg, rgba(240, 190, 80, .25) 22.9deg, transparent 23.3deg,
+      transparent 24.1deg, rgba(240, 190, 80, .85) 24.6deg, transparent 25.2deg,
+      transparent 26.0deg, rgba(240, 190, 80, .6) 27.2deg, transparent 28.7deg,
+      transparent 29.0deg, rgba(240, 190, 80, .6) 30.2deg, transparent 31.6deg,
+      transparent 31.9deg, rgba(240, 190, 80, .4) 32.4deg, transparent 33.0deg,
+      transparent 33.8deg, rgba(240, 190, 80, .25) 34.3deg, transparent 34.9deg,
+      transparent 35.7deg, rgba(240, 190, 80, .85) 36.5deg, transparent 37.5deg,
+      transparent 37.8deg, rgba(240, 190, 80, .6) 39.0deg, transparent 40.4deg,
+      transparent 41.2deg, rgba(240, 190, 80, .25) 41.5deg, transparent 42.0deg,
+      transparent 42.8deg, rgba(240, 190, 80, .4) 44.0deg, transparent 45.4deg);
+  mask: radial-gradient(70% 5.4rem at var(--sun) calc(var(--apex) + 1.2rem),
+    #000 25%, rgba(0, 0, 0, .3) 65%, transparent);
+}
+
+/* The dark disc, 2.6 bands wide, and its rim. Only the part in the band is drawn. */
+.chr-dawn::after,
+.md-content__inner > h1::after {
+  --limb: circle 130cqi at 50% calc(var(--apex) + 130cqi);
+
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(var(--limb), var(--disc) calc(100% - 3px), transparent calc(100% - 1.5px)),
+    radial-gradient(52cqi 40cqi at var(--sun) var(--apex), #fffbe8 12%, #eccc65 42%, #86651e);
+  mask: radial-gradient(var(--limb), #000 calc(100% - 1px), transparent);
+}
+
+/* --------------------------------------- The page that opens a section */
+
+.md-typeset .chr-dawn {
+  --apex: 3rem;
+
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  height: 8.6rem;
+  margin-bottom: 1.6rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chr-dawn::before {
+    animation: chr-dawn 14s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes chr-dawn {
+  from { opacity: .72; }
+}
+
+/* The light moves along the horizon from the first section to the last. */
+.md-typeset .chr-dawn--noon {
+  --sun: 50%;
+}
+
+.md-typeset .chr-dawn--dusk {
+  --sun: 70%;
+}
+
+.md-typeset .chr-dawn h1 {
+  position: relative;
+  margin: 0 0 1.35rem;
+  color: var(--chr-cream);
+}
+
+@media (max-width: 44.984375em) {
+  .md-typeset .chr-dawn {
+    --apex: 2.6rem;
+    height: 7.4rem;
+  }
+
+  .md-typeset .chr-dawn h1 {
+    font-size: 1.4rem;
+  }
+}
+
+/* --------------------------------------------------- Every other title */
+
+.md-content__inner > h1 {
+  --apex: 1.7rem;
+
+  /* Not a flex box: that would drop the space before a code word. */
+  align-content: end;
+  height: 6.1rem;
+  margin-bottom: 1.4rem;
+  padding: 0 2.4rem .9rem;
+  color: var(--chr-cream);
+  font-size: 1.35rem;
+  line-height: 1.2;
+  text-align: center;
+}
+
+/* The band is dark in both palettes. */
+.md-content__inner > h1 code {
+  background: rgba(236, 204, 101, .14);
+  color: inherit;
+}
+
+.md-content__inner > h1::before {
+  opacity: .8;
+}
+
+/* The light stands where it does on the first page of the section. The tabs follow
+   the nav of mkdocs.yml: the third is the Python API, the fourth the internals. */
+body:has(.md-tabs__item--active:nth-child(3)) .md-content__inner > h1 {
+  --sun: 50%;
+}
+
+body:has(.md-tabs__item--active:nth-child(n + 4)) .md-content__inner > h1 {
+  --sun: 70%;
+}
+
+@media (max-width: 44.984375em) {
+  .md-content__inner > h1 {
+    height: 6.4rem;
+    padding: 0 2.6rem .8rem;
+    font-size: 1.1rem;
+  }
+}
+
+/* ----------------------------------------------- What sits on the band */
+
+.md-typeset .chr-dawn .headerlink,
+.md-content__inner > h1 .headerlink {
+  position: absolute;
+  color: var(--chr-accent);
+}
+
+/* The edit button sits in the sky, clear of the rim. The article is what it is
+   placed against. */
+.md-content__inner {
+  position: relative;
+}
+
+.md-content .md-typeset .md-content__button {
+  --chr-accent: #eccc65;
+
+  position: absolute;
+  right: .5rem;
+  z-index: 1;
+  margin: .5rem 0 0;
+  background: none;
+  color: #c2c7d6;
+}
+
+.md-content .md-typeset .md-content__button svg {
+  opacity: .85;
+}
+
+@media (max-width: 44.984375em) {
+  .md-content .md-typeset .md-content__button {
+    margin-top: .3rem;
+    right: .3rem;
+  }
+}
+
+/* Paper has no sky: browsers leave out backgrounds, and a pale title would vanish. */
+@media print {
+  .md-typeset .chr-dawn,
+  .md-content__inner > h1 {
+    background: none;
+  }
+
+  .md-typeset .chr-dawn h1,
+  .md-content__inner > h1 {
+    color: inherit;
+  }
+
+  .chr-dawn::before,
+  .chr-dawn::after,
+  .md-content__inner > h1::before,
+  .md-content__inner > h1::after {
+    content: none;
+  }
+}
+
+/* ---------------------------------------------------------- Small suns */
+
+/* A sun for each section, and a horizon between them. */
+.md-typeset h2 {
+  position: relative;
+  padding-left: 1.35rem;
+}
+
+.md-typeset h2::before,
+.cl-release::before {
+  content: "";
+  position: absolute;
+  top: calc(.65em - .26rem);
+  left: .1rem;
+  width: .6rem;
+  height: .6rem;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--chr-amber), 0 0 .7rem .15rem rgba(var(--chr-glow), .55);
+}
+
+/* Code letters are smaller, so their middle is lower. */
+.md-typeset h2.chr-code::before {
+  top: calc(.65em - .175rem);
+}
+
+.md-typeset hr {
+  height: 1rem;
+  margin: 2rem 0 1.4rem;
+  border: 0;
+  background:
+    linear-gradient(90deg, transparent, var(--chr-amber) 50%, transparent)
+      center top / 100% 1px no-repeat,
+    radial-gradient(32% 100% at 50% 0, rgba(var(--chr-glow), .28), transparent);
+}
+
+.md-typeset hr + h2 {
+  margin-top: 1rem;
+}
+
+.md-typeset ul > li::marker {
+  color: var(--chr-amber);
+}
+
+/* A small sun beside the page and the section on screen, level with the first line. */
+body:not(:has(.hero)) .md-nav__link--active {
+  position: relative;
+}
+
+body:not(:has(.hero)) .md-nav--primary .md-nav__link--active {
+  background: none;
+}
+
+body:not(:has(.hero)) .md-nav__link--active:has(.md-ellipsis)::before {
+  content: "";
+  position: absolute;
+  top: .65rem;
+  left: .3rem;
+  width: .3rem;
+  height: .3rem;
+  border-radius: 50%;
+  background: var(--chr-amber);
+  box-shadow: 0 0 .3rem .05rem rgba(var(--chr-glow), .7);
+}
+
+body:not(:has(.hero)) .md-nav--secondary .md-nav__link--active:has(.md-ellipsis)::before {
+  top: .5rem;
+  left: .1rem;
+}
+
+/* The tab of the section is a horizon. */
+body:not(:has(.hero)) .md-tabs:not([hidden]) .md-tabs__item--active {
+  border-bottom-color: var(--chr-amber);
+  background: radial-gradient(50% .7rem at 50% 100%, rgba(var(--chr-glow), .28), transparent);
+  color: var(--chr-accent);
+}
+
+/* --------------------------------------------------------------- Cards */
+
+/* The pages of a section. The whole card is the link. */
+.md-typeset .chr-cards > ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .7rem;
+  margin: 1.2rem 0 1.6rem;
+  list-style: none;
+}
+
+.md-typeset .chr-cards > ul > li {
+  position: relative;
+  margin: 0;
+  padding: .8rem 1rem .9rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: .5rem;
+  font-size: .72rem;
+  line-height: 1.6;
+  transition: border-color 200ms, background-color 200ms;
+}
+
+/* With an odd number of pages, the first one has a row of its own. */
+.md-typeset .chr-cards > ul > li:first-child:nth-last-child(odd) {
+  grid-column: 1 / -1;
+  border-color: var(--chr-accent-border);
+}
+
+.md-typeset .chr-cards > ul > li:is(:hover, :focus-within) {
+  border-color: var(--chr-accent-border);
+  background:
+    radial-gradient(60% 2.6rem at 50% 0, rgba(var(--chr-glow), .22), transparent)
+    var(--md-code-bg-color);
+}
+
+.md-typeset .chr-cards li > p {
+  margin: 0;
+}
+
+.md-typeset .chr-cards li > p:first-child {
+  margin-bottom: .2rem;
+  font-size: .82rem;
+}
+
+.md-typeset .chr-cards li > p:first-child a {
+  text-decoration: none;
+}
+
+.md-typeset .chr-cards li > p:first-child a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: .5rem;
+}
+
+.md-typeset .chr-cards li > p:first-child a:focus-visible {
+  outline: 0;
+}
+
+.md-typeset .chr-cards li > p:first-child a:focus-visible::after {
+  outline: 2px solid var(--chr-accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 44.984375em) {
+  .md-typeset .chr-cards > ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

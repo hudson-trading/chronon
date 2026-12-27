@@ -1,3 +1,7 @@
+---
+description: "The licenses of Chronon, its dependencies, and the source code it adapts."
+---
+
 # Licenses
 
 Chronon's own code uses the MIT license. You can use, modify, and distribute

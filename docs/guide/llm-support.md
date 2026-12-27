@@ -1,13 +1,17 @@
+---
+description: "Let a coding agent find hot frames and call paths in a Chronon profile with chronon-query and its agent skill."
+---
+
 # LLM Support
 
-Use an LLM agent to analyze Chronon binary profiles with `chronon-query`.
-The tool returns JSON with limits on rows and output size.
-The optional `chronon-query-profile` skill teaches the agent to find hot frames,
-inspect call paths, and support its conclusions with query results.
+Ask a coding agent where your program spends its time, and get an answer that cites
+sample counts from a real profile. Chronon supplies two parts for this:
 
-This guide covers installation, an example capture, and a first analysis request.
-The later sections explain the commands that the agent uses.
-You can also run those commands directly from a terminal.
+- `chronon-query` is a command-line tool that answers questions about a binary profile
+  in JSON, with limits on rows and output size.
+- `chronon-query-profile` is an optional skill that teaches the agent to find hot frames
+  (the ones with the most samples), inspect call paths, and support each conclusion with
+  query results.
 
 
 ## Install the query tool
@@ -25,7 +29,7 @@ also covers prebuilt archives and Cargo. If your release lacks `chronon-query`,
 If you installed the old standalone crate with Cargo, run
 `cargo uninstall chronon-query` before you install `chronon-profiler` with Cargo.
 
-Check that both commands report the same version.
+Check that both commands report the same version:
 
 ```bash
 chronon --version
@@ -38,11 +42,11 @@ To install only the query tool from a source checkout, run
 
 ## Install the agent skill
 
-The agent skill is optional. Download
-[`SKILL.md`](https://github.com/hudson-trading/chronon/blob/main/skills/chronon-query-profile/SKILL.md)
-or use the copy in the Chronon source checkout.
+The agent skill is optional. It is one Markdown file:
+[download `SKILL.md`](https://github.com/hudson-trading/chronon/blob/main/skills/chronon-query-profile/SKILL.md)
+or use the copy in a checkout of the Chronon source.
 
-From the Chronon checkout, copy the skill into your agent's personal skill directory:
+From the checkout, copy it into your agent's personal skill directory:
 
 === "Codex"
 
@@ -60,50 +64,62 @@ From the Chronon checkout, copy the skill into your agent's personal skill direc
       "$HOME/.claude/skills/chronon-query-profile/SKILL.md"
     ```
 
-These locations make the skill available across your local projects.
-For a project-only installation, copy the same file into the project's skill directory:
+Then start a new agent session, and make sure that `chronon-query --help` works in the
+agent's shell.
 
-| Agent | Path from the project root |
-|-------|----------------------------|
-| Codex | `.agents/skills/chronon-query-profile/SKILL.md` |
-| Claude Code | `.claude/skills/chronon-query-profile/SKILL.md` |
+The skill is now available in all your local projects.
+To update it from a newer checkout, copy the file again.
 
-Create the parent directory before you copy the file.
-Copy the file again when you want to update the installed skill from a newer checkout.
-See the [Codex skill locations](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills)
-and [Claude Code skill locations](https://code.claude.com/docs/en/skills#where-skills-live)
-for discovery rules.
+??? note "Install the skill for one project only"
 
-Start a new agent session after installation.
-Make sure that `chronon-query --help` works in the agent's shell.
-The agent needs access to both the executable and the profile file.
+    Create the parent directory in your project, then copy the same `SKILL.md` file to this path:
+
+    | Agent | Path from the project root |
+    |-------|----------------------------|
+    | Codex | `.agents/skills/chronon-query-profile/SKILL.md` |
+    | Claude Code | `.claude/skills/chronon-query-profile/SKILL.md` |
+
+    See the
+    [Codex skill locations](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills)
+    and [Claude Code skill locations](https://code.claude.com/docs/en/skills#where-skills-live)
+    for discovery rules.
 
 
 ## Capture a profile
 
-If you already have a binary profile, use it in the next section.
-For a small example, save this program as `query_demo.py`:
+If you already have a binary profile, go to the
+[next section](#ask-the-agent-to-analyze-the-profile). Otherwise, save this program as
+`query_demo.py`. It does arithmetic for three seconds, then hashes values for three
+seconds:
 
 ```python
 --8<-- "docs/guide/examples/query_demo.py"
 ```
 
-The program runs arithmetic for three seconds, then hashes values for three seconds.
 Capture both phases in one binary profile:
 
 ```bash
 chronon run --mode all --format binary -o profile.bin -- python3 query_demo.py
 ```
 
-The query tool accepts Chronon binary files with Python, native, or perf frames.
-It also accepts merged profiles. The current reader requires format v5.
-See [Binary format compatibility](how-to.md#binary-format-compatibility) for older files.
+At the default rate of 100 samples per second, the six-second run records about 600 samples.
+
+The query tool reads Chronon binary files with Python, native, or perf frames, and it
+also reads merged profiles. It requires format v5. See
+[Binary format compatibility](how-to.md#binary-format-compatibility) for older files.
+
+!!! warning "Capture with the command line"
+
+    Use files from `chronon run`. The Python function `profile_process()` stores the frames
+    of each stack in the opposite order, so `chronon-query` swaps self time with the
+    outermost caller and `callers` with `callees`.
+    See [Frames and their ordering](../python-api/concepts.md#frames-and-their-ordering).
 
 
 ## Ask the agent to analyze the profile
 
-Start your agent from the directory that contains `profile.bin`.
-Select the skill explicitly in your request:
+Start your agent in the directory that contains `profile.bin`, and name the skill in
+your request:
 
 === "Codex"
 
@@ -121,20 +137,22 @@ Select the skill explicitly in your request:
     Include the sample counts, percentages, and commands that support each finding.
     ```
 
-For your own capture, replace the filename and time ranges.
-The skill starts with a summary, selects a relevant thread, and inspects hot frames and their callers.
-It starts profile queries with `--budget 8000`.
-For an over-budget summary, it retries once with `--budget 16000`.
-If that retry also exceeds its budget, the agent reports the limit instead of a profile diagnosis.
-The skill keeps raw profiles and SQLite indexes outside the conversation.
+You know what this program does, so you can check the answer. It must place `arithmetic`
+in the first range and `hash_values` in the second, and connect each to frame IDs,
+sample counts, and call paths.
 
-The example has arithmetic work in its first phase and hash work in its second phase.
-An answer must connect those phases to the returned frame IDs, sample counts, and call paths.
-The sections below explain how to inspect the same evidence yourself.
+For your own capture, change the filename and time ranges.
+If you do not know the ranges yet, ask the agent to find the phases first.
 
+The skill starts with a summary, selects a relevant thread, and inspects hot frames and
+their callers. To keep the conversation small, it leaves raw profiles and SQLite indexes
+on disk and runs each profile query with `--budget 8000`, a limit in bytes. If the
+summary is over that budget, the skill retries once with `--budget 16000`. If the retry
+is also too large, the agent reports the limit instead of a diagnosis.
 
 ## Find hot frames and call paths
 
+The following sections run the same kind of queries by hand on `profile.bin`.
 Start with a summary:
 
 ```bash
@@ -142,90 +160,135 @@ chronon-query summary profile.bin --pretty
 ```
 
 The response includes sample counts, process and thread IDs, and hot frames.
-The `next_actions` field suggests queries to try next.
+Its `next_actions` field suggests queries to try next.
 
-Use `top` to compare self and cumulative sample counts:
+### Rank the frames
+
+Use `top` to rank frames by self or cumulative sample count:
 
 ```bash
 chronon-query top profile.bin --sort self-time --limit 10 --pretty
 chronon-query top profile.bin --sort cumulative --limit 10 --pretty
 ```
 
-Self counts include a frame only when it is the leaf, or innermost frame.
-Cumulative counts include a frame anywhere in the stack, once per sample.
-A high self count points to work inside that frame.
-A high cumulative count can instead come from functions that the frame calls.
-These counts estimate where time goes. They do not measure function durations or invocation counts.
+| Count | Includes a frame when | A high count means |
+|-------|-----------------------|--------------------|
+| Self | It is the leaf, or innermost frame | The work is inside that frame |
+| Cumulative (default) | It is anywhere in the stack, once per sample | The work is in that frame or in functions that it calls |
 
-Each row includes a frame, its sample count, and its percentage of samples in the selected scope.
-For example, part of a response can look like this:
+These counts estimate where time goes. They cannot tell you how long one call took, or
+how many calls there were.
+
+Each row contains a frame, its sample count, and its percentage of the samples in the
+selected scope. This is the first self-time row for the example, without its `file`,
+`kind`, and `label` fields:
 
 ```json
 {
-  "frame": {"id": "f123", "function": "hash_values"},
-  "samples": 294,
-  "percent": 49.0
+  "frame": {"id": "f4", "function": "hash_values", "line": 17},
+  "percent": 48.83,
+  "rank": 1,
+  "samples": 293
 }
 ```
 
-This row attributes 49% of samples to `hash_values`.
-In self-time output, those samples have `hash_values` as their leaf frame.
-The sample count, percentage, and frame handle vary between captures.
+Line 17 of `hash_values` was the leaf frame in 293 of 600 samples, or almost half of the
+run. Each source line of a function is a separate frame, so one function can occupy
+several rows. A capture with `--opcodes` also splits a line by opcode.
 
-Frame handles such as `f123` identify frames for subsequent queries.
-Replace `f123` below with a frame handle from your own output.
+### Follow a frame
 
-For a frame handle from `top`, inspect its callers, callees, and stack previews:
-
-```bash
-chronon-query callers profile.bin --frame f123 --limit 10 --pretty
-chronon-query callees profile.bin --frame f123 --limit 10 --pretty
-chronon-query stacks profile.bin --contains f123 --limit 5 --pretty
-```
-
-Each returned stack handle identifies a complete captured stack.
-The response shows a preview of that stack.
-Replace `s456` with one of those handles to inspect a single call path:
+The `id` value `f4` is a frame handle, which selects that frame in later queries.
+Handles, counts, and percentages vary between captures, so replace `f4` with a handle
+from your own output:
 
 ```bash
-chronon-query stacks profile.bin --stack s456 --limit 1 --pretty
+chronon-query callers profile.bin --frame f4 --limit 10 --pretty
+chronon-query callees profile.bin --frame f4 --limit 10 --pretty
+chronon-query stacks profile.bin --contains f4 --limit 5 --pretty
 ```
 
-Check each row's `frames_truncated` before you treat its frames as a complete call path.
-The preview includes up to 12 root frames and 12 leaf frames.
-With `--contains`, it also includes the selected frame if that frame lies between those ends.
-`--stack` uses the same preview limit.
+`callers` shows the frames that call it directly, and `callees` the frames that it
+calls. `stacks` shows the call paths that contain it. Each returned stack has its own
+handle, such as `s3`, which selects a single call path:
 
-Query output lists stack frames from root to leaf.
-The Python API instead iterates frames from leaf to root.
-Handles refer to one profile's index. Do not reuse them for a different profile.
+```bash
+chronon-query stacks profile.bin --stack s3 --limit 1 --pretty
+```
+
+A handle belongs to the index of one profile. Do not reuse it for a different profile.
+
+Query output lists stack frames from root to leaf. A stack handle identifies the
+complete captured stack, but the response is a preview with up to 12 root frames and 12
+leaf frames. With `--contains`, the preview also includes the selected frame if it lies
+between those ends. `--stack` has the same preview limit. Check `frames_truncated` in
+each row before you treat its frames as a complete call path.
 
 
 ## Inspect changes over time
 
-Find phases with a timeline and hot frames per window:
+An average over the whole run hides phases.
+To find them, count samples over time and list the hot frames in each window:
 
 ```bash
 chronon-query timeline profile.bin --bucket 500ms --limit 20 --pretty
 chronon-query windows profile.bin --bucket 1s --top 3 --limit 10 --pretty
 ```
 
-The first phase shows stacks through `arithmetic`.
-The second phase shows stacks through `hash_values`.
-Profile time includes interpreter startup, so the transition varies between captures.
+In the example, the hot frames change from `arithmetic` to `hash_values` after about
+three seconds. Profile time includes interpreter startup, so the exact transition varies
+between captures.
 
-Restrict a query to a time range, or compare two ranges:
+<figure class="chr-fig">
+<svg viewBox="0 0 360 174" role="img" aria-labelledby="hot-by-second-title hot-by-second-desc">
+  <title id="hot-by-second-title">The hot function in each second and in the whole run</title>
+  <desc id="hot-by-second-desc">Six columns, one for each second. The first three are all arithmetic, and the last three all hash_values. A seventh column, the whole run, is half of each.</desc>
+  <text class="t-title t-start" x="10" y="16">EACH SECOND</text>
+  <text class="t-title t-end" x="350" y="16">WHOLE RUN</text>
+  <text class="t-mono" x="76" y="38">arithmetic</text>
+  <text class="t-mono t-accent" x="214" y="38">hash_values</text>
+  <rect class="fig-dot fig-dot--quiet" x="10" y="48" width="40" height="100" rx="2"/>
+  <rect class="fig-dot fig-dot--quiet" x="56" y="48" width="40" height="100" rx="2"/>
+  <rect class="fig-dot fig-dot--quiet" x="102" y="48" width="40" height="100" rx="2"/>
+  <rect class="fig-dot" x="148" y="48" width="40" height="100" rx="2"/>
+  <rect class="fig-dot" x="194" y="48" width="40" height="100" rx="2"/>
+  <rect class="fig-dot" x="240" y="48" width="40" height="100" rx="2"/>
+  <rect class="fig-dot fig-dot--quiet" x="300" y="48" width="50" height="50"/>
+  <rect class="fig-dot" x="300" y="98" width="50" height="50"/>
+  <text class="t-sm t-start" x="10" y="167">0s</text>
+  <text class="t-sm t-end" x="280" y="167">6s</text>
+  <text x="325" y="167">mixed</text>
+</svg>
+<figcaption>The whole run looks like an even mix, but no second does.</figcaption>
+</figure>
+
+When you know the interesting ranges, restrict a query to one of them, or compare two:
 
 ```bash
 chronon-query top profile.bin --sort self-time --from 1s --to 2s --pretty
 chronon-query diff profile.bin --a 1s..2s --b 4s..5s --limit 10 --pretty
 ```
 
-Times are relative to profile start. Bare numbers mean microseconds.
-Suffixes include `us`, `ms`, and `s`, with decimal values such as `1.5s`.
-The Python API's `Sample.timestamp_us` instead uses the Unix epoch.
-Ranges include their start and exclude their end.
 `diff` compares cumulative frame counts and their percentage of samples in each range.
+Its row for line 17 of `hash_values` contains these values:
+
+```json
+{
+  "a_percent": 0.0,
+  "a_samples": 0,
+  "b_percent": 97.0,
+  "b_samples": 97,
+  "delta_percent_points": 97.0,
+  "delta_samples": 97
+}
+```
+
+Times are relative to the start of the profile, unlike `Sample.timestamp_us` in the
+Python API, which uses the Unix epoch. The suffixes are `us`, `ms`, and `s`, with
+decimal values such as `1.5s`. Bare numbers mean microseconds. A range includes its
+start and excludes its end.
+
+### Select a thread or process
 
 To select a thread, use its ID from the summary:
 
@@ -233,35 +296,35 @@ To select a thread, use its ID from the summary:
 chronon-query top profile.bin --thread 12345 --from 1s --to 2s --pretty
 ```
 
-For a merged profile, also select the process that owns the thread:
+In a merged profile, `--thread` alone matches that thread ID in all processes.
+Add `--process` to select the thread of one process:
 
 ```bash
 chronon-query top merged.bin --process 12000 --thread 12345 --pretty
 ```
 
-`--thread` alone matches that thread ID across all processes.
-In merged profiles, `--process` selects one process's thread.
-The `--process` option requires `--thread`.
+`--process` requires `--thread`.
 
 
 ## Index files and SQL
 
-The first query creates `profile.bin.chrononq/index.sqlite` next to the capture.
-The profile directory must permit writes for index creation or replacement.
-Subsequent queries reuse the index. A change in source size, source modification
-time, or index schema causes a rebuild.
+The first query creates a SQLite index in `profile.bin.chrononq/index.sqlite`, next to
+the capture, and later queries reuse it. The directory of the profile must therefore be
+writable when the tool creates or replaces the index. A change in source size, source
+modification time, or index schema causes a rebuild.
 
-You can create or rebuild the index explicitly:
+You can also create or rebuild the index explicitly:
 
 ```bash
 chronon-query index profile.bin
 chronon-query index profile.bin --force
 ```
 
-The index is derived data. You can remove the `.chrononq` directory and
-recreate it from the original profile.
+Everything in the index comes from the profile, so you can delete the `.chrononq` directory.
+The next query builds it again.
 
-Use `sql` for a bounded, read-only `SELECT` or `WITH` query:
+If the standard commands cannot answer a question, use `sql` for a bounded, read-only
+`SELECT` or `WITH` query:
 
 ```bash
 chronon-query sql profile.bin \
@@ -269,19 +332,23 @@ chronon-query sql profile.bin \
   --max-rows 10 --max-bytes 10000 --pretty
 ```
 
-The `frame` table describes frames. `stack_frame` describes their order in stacks.
-`sample_run` stores runs of repeated samples, with `sample_count` as their weight.
-A row count from `sample_run` is therefore not a logical sample count.
-Use the standard query commands for temporal analysis unless you need custom SQL.
-If you use custom SQL, check the index schema after you upgrade Chronon.
+| Table | Contents |
+|-------|----------|
+| `frame` | The frames |
+| `stack_frame` | The order of frames in each stack |
+| `sample_run` | Runs of repeated samples, with `sample_count` as their weight |
+
+A row count from `sample_run` is not a sample count, so sum `sample_count` instead.
+For questions about time, prefer the standard commands.
+The schema can change, so check it after you upgrade Chronon.
 
 
 ## Commands and output limits
 
 | Command | Purpose | Default row limit |
 |---------|---------|-------------------|
-| `index` | Create or rebuild the SQLite index | — |
-| `manifest` | Describe commands and response fields, optionally for a profile | — |
+| `index` | Create or rebuild the SQLite index | None |
+| `manifest` | Describe commands and response fields, optionally for a profile | None |
 | `summary` | Report profile metadata and initial hot frames | 20 thread streams, 8 frames per ranking |
 | `top` | Rank self or cumulative frames | `20` |
 | `callers`, `callees` | Inspect immediate frame relationships | `20` |
@@ -291,20 +358,22 @@ If you use custom SQL, check the index schema after you upgrade Chronon.
 | `diff` | Compare cumulative frames across two time ranges | `20` |
 | `sql` | Execute a read-only query | `50` |
 
-Most commands accept `--limit`. `windows` also accepts `--top`.
-The `sql` command instead uses `--max-rows` and `--max-bytes`.
-Its default byte limit is `50000`.
+Three kinds of options limit the output:
 
-The global `--budget` option limits the serialized JSON, with a default of
-`200000` bytes and a minimum of `18`. `--pretty` produces indented JSON.
-The final newline on stdout is outside this byte limit.
-If a response exceeds the budget, the tool replaces it with a smaller error
-response or a minimal `{"truncated":true}` response.
+| Option | Applies to | Limits |
+|--------|------------|--------|
+| `--limit` | `top`, `callers`, `callees`, `stacks`, `timeline`, `windows`, `diff` | Rows. `windows` also accepts `--top` for the frames in each bucket |
+| `--max-rows`, `--max-bytes` | `sql` | Rows and bytes. The default byte limit is `50000` |
+| `--budget` | All commands | Bytes of JSON, without the final newline. The default is `200000` and the minimum is `18` |
 
-Check `truncated` before you interpret a result as complete.
-Reduce a supported row limit or time range when the response exceeds its budget.
-For `summary`, the skill uses the bounded retry described above because that command has no row-limit option.
-An output limit does not limit the work required to build an index or execute SQL.
+If a response exceeds the budget, the tool replaces it with a smaller error response or
+a minimal `{"truncated":true}` response. Use a smaller row limit or time range, or raise
+the budget. `summary` has no row limit, so only the budget applies.
+
+Check `truncated` before you interpret a result as complete. These options limit only
+the output, and do not reduce the work of building an index or running SQL.
+
+JSON is compact by default, and `--pretty` indents it.
 
 ```bash
 chronon-query top profile.bin --limit 5 --budget 10000

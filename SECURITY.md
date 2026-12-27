@@ -12,10 +12,11 @@ security fixes.
 
 ## Scope
 
-Chronon reads the memory of the processes it profiles, suspends their threads,
-and writes one frame-cache field into each CPython thread state. That needs
-ptrace access on Linux or task-port access on macOS, the same privileges GDB
-and LLDB need, and Chronon adds no way to gain them. It follows the
+Chronon reads the memory of the processes it profiles and can suspend their
+threads. On CPython 3.15 and the patched 3.12, it also writes one frame-cache
+field into each thread state. Attaching needs ptrace access on Linux or
+task-port access on macOS, the same privileges GDB and LLDB need, and Chronon
+adds no way to gain them. It follows the
 [threat model of CPython's remote debugging support](https://docs.python.org/3/howto/remote_debugging.html#security-and-threat-model),
 so these are not security vulnerabilities:
 

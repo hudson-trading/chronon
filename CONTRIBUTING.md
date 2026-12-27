@@ -1,5 +1,7 @@
 # Contributing to Chronon
 
+This page covers the development setup, the tests, and what a pull request needs.
+
 Bug fixes and documentation fixes can go straight to a pull request. For a new
 feature or a large change, open an issue first so the design is agreed before
 you write the code.
@@ -41,8 +43,8 @@ sign it with `scripts/codesign_macos_debugger.sh target/debug/chronon`. See
 
 ## Before you open a pull request
 
-Run `make ci`, the local equivalent of CI. `make fmt` and `make py-format` fix
-formatting.
+Run `make ci`, which runs the main CI checks on your machine. `make fmt` and
+`make py-format` fix formatting.
 
 A pull request should make one change and explain what it does and why. A bug
 fix needs a test that fails without it. If the change is visible to users, add

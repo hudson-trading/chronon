@@ -1,0 +1,381 @@
+/* The diagrams. Each one is an inline SVG, so that it has the colours of the page and
+   follows the palette toggle, which a linked image cannot do.
+
+   A drawing is about 360 or 420 units wide. Its classes come from "Shapes" and "Labels";
+   its arrowheads, #arrow, #arrow-accent and #arrow-bold, from .overrides/main.html.
+   A line ends where its arrow points.
+
+   A moving figure (.chr-moves) is one loop of --t, 10 s, in at most four steps.
+   Step 1 starts at 4 %, 2 at 24 %, 3 at 44 %, 4 at 64 %. The end rests until 96 %.
+
+     .fig-in-N     appears at step N and stays
+     .fig-out-N    leaves at step N
+     .fig-only-N   shows during step N only
+     .fig-move-N   goes to (--x, --y) at step N and stays there
+     .fig-blink    lights up for a moment, --at seconds into the loop
+     .fig-trip     runs to (--x, --y), --at seconds into the loop, and disappears
+     .fig-drift    goes to (--x, --y) at a steady pace through the loop
+
+   One of them per element. On the others, --at delays the whole loop by that many
+   seconds. Without motion, each figure shows its last step. */
+
+/* --------------------------------------------------------------- Frame */
+
+/* Do not hide figures out of sight with content-visibility: it changes the height of
+   the page while you scroll, and a link to a heading then ends in the wrong place. */
+.md-typeset .chr-fig {
+  /* The theme shrinks a figure to its content. */
+  display: block;
+  width: 100%;
+  margin: 1.4em 0;
+}
+
+.md-typeset .chr-fig svg {
+  display: block;
+  width: 100%;
+  max-width: 22rem;
+  margin: 0 auto;
+}
+
+/* The narrower drawings get less room, so that boxes and labels have one size on
+   every page. */
+.md-typeset .chr-fig svg[viewBox^="0 0 3"] {
+  max-width: 18.85rem;
+}
+
+.md-typeset .chr-fig figcaption {
+  margin-top: .5rem;
+  font-size: .72rem;
+  line-height: 1.5;
+  color: var(--md-default-fg-color--light);
+  font-style: normal;
+  text-wrap: balance;
+}
+
+@media (max-width: 44.984375em) {
+  .md-typeset .chr-fig figcaption {
+    text-align: left;
+  }
+}
+
+/* ------------------------------------------------------------- Colours */
+
+/* The ink is solid, so that lines do not add up where boxes and arrows meet. */
+.chr-fig,
+.fig-heads {
+  --fig-ink: color-mix(in srgb, rgb(24, 36, 52) 68%, var(--md-default-bg-color));
+  --fig-faint: color-mix(in srgb, var(--md-default-fg-color) 24%, transparent);
+}
+
+@media screen {
+  [data-md-color-scheme="slate"] :is(.chr-fig, .fig-heads) {
+    --fig-ink: color-mix(in srgb, hsl(225, 15%, 90%) 64%, var(--md-default-bg-color));
+
+    /* On gold, the grey labels need more contrast. */
+    --md-default-fg-color--light: hsla(225, 15%, 90%, .64);
+  }
+}
+
+/* -------------------------------------------------------------- Shapes */
+
+/* A box is one component. A panel groups several. */
+.chr-fig .fig-box { fill: none; stroke: var(--fig-ink); stroke-width: 1.25; }
+.chr-fig .fig-box--accent { fill: var(--chr-accent-soft); stroke: var(--chr-accent); }
+.chr-fig .fig-box--warn { fill: var(--chr-warning-soft); stroke: var(--chr-warning); }
+.chr-fig .fig-box--muted { stroke: var(--fig-faint); stroke-dasharray: 5 4; }
+
+.chr-fig .fig-panel { fill: var(--md-code-bg-color); stroke: var(--md-default-fg-color--lightest); }
+.chr-fig .fig-panel--strong { stroke: var(--md-default-fg-color--light); }
+
+.chr-fig .fig-line { fill: none; stroke: var(--fig-ink); stroke-width: 1.25; }
+.chr-fig .fig-line--faint { stroke: var(--fig-faint); }
+.chr-fig .fig-line--accent { stroke: var(--chr-accent); }
+.chr-fig .fig-line--strong { stroke-width: 2.5; }
+.chr-fig .fig-line--dash { stroke-dasharray: 5 4; }
+.chr-fig .fig-line--warn { stroke: var(--chr-warning); stroke-width: 2; stroke-linejoin: round; }
+.chr-fig .fig-line--cross { stroke: var(--chr-warning); stroke-width: 2.5; }
+
+/* A row of dots, one for each read, and bars that stand for lines of code. */
+.chr-fig .fig-line--dots { stroke-width: 4; stroke-linecap: round; stroke-dasharray: 0 6.4; }
+.chr-fig .fig-line--code { stroke: var(--fig-faint); stroke-width: 6; }
+
+.fig-head { fill: var(--fig-ink); }
+.fig-head--accent { fill: var(--chr-accent); }
+
+/* A fill has no outline. A ring marks the current step. A mask hides what lies behind. */
+.chr-fig .fig-fill { fill: var(--chr-accent-soft); }
+.chr-fig .fig-ring { fill: none; stroke: var(--chr-accent); stroke-width: 2.5; }
+.chr-fig .fig-mask { fill: var(--md-default-bg-color); }
+
+.chr-fig .fig-dot { fill: var(--chr-accent); }
+.chr-fig .fig-dot--quiet { fill: var(--md-default-fg-color--lighter); }
+.chr-fig .fig-hole {
+  fill: var(--md-default-bg-color);
+  stroke: var(--chr-accent);
+  stroke-width: 1.25;
+}
+
+/* One tick for each sample. */
+.chr-fig .fig-tick { stroke: var(--chr-accent-border); stroke-linecap: round; }
+.chr-fig .fig-tick--on { stroke: var(--chr-accent); stroke-width: 2.5; }
+.chr-fig .fig-tick--off { stroke: var(--md-default-fg-color--lighter); }
+
+/* The bars of a flamegraph. */
+.chr-fig .fig-bar { fill: color-mix(in srgb, var(--md-code-hl-keyword-color) 20%, transparent); }
+.chr-fig .fig-bar--accent { fill: color-mix(in srgb, var(--chr-amber) 40%, transparent); }
+
+/* -------------------------------------------------------------- Labels */
+
+/* A label is centred on its point, or starts or ends there. */
+.chr-fig text { fill: var(--md-default-fg-color); font-size: 14px; text-anchor: middle; }
+.chr-fig .t-start { text-anchor: start; }
+.chr-fig .t-end { text-anchor: end; }
+
+.chr-fig .t-sm { fill: var(--md-default-fg-color--light); font-size: 13px; }
+.chr-fig .t-mono { font-family: var(--md-code-font-family, monospace); font-size: 13px; }
+.chr-fig .t-title {
+  fill: var(--md-default-fg-color--light);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .09em;
+}
+.chr-fig .t-code { font-size: 22px; }
+
+.chr-fig .t-off { fill: var(--md-default-fg-color--light); }
+.chr-fig .t-accent { fill: var(--chr-accent); }
+.chr-fig .t-warn { fill: var(--chr-warning); }
+
+/* ------------------------------------------------ Two special drawings */
+
+/* The notebook heatmap has the colours of chronon.visualization in both palettes. */
+.chr-fig .heat-card { fill: #fff; stroke: #ddd; }
+.chr-fig .heat-tab { stroke: #1d2533; stroke-width: 2; }
+.chr-fig .heat-ink { fill: #1d2533; }
+.chr-fig .heat-soft { fill: #6a707b; }
+.chr-fig .heat-strong { font-weight: 600; }
+.chr-fig :is(.heat-time, .t-mono.heat-ink) { font-size: 12px; }
+.chr-fig .heat-1 { fill: #fff3b0; }
+.chr-fig .heat-4 { fill: #ff7043; }
+.chr-fig .heat-5 { fill: #ef5350; }
+
+/* The part of the ring buffer of perf mode that Chronon has not read. */
+.chr-fig .pf-unread {
+  fill: none;
+  stroke: var(--chr-accent);
+  stroke-width: 28;
+  stroke-dasharray: 90 270;
+  stroke-dashoffset: 120;
+  opacity: .34;
+}
+
+/* -------------------------------------------------------------- Motion */
+
+/* The still picture is the last step. */
+.chr-fig :is([class*="fig-out-"], .fig-only-1, .fig-only-2, .fig-only-3, .fig-blink, .fig-trip) {
+  opacity: 0;
+}
+.chr-fig :is([class*="fig-move-"], .fig-trip, .fig-drift) {
+  --there: translate(var(--x, 0), var(--y, 0));
+}
+.chr-fig :is([class*="fig-move-"], .fig-drift) { transform: var(--there); }
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  .chr-moves :is(
+    [class*="fig-in-"], [class*="fig-out-"], [class*="fig-only-"], [class*="fig-move-"],
+    .fig-blink, .fig-trip, .fig-drift
+  ) {
+    animation: var(--t, 10s) ease-in-out calc(var(--at, 0) * 1s) infinite both;
+  }
+
+  .chr-moves .fig-in-1 { animation-name: fig-in-1; }
+  .chr-moves .fig-in-2 { animation-name: fig-in-2; }
+  .chr-moves .fig-in-3 { animation-name: fig-in-3; }
+  .chr-moves .fig-in-4 { animation-name: fig-in-4; }
+
+  .chr-moves .fig-out-1 { animation-name: fig-out-1; }
+  .chr-moves .fig-out-2 { animation-name: fig-out-2; }
+  .chr-moves .fig-out-3 { animation-name: fig-out-3; }
+  .chr-moves .fig-out-4 { animation-name: fig-out-4; }
+
+  .chr-moves .fig-only-1 { animation-name: fig-only-1; }
+  .chr-moves .fig-only-2 { animation-name: fig-only-2; }
+  .chr-moves .fig-only-3 { animation-name: fig-only-3; }
+  .chr-moves .fig-only-4 { animation-name: fig-only-4; }
+
+  .chr-moves .fig-move-1 { animation-name: fig-move-1; }
+  .chr-moves .fig-move-2 { animation-name: fig-move-2; }
+  .chr-moves .fig-move-3 { animation-name: fig-move-3; }
+  .chr-moves .fig-move-4 { animation-name: fig-move-4; }
+
+  .chr-moves .fig-blink { animation-name: fig-blink; }
+  .chr-moves .fig-trip { animation-name: fig-trip; }
+  .chr-moves .fig-drift { animation-name: fig-drift; animation-timing-function: linear; }
+
+  .chr-moves [class*="pf-"] { animation: 9s cubic-bezier(.45, 0, .25, 1) infinite; }
+  .chr-moves .pf-unread { animation-name: pf-unread; }
+  .chr-moves .pf-head { animation-name: pf-head; }
+  .chr-moves .pf-head-up { animation-name: pf-head-up; }
+  .chr-moves .pf-tail { animation-name: pf-tail; }
+  .chr-moves .pf-tail-up { animation-name: pf-tail-up; }
+}
+
+/* figures.js sets these: the reader paused, or the figure is out of sight. */
+.chr-paused .chr-moves *,
+.chr-moves.is-away * {
+  animation-play-state: paused;
+}
+
+/* A page that opens paused shows the finished pictures. */
+.chr-moves.is-still * {
+  animation: none;
+}
+
+@keyframes fig-in-1 { 0%, 4%, 100% { opacity: 0; } 9%, 96% { opacity: 1; } }
+@keyframes fig-in-2 { 0%, 24%, 100% { opacity: 0; } 29%, 96% { opacity: 1; } }
+@keyframes fig-in-3 { 0%, 44%, 100% { opacity: 0; } 49%, 96% { opacity: 1; } }
+@keyframes fig-in-4 { 0%, 64%, 100% { opacity: 0; } 69%, 96% { opacity: 1; } }
+
+@keyframes fig-out-1 { 0%, 4%, 100% { opacity: 1; } 9%, 96% { opacity: 0; } }
+@keyframes fig-out-2 { 0%, 24%, 100% { opacity: 1; } 29%, 96% { opacity: 0; } }
+@keyframes fig-out-3 { 0%, 44%, 100% { opacity: 1; } 49%, 96% { opacity: 0; } }
+@keyframes fig-out-4 { 0%, 64%, 100% { opacity: 1; } 69%, 96% { opacity: 0; } }
+
+@keyframes fig-only-1 { 0%, 4%, 25%, 100% { opacity: 0; } 9%, 21% { opacity: 1; } }
+@keyframes fig-only-2 { 0%, 24%, 45%, 100% { opacity: 0; } 29%, 41% { opacity: 1; } }
+@keyframes fig-only-3 { 0%, 44%, 65%, 100% { opacity: 0; } 49%, 61% { opacity: 1; } }
+@keyframes fig-only-4 { 0%, 64%, 100% { opacity: 0; } 69%, 96% { opacity: 1; } }
+
+/* It returns to its start unseen. */
+@keyframes fig-move-1 {
+  0%, 4%, 100% { opacity: 1; transform: none; }
+  14%, 96% { opacity: 1; transform: var(--there); }
+  98% { opacity: 0; transform: var(--there); }
+  98.1% { opacity: 0; transform: none; }
+}
+
+@keyframes fig-move-2 {
+  0%, 24%, 100% { opacity: 1; transform: none; }
+  34%, 96% { opacity: 1; transform: var(--there); }
+  98% { opacity: 0; transform: var(--there); }
+  98.1% { opacity: 0; transform: none; }
+}
+
+@keyframes fig-move-3 {
+  0%, 44%, 100% { opacity: 1; transform: none; }
+  54%, 96% { opacity: 1; transform: var(--there); }
+  98% { opacity: 0; transform: var(--there); }
+  98.1% { opacity: 0; transform: none; }
+}
+
+@keyframes fig-move-4 {
+  0%, 64%, 100% { opacity: 1; transform: none; }
+  74%, 96% { opacity: 1; transform: var(--there); }
+  98% { opacity: 0; transform: var(--there); }
+  98.1% { opacity: 0; transform: none; }
+}
+
+@keyframes fig-blink { 0%, 13%, 100% { opacity: 0; } 3%, 10% { opacity: 1; } }
+
+@keyframes fig-trip {
+  0% { opacity: 0; transform: none; }
+  2% { opacity: 1; transform: none; }
+  12% { opacity: 1; transform: var(--there); }
+  14%, 100% { opacity: 0; transform: var(--there); }
+}
+
+@keyframes fig-drift { 0%, 9% { transform: none; } 72%, 100% { transform: var(--there); } }
+
+/* The kernel (head) and Chronon (tail) take turns, half a ring at a time. The -up
+   parts turn the other way, so that the labels stay level. */
+@keyframes pf-unread {
+  0%, 6.25% { stroke-dasharray: 90 270; stroke-dashoffset: 120; }
+  18.75%, 31.25% { stroke-dasharray: 270 90; stroke-dashoffset: 120; }
+  43.75%, 56.25% { stroke-dasharray: 90 270; stroke-dashoffset: -60; }
+  68.75%, 81.25% { stroke-dasharray: 270 90; stroke-dashoffset: -60; }
+  93.75%, 100% { stroke-dasharray: 90 270; stroke-dashoffset: -240; }
+}
+
+@keyframes pf-head {
+  0%, 6.25% { transform: none; }
+  18.75%, 56.25% { transform: rotate(180deg); }
+  68.75%, 100% { transform: rotate(360deg); }
+}
+
+@keyframes pf-head-up {
+  0%, 6.25% { transform: none; }
+  18.75%, 56.25% { transform: rotate(-180deg); }
+  68.75%, 100% { transform: rotate(-360deg); }
+}
+
+@keyframes pf-tail {
+  0%, 31.25% { transform: none; }
+  43.75%, 81.25% { transform: rotate(180deg); }
+  93.75%, 100% { transform: rotate(360deg); }
+}
+
+@keyframes pf-tail-up {
+  0%, 31.25% { transform: none; }
+  43.75%, 81.25% { transform: rotate(-180deg); }
+  93.75%, 100% { transform: rotate(-360deg); }
+}
+
+/* -------------------------------------------------------- Pause button */
+
+/* figures.js puts the button at the end of the caption, in room that is always kept
+   for it. */
+.md-typeset .chr-moves figcaption {
+  position: relative;
+  min-height: 1.4rem;
+  padding: 0 1.9rem;
+}
+
+.md-typeset .chr-pause {
+  position: absolute;
+  top: -.17rem;
+  right: .25rem;
+  display: grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--md-default-fg-color--lightest);
+  color: var(--md-default-fg-color--light);
+  cursor: pointer;
+  transition: color 200ms, box-shadow 200ms;
+}
+
+.md-typeset .chr-pause:is(:hover, :focus-visible) {
+  box-shadow: inset 0 0 0 1px var(--chr-accent-border);
+  color: var(--chr-accent);
+}
+
+.md-typeset .chr-pause:focus-visible {
+  outline: 2px solid var(--chr-accent);
+  outline-offset: 2px;
+}
+
+.md-typeset .chr-pause svg {
+  width: .6rem;
+  fill: currentColor;
+}
+
+.chr-pause .chr-pause__play,
+.chr-paused .chr-pause .chr-pause__bars {
+  display: none;
+}
+
+.chr-paused .chr-pause .chr-pause__play {
+  display: inline;
+}
+
+@media (max-width: 44.984375em) {
+  .md-typeset .chr-moves figcaption {
+    padding-left: 0;
+  }
+}
+
+@media print, (prefers-reduced-motion: reduce) {
+  .md-typeset .chr-pause {
+    display: none;
+  }
+}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+{# The preview of a link to the page. The landing page keeps the head of the theme. #}
+{% block extrahead %}
+  {% if page and page.canonical_url and page.canonical_url != config.site_url %}
+    {% set preview_title = page.meta.title if page.meta and page.meta.title else page.title %}
+    {% set preview_text = page.meta.description if page.meta and page.meta.description else config.site_description %}
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="{{ config.site_name | e }}">
+    <meta property="og:title" content="{{ preview_title | e }}">
+    <meta property="og:description" content="{{ preview_text | e }}">
+    <meta property="og:url" content="{{ page.canonical_url }}">
+    <meta property="og:image" content="{{ config.site_url }}images/logo.png">
+    <meta name="twitter:card" content="summary">
+  {% endif %}
+{% endblock %}
+
+{# The arrowheads of all figures. The end of a line is where its arrow points. #}
+{% block content %}
+  {{ super() }}
+  {% if page and "url(#arrow" in page.content %}
+    <svg class="fig-heads" width="0" height="0" style="position: absolute" aria-hidden="true">
+      {% for id, kind, size in [("arrow", "", 9), ("arrow-accent", "--accent", 9), ("arrow-bold", "--accent", 12)] %}
+        <marker id="{{ id }}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="{{ size }}" markerHeight="{{ size }}" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+          <path class="fig-head{{ kind }}" d="M0 0 L10 5 L0 10 Z"/>
+        </marker>
+      {% endfor %}
+    </svg>
+  {% endif %}
+{% endblock %}

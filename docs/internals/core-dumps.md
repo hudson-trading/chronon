@@ -1,17 +1,53 @@
+---
+description: "How Chronon extracts Python and native stacks from a core file after a crash, and what a core dump cannot show."
+---
+
 # Core Dump Analysis
 
 When a Python process crashes, the operating system can preserve a
-snapshot of its entire memory in a file called a **core dump**. Chronon
+snapshot of its memory in a file called a **core dump**. Chronon
 can open this file and extract the same Python stack traces (and
 optionally native C/C++/Rust frames) that it would collect from a
-running process, enabling post-mortem debugging long after the process
-has died.
+running process, long after the process has died.
 
-This page explains the concepts behind core dump analysis: what a core
-dump actually contains, why analyzing one is fundamentally different from
-profiling a live process, and how Chronon bridges that gap so that the
-same introspection engine works in both cases. For operational usage, see
-[Guide: How to analyze a core dump](../guide/how-to.md#how-to-analyze-a-core-dump).
+This program crashes on purpose, by reading an invalid address from C code:
+
+```python title="crash.py"
+import ctypes, threading, time
+
+def inner():
+    ctypes.string_at(1)      # invalid address: SIGSEGV
+
+def outer():
+    inner()
+
+threading.Thread(target=time.sleep, args=(60,), daemon=True).start()
+time.sleep(0.3)
+outer()
+```
+
+Its core file still holds the complete answer to "what was it doing?" (paths
+shortened):
+
+```console
+$ chronon dump --core core.2339629 --native --no-source
+...
+    ◎ Thread 2339629 GIL
+      Frame 0  _strlen_evex (strlen-evex-base.S:81:1) [libc.so.6 +0x1aac5c]
+      Frame 1  string_at @ /usr/lib/python3.14/ctypes/__init__.py:624:12
+      Frame 2  inner @ crash.py:4:5
+      Frame 3  outer @ crash.py:7:5
+      Frame 4  <module> @ crash.py:11:1
+```
+
+`strlen` in the C library crashed, and the Python frames below it show who
+passed the bad address.
+
+This page explains how Chronon gets from the file to that output: what a core
+dump contains, how Chronon finds the libraries and the Python runtime
+inside it, and where it gets the memory that the kernel left out. For the
+commands, see
+[How to analyze a core dump](../guide/how-to.md#how-to-analyze-a-core-dump).
 
 !!! note "Scope"
     This page covers analyzing core dumps from **Linux** systems. Core
@@ -20,12 +56,43 @@ same introspection engine works in both cases. For operational usage, see
 
 ---
 
-## What is in a core dump?
+## What a core dump contains {#what-is-in-a-core-dump}
 
 A core dump is an ELF file, the same format used for executables and
-shared libraries on Linux. But instead of containing code and data laid
-out for the loader, it contains a snapshot of a process's memory and
+shared libraries on Linux. Where those contain code and data laid
+out for the loader, a core dump contains a snapshot of a process's memory and
 metadata about its threads.
+
+<figure class="chr-fig">
+<svg viewBox="0 0 420 232" role="img" aria-labelledby="core-file-title core-file-desc">
+  <title id="core-file-title">What the kernel saves in a core file</title>
+  <desc id="core-file-desc">The kernel copies the heap, the thread stacks and the global variables of the process into the core file. It leaves the code out.</desc>
+  <rect class="fig-panel" x="4" y="4" width="172" height="224" rx="8"/>
+  <text class="t-title t-start" x="16" y="27">PROCESS MEMORY</text>
+  <rect class="fig-panel" x="244" y="4" width="172" height="224" rx="8"/>
+  <text class="t-title t-start" x="256" y="27">CORE FILE</text>
+  <rect class="fig-box" x="16" y="40" width="148" height="38" rx="5"/>
+  <text x="90" y="64">heap</text>
+  <rect class="fig-box fig-box--accent" x="256" y="40" width="148" height="38" rx="5"/>
+  <text x="330" y="64">heap</text>
+  <path class="fig-line" d="M164 59 H254.5" marker-end="url(#arrow)"/>
+  <rect class="fig-box" x="16" y="86" width="148" height="38" rx="5"/>
+  <text x="90" y="110">stacks</text>
+  <rect class="fig-box fig-box--accent" x="256" y="86" width="148" height="38" rx="5"/>
+  <text x="330" y="110">stacks</text>
+  <path class="fig-line" d="M164 105 H254.5" marker-end="url(#arrow)"/>
+  <rect class="fig-box" x="16" y="132" width="148" height="38" rx="5"/>
+  <text x="90" y="156">globals</text>
+  <rect class="fig-box fig-box--accent" x="256" y="132" width="148" height="38" rx="5"/>
+  <text x="330" y="156">globals</text>
+  <path class="fig-line" d="M164 151 H254.5" marker-end="url(#arrow)"/>
+  <rect class="fig-box" x="16" y="178" width="148" height="38" rx="5"/>
+  <text x="90" y="202">code</text>
+  <rect class="fig-box fig-box--muted" x="256" y="178" width="148" height="38" rx="5"/>
+  <text x="330" y="202">left out</text>
+</svg>
+<figcaption>The kernel saves what only the process had. Code is left out, because it is still on disk.</figcaption>
+</figure>
 
 ### Memory segments
 
@@ -37,47 +104,47 @@ actual bytes that were there at the time of the dump.
 When a process is running, its address space is divided into many
 regions: the main executable's code and data, the heap, the stack for
 each thread, memory-mapped files, shared libraries, and anonymous
-mappings. The kernel walks these regions and writes each one into the
+mappings. The kernel walks these regions and describes each one in the
 core file as a segment. Later, when a tool wants to read "address
 `0x7f3a00012000`" from the dead process, it searches these segments to
 find which one contains that address and reads the corresponding bytes
 from the file.
 
-Not all regions make it into the core file. The kernel applies a filter
-(controlled by `/proc/<pid>/coredump_filter`) that decides which
-mappings to include. By default, it includes private and shared writable
-pages (heap, stack, mutable data) but may **omit read-only file-backed
-pages** like the `.text` and `.rodata` segments of shared libraries.
-The rationale is that these pages are identical to what's on disk in
-the original library files, so including them would just bloat the core
-file. This optimization is important for Chronon and is discussed in
-detail in [Reading missing pages from disk](#reading-missing-pages-from-disk).
+Not all bytes make it into the core file. The kernel applies a filter
+(controlled by `/proc/<pid>/coredump_filter`) that decides which memory
+to include. By default, it includes anonymous memory (heap and stacks) and the
+pages of private file mappings that the process has modified (mutable data). It
+**omits most unmodified file-backed pages**, like the `.text` and `.rodata`
+segments of shared libraries, because these pages are identical to what is on
+disk in the original library files.
+[Reading missing pages from disk](#reading-missing-pages-from-disk) explains
+how Chronon fills these gaps.
 
 ### Metadata notes
 
 In addition to memory, the kernel attaches structured metadata to the
 core file as **ELF notes**. These are typed blobs of data that describe
-the process's state at a level above raw memory. The three that Chronon
-uses are:
+the process's state at a level above raw memory. Three of them matter most to
+Chronon:
 
-**`NT_PRSTATUS`** -- one per thread. Each contains the CPU register
+**`NT_PRSTATUS`**: one per thread. Each contains the CPU register
 state of that thread at the moment the core was written: the instruction
 pointer (where the thread was executing), the stack pointer (where the
 top of the stack was), the frame pointer (used for stack walking), and
-other general-purpose registers. The thread's ID is also included. This
-note is essential for native unwinding, because you cannot walk a call
+other general-purpose registers. The thread's ID is also included.
+Native unwinding depends on this note, because you cannot walk a call
 stack without knowing where it starts.
 
-**`NT_AUXV`** -- the auxiliary vector. When the kernel launches a
-process, it passes an array of key-value pairs to the dynamic linker
-with information about the execution environment: page size, entry
-point, and critically, the location of the program header table in
-memory. Chronon uses three entries from this vector (`AT_PHDR`,
-`AT_PHNUM`, `AT_PHENT`) to find the program header table inside the
-core dump's memory, which is the first step toward discovering shared
-libraries via the rendezvous structure (explained below).
+**`NT_AUXV`**: the auxiliary vector. When the kernel launches a process, it
+passes an array of key-value pairs to the dynamic linker with information about
+the execution environment: page size, entry point, and the location of the
+program header table, the list of the program's segments, in memory. Chronon
+uses three entries from this vector (`AT_PHDR`, `AT_PHNUM`, `AT_PHENT`) to find
+the program header table inside the core dump's memory, which is the first step
+toward discovering shared libraries via the
+[rendezvous structure](#method-1-the-rendezvous-structure).
 
-**`NT_FILE`** -- a kernel-generated list of every file-backed memory
+**`NT_FILE`**: a kernel-generated list of every file-backed memory
 mapping. Each entry records a virtual address range, a file offset, and
 the path to the backing file. This is essentially the same information
 as `/proc/<pid>/maps`, preserved in the core file for tools that need
@@ -102,40 +169,30 @@ Both native modes read saved [GDB JIT registrations](native-unwinding.md#linux-j
 for generated function names and unwind rules. The registered objects and their
 runtime unwind data must be present in the core.
 
-The `--lib-method` flag controls how shared libraries are discovered in
-the core file:
-
-| Method | Description |
-|--------|-------------|
-| `auto` (default) | Try rendezvous first, fall back to `NT_FILE` |
-| `rendezvous` | Use the dynamic linker's `r_debug` structure |
-| `nt-file` | Use the kernel's `NT_FILE` note |
-
 !!! warning "Library files must be present"
     The core file alone does not contain enough information for analysis.
-    The original shared libraries (libpython, libc, extension modules)
-    must still be present on disk at their original paths. Chronon needs
-    to read ELF section headers from these files to locate `_PyRuntime`,
-    and DWARF unwind tables to walk native stacks. If the core file came
-    from a container or a different machine, the library files from that
-    environment must be accessible at the same paths.
+    The original `python` executable and shared libraries (libpython, libc,
+    extension modules) must still be present on disk at their original paths.
+    Chronon needs to read ELF section headers from these files to locate
+    `_PyRuntime`, and DWARF unwind tables to walk native stacks. If the core
+    file came from a container or a different machine, the library files from
+    that environment must be accessible at the same paths.
 
 ---
 
 ## Opening the core file
 
-When Chronon opens a core file, the first challenge is dealing with its
-size. Core dumps from real Python applications can easily be several
-gigabytes, far too large to read entirely into memory. Instead, Chronon
+Core dumps from real Python applications can easily be several
+gigabytes, too large to read entirely into memory. Chronon therefore
 **memory-maps** the file: the operating system makes the file's contents
-accessible as if they were in memory, but only loads pages on demand as
-they're actually accessed. This means a 4 GB core file can be opened
-instantly, and Chronon only touches the parts it needs.
+accessible as if they were in memory, but loads each page only when it
+is accessed.
 
 After mapping the file, Chronon validates the ELF header. The file must
 be marked as `ET_CORE` (ELF type 4), which distinguishes it from
-regular executables and shared libraries. A file that isn't a core dump
-is rejected immediately with a clear error message.
+regular executables and shared libraries, and it must be a 64-bit file with
+the byte order of the machine that runs Chronon. Any other file is rejected
+with an error.
 
 The final step is building an index of the memory segments. Chronon
 extracts all the `PT_LOAD` entries from the ELF program headers and
@@ -145,105 +202,79 @@ Chronon needs to read an address, it binary-searches this list to find
 which segment contains it, then computes the file offset and reads the
 bytes from the memory-mapped file.
 
-At this point, Chronon has a working memory reader for the dead process.
-Any address that was part of the process's address space can be read,
-subject to whether the kernel included it in the dump. But Chronon
-doesn't yet know *where* to read -- it doesn't know where Python's data
-structures are. That requires discovering the loaded libraries first.
+At this point, Chronon can read any address that the kernel included in the
+dump, but it does not yet know where Python's data structures are. To find them,
+it first has to discover the loaded libraries.
 
 ---
 
 ## Discovering shared libraries
 
 When profiling a live process, Chronon reads `/proc/<pid>/maps` to find
-out which libraries are loaded and where. That pseudo-file is maintained
-by the kernel for running processes and disappears when the process
-exits. For a dead process, there is no `/proc` entry. Chronon must
-recover the same information from structures preserved inside the core
-dump itself.
+out which libraries are loaded and where. A dead process has no `/proc` entry,
+so Chronon must recover the same information from the core dump itself.
 
-There are two independent mechanisms for this. Each has strengths, and
-Chronon supports both.
-For symbol resolution internals used after discovery, see
-[Modules and Symbols](modules-and-symbols.md).
+There are two independent ways to do this, and Chronon supports both. One
+follows the dynamic linker's own records, and the other reads a list written by
+the kernel. [Modules and Symbols](modules-and-symbols.md) describes what happens
+to the libraries afterwards.
 
 ### Method 1: The rendezvous structure
 
-Every dynamically linked process on Linux contains a small but critical
-data structure maintained by the dynamic linker (`ld-linux.so`): the
-**rendezvous structure**, known in the ELF specification as `r_debug`.
-It exists so that debuggers can find the list of loaded shared libraries
-at runtime. The dynamic linker updates it every time a library is loaded
-or unloaded via `dlopen` / `dlclose`.
+Every dynamically linked process on Linux contains a small data structure
+maintained by the dynamic linker (`ld-linux.so`): the **rendezvous structure**,
+declared as `r_debug` in `link.h`. It exists so that debuggers can find the list
+of loaded shared libraries at runtime. The dynamic linker updates it every time
+a library is loaded or unloaded via `dlopen` / `dlclose`.
 
-At its core, `r_debug` contains a pointer to the head of a **linked
-list** (the `link_map` chain). Each node in this list represents one
-loaded shared library and records two things: the library's **name**
-(as a string pointer into the process's memory) and its **load bias**
-(the difference between the address the library was linked to use and
-the address where ASLR actually placed it). By following the linked list
-from head to tail, a tool can enumerate every library in the process.
+`r_debug` contains a pointer to the head of a **linked list** (the `link_map`
+chain). Each node in this list represents one loaded shared library and records
+two things: the library's **name** (as a string pointer into the process's
+memory) and its **load bias** (the difference between the address the library
+was linked to use and the address where ASLR actually placed it). By following
+the linked list from head to tail, a tool can enumerate every library in the
+process.
 
-The challenge is finding `r_debug` in the core dump in the first place.
-It's not at a fixed address -- ASLR randomizes everything. Chronon
-reaches it through a chain of well-known ELF structures that are
-preserved in the core's memory:
+ASLR (address space layout randomization) makes the address of `r_debug`
+different in every process, so Chronon reaches it through a chain of well-known
+ELF structures that are preserved in the core's memory.
 
-```
-NT_AUXV note
-  ├─ AT_PHDR  → program header table address in core memory
-  ├─ AT_PHNUM → number of program headers
-  └─ AT_PHENT → size of each header
-       │
-       ▼
-Program headers (read from core memory)
-  └─ PT_DYNAMIC segment
-       │
-       ▼
-Dynamic section entries
-  └─ DT_DEBUG → pointer to r_debug
-       │
-       ▼
-r_debug
-  └─ r_map → head of link_map linked list
-       │
-       ▼
-link_map → link_map → link_map → ...
-  (base address, name, next)
+`AT_PHDR` in the note gives the address of the program headers, and their
+`PT_DYNAMIC` entry gives the dynamic section, which holds the process's dynamic
+linking information. The dynamic linker fills in its `DT_DEBUG` entry at startup
+with the address of `r_debug`, whose `r_map` field points to the first `link_map`.
+
+Memory in a crashed process can be corrupt, so Chronon checks the chain as it
+walks. If an `l_next` pointer loops back to a node it has already seen, or if the
+chain exceeds 4,096 entries, the rendezvous method fails.
+
+The method also fails if the core lacks a page it needs, because it reads only
+the memory saved in the core. This happens in practice: the dynamic linker's own
+entry can take its name from a string inside the main executable, on a read-only
+page that the kernel leaves out by default. If you force the method with
+`--lib-method rendezvous`, the error then looks like this:
+
+```console
+× Chronon couldn't open core file `core.2229887`.
+help: Check that the core-file path is correct and readable.
+╰─▶   • failed to read 256 bytes at address 0x41c5f8: Requested memory was
+      │ not captured in the core
 ```
 
-Starting from the `NT_AUXV` note (which the kernel always writes to the
-core file), Chronon reads the location of the program header table from
-the auxiliary vector entries `AT_PHDR`, `AT_PHNUM`, and `AT_PHENT`. It
-then reads the program headers from the core dump's memory to find the
-`PT_DYNAMIC` segment, which contains the process's dynamic linking
-information. Among those entries is `DT_DEBUG`, a pointer that the
-dynamic linker fills in at startup to point to the `r_debug` structure.
-From there, `r_map` leads to the linked list of loaded libraries.
-
-Chronon walks this chain with two safety measures: cycle detection (if a
-`next` pointer loops back to a previously seen node, the walk stops) and
-an entry cap (if the chain exceeds 4096 entries, something is corrupted
-and the walk is abandoned).
-
-One important characteristic of rendezvous entries is that they are
-**per-library**, not per-mapping. A shared library typically has several
-memory mappings (one for executable code, one for read-only data, one
-for writable data, sometimes a guard page between them), but the
-rendezvous linked list has just one entry per library with a single base
-address. This means Chronon doesn't get precise address ranges -- it
-only knows the base. When it later needs to map an address back to a
-file offset, it must open the on-disk ELF file and consult its load
-segments to figure out which part of the library the address falls in.
+Rendezvous entries are **per-library**, not per-mapping. A shared library
+typically has several memory mappings (one for executable code, one for
+read-only data, one for writable data, sometimes a guard page between them), but
+the linked list has just one entry per library with a single load bias. When
+Chronon later needs to map an address back to a file offset, it must open the
+on-disk ELF file and consult its load segments to figure out which part of the
+library the address falls in.
 
 ### Method 2: NT_FILE
 
-The `NT_FILE` note takes a completely different approach. Instead of
-reconstructing the library list from the dynamic linker's own data
-structures, it uses a list that the **kernel** writes directly into the
+The `NT_FILE` note is a list that the **kernel** writes directly into the
 core file. When creating a core dump, the kernel walks the process's
 memory mappings (the same data it exposes via `/proc/<pid>/maps`) and
-records every file-backed mapping as an entry in the `NT_FILE` note.
+records every file-backed mapping as an entry in the note.
 
 Each entry contains:
 
@@ -251,86 +282,114 @@ Each entry contains:
 |-------|-------------|
 | `start` | Start address in the process's virtual address space |
 | `end` | End address (exclusive) |
-| `page_offset` | File offset (in pages) into the backing file |
+| `page_offset` | File offset into the backing file, in pages. The note's header gives the page size |
 | `path` | Null-terminated filesystem path |
 
 This gives **per-mapping granularity**. Each entry corresponds to a
-single memory-mapped region -- one code segment, one read-only data
-segment, one writable data segment -- with its own precise file offset.
-This makes address-to-file-offset computation straightforward:
+single memory-mapped region (one code segment, one read-only data
+segment, or one writable data segment) with its own file offset, so turning an
+address into a file offset takes one line of arithmetic:
 `file_offset = (addr - start) + (page_offset * page_size)`.
 
-Because `NT_FILE` comes from the kernel rather than from data structures
-in the process's own memory, it is inherently more reliable. If the
-process's heap was corrupted before the crash (which is often exactly why
-it crashed), the rendezvous linked list might be garbled, but `NT_FILE`
-will still be intact. The downside is that `NT_FILE` is not universally
-available: very old kernels don't write it, and some core dump filters
-may omit it.
+<figure class="chr-fig">
+<svg viewBox="0 0 420 238" role="img" aria-labelledby="link-map-title link-map-desc">
+  <title id="link-map-title">One entry for a library, or one for each of its parts</title>
+  <desc id="link-map-desc">The library libc.so.6 lies in memory in five parts: read-only, code, read-only, read-only, and writable data. The link_map list has one entry for it, which leads to the start. NT_FILE has five entries, one for each part, with the file offsets 0, 0x28000, 0x1c0000, 0x20e000, and 0x212000.</desc>
+  <text class="t-title" x="54" y="16">LINK_MAP</text>
+  <text class="t-title" x="210" y="16">IN MEMORY</text>
+  <text class="t-title" x="364" y="16">NT_FILE</text>
+  <text class="t-sm" x="364" y="36">file offset</text>
+  <rect class="fig-panel" x="156" y="44" width="108" height="38"/>
+  <text x="210" y="67.5">read-only</text>
+  <rect class="fig-box fig-box--accent" x="318" y="49" width="92" height="28"/>
+  <text class="t-mono" x="364" y="67.5">0x0</text>
+  <path class="fig-line fig-line--accent" d="M318 63 H265.5" marker-end="url(#arrow-accent)"/>
+  <rect class="fig-panel" x="156" y="82" width="108" height="38"/>
+  <text x="210" y="105.5">code</text>
+  <rect class="fig-box fig-box--accent" x="318" y="87" width="92" height="28"/>
+  <text class="t-mono" x="364" y="105.5">0x28000</text>
+  <path class="fig-line fig-line--accent" d="M318 101 H265.5" marker-end="url(#arrow-accent)"/>
+  <rect class="fig-panel" x="156" y="120" width="108" height="38"/>
+  <text x="210" y="143.5">read-only</text>
+  <rect class="fig-box fig-box--accent" x="318" y="125" width="92" height="28"/>
+  <text class="t-mono" x="364" y="143.5">0x1c0000</text>
+  <path class="fig-line fig-line--accent" d="M318 139 H265.5" marker-end="url(#arrow-accent)"/>
+  <rect class="fig-panel" x="156" y="158" width="108" height="38"/>
+  <text x="210" y="181.5">read-only</text>
+  <rect class="fig-box fig-box--accent" x="318" y="163" width="92" height="28"/>
+  <text class="t-mono" x="364" y="181.5">0x20e000</text>
+  <path class="fig-line fig-line--accent" d="M318 177 H265.5" marker-end="url(#arrow-accent)"/>
+  <rect class="fig-panel" x="156" y="196" width="108" height="38"/>
+  <text x="210" y="219.5">data</text>
+  <rect class="fig-box fig-box--accent" x="318" y="201" width="92" height="28"/>
+  <text class="t-mono" x="364" y="219.5">0x212000</text>
+  <path class="fig-line fig-line--accent" d="M318 215 H265.5" marker-end="url(#arrow-accent)"/>
+  <rect class="fig-box" x="4" y="27" width="100" height="34" rx="5"/>
+  <text x="54" y="48.5">libc.so.6</text>
+  <path class="fig-line" d="M104 44 H154.5" marker-end="url(#arrow)"/>
+</svg>
+<figcaption><code>link_map</code> says only where the library starts. <code>NT_FILE</code> gives the file offset of each part.</figcaption>
+</figure>
 
-### Why both?
+### Why Chronon uses both methods {#why-both}
 
-The rendezvous path follows the dynamic linker's own bookkeeping and
-works even when `NT_FILE` is absent. It's the same mechanism that GDB
-has relied on for decades. `NT_FILE` is newer, simpler, and more robust
-against memory corruption, but it isn't always present.
+Each method works in cases where the other does not. `NT_FILE` comes from the
+kernel, so it stays intact when a bug has corrupted the process's own memory,
+which is often why the process crashed. However, not every core has the note:
+kernels before Linux 3.7 do not write it.
 
-The `auto` mode tries rendezvous first. If it succeeds, the library list
-is built from the linked list. If it fails for any reason (corrupted
-memory, missing `DT_DEBUG`, unreadable addresses), Chronon silently
-falls back to `NT_FILE`. This two-pronged approach maximizes
-compatibility across different kernel versions, core dump configurations,
-and crash scenarios.
+Without `NT_FILE`, the rendezvous list can still name the shared
+libraries. It cannot name the main executable, because the linker records an
+empty name for it and Chronon takes that path from `NT_FILE`. A Python built as
+a single executable therefore cannot be found in a core that lacks the note.
+
+By default, Chronon tries both. `--lib-method` selects one of them:
+
+| Method | Description |
+|--------|-------------|
+| `auto` (default) | Try rendezvous first, fall back to `NT_FILE` |
+| `rendezvous` | Use the dynamic linker's `r_debug` structure |
+| `nt-file` | Use the kernel's `NT_FILE` note |
+
+The fallback in `auto` is silent and covers every failure: corrupted
+memory, missing `DT_DEBUG`, or an unreadable address like the one above.
 
 ---
 
 ## Finding Python
 
-Once the shared library list is built, Chronon searches it for the
-Python binary. This is the same search it performs for live processes,
-adapted for the different input.
+Once the shared library list is built, Chronon selects the Python binary from it
+by name. (For a live process, it inspects every loaded binary instead.)
 
-Python can be built in two ways. In a **statically linked** build, the
-Python interpreter is a single large executable that contains all of
-CPython's code. In a **dynamically linked** build (the more common
-case), the executable is a small launcher that links against
-`libpython3.so`, which contains the actual runtime. Chronon handles both
-by looking for entries whose filename contains `"python"` (matching the
-executable) or `"libpython"` (matching the shared library). The first
-match becomes the Python binary path used for the next step.
+CPython's runtime is either in the `python` executable itself or in a separate
+`libpython` library, depending on
+[how Python was built](process-lifecycle.md#sections-and-aslr). Chronon looks
+for a `libpython` library first. If there is none, it looks for an executable
+named `python`, with an optional version such as `python3.14`. A program that
+embeds a static Python under another name is not recognized in a core file.
 
 ---
 
 ## Locating _PyRuntime in a core file
 
-`_PyRuntime` is CPython's master control block, the single structure
-from which all interpreter state, thread state, and frame data is
-reachable. Finding it is the critical step that unlocks everything else.
-The [Process Lifecycle](process-lifecycle.md#finding-pyruntime) page describes how this
-works for live processes. In a core file, the conceptual approach is the
-same but the mechanics differ.
-
-For a live process, Chronon reads `/proc/<pid>/maps` to find which
-files are loaded and at what addresses, then opens those files on disk
-to look for the `.PyRuntime` section. For a core file, the shared
-library list built in the previous step plays the same role that
-`/proc/<pid>/maps` did: it tells Chronon which file contains Python and
-where it was loaded.
+The [Process Lifecycle](process-lifecycle.md#finding-pyruntime) page
+describes how Chronon finds it in a live process. In a core file, the shared
+library list takes the place of `/proc/<pid>/maps`: it tells Chronon which file
+contains Python and where it was loaded.
 
 The steps are:
 
-1. **Open the Python binary on disk.** Not from the core dump -- the
-   on-disk file is needed because it contains ELF section headers that
-   the core dump doesn't preserve. Section headers describe the
-   internal layout of the binary: where each named section starts and
-   how large it is.
+1. **Open the Python binary on disk.** The core dump does not preserve ELF
+   section headers, which describe the internal layout of the binary: where
+   each named section starts and how large it is. Only the on-disk file has
+   them.
 
 2. **Find the `.PyRuntime` section.** CPython defines a custom ELF
    section that holds the runtime state structure. The section header
    gives the section's address as it appears in the unloaded binary.
 
-3. **Compute the load bias.** Because of ASLR, the binary wasn't loaded
-   at the address it was linked for. The load bias is the offset between
+3. **Compute the load bias.** Because of ASLR, the binary was probably
+   not loaded at the address it was linked for. The load bias is the offset between
    where the binary expected to be loaded and where it actually ended up.
    How this is computed depends on how the library was discovered:
 
@@ -344,234 +403,184 @@ The steps are:
    actual address of `_PyRuntime` in the dead process's memory, which
    Chronon can now read from the core dump.
 
-From this point on, everything proceeds exactly as it does for a live
+From this point on, everything proceeds as it does for a live
 process. Chronon reads the debug offsets from `_PyRuntime`, validates
 the magic cookie, extracts the Python version, and walks the chain of
-interpreters, threads, and frames to build the call stacks. The only
-difference is that each memory read is serviced by the core file instead
-of a system call into a live process.
+interpreters, threads, and frames to build the call stacks.
 
 ---
 
 ## The memory abstraction
 
-This is the architectural insight that makes core dump analysis
-possible without duplicating any of the Python introspection code.
-
-All of Chronon's stack-walking logic -- finding interpreters, traversing
-thread lists, reading frame chains, decoding code objects, extracting
-function names from Python string objects, parsing line number tables --
-is written against an **abstract memory interface**. This interface has
-a single essential operation: "read N bytes at address X."
+Core dump analysis reuses all of the Python introspection code, because that
+code never reads memory directly. Finding interpreters, traversing
+thread lists, reading frame chains, decoding code objects, and parsing line
+number tables are all written against an **abstract memory interface** (the
+`ProcessMemory` trait) whose main operation is "read N bytes at address X."
 
 For a live process, this operation is implemented with a system call
 (`process_vm_readv` on Linux, `mach_vm_read_overwrite` on macOS) that
-copies bytes from the target's address space. For a core file, the
-same operation is implemented by searching the sorted memory segments,
-computing a file offset, and reading bytes from the memory-mapped core
-file.
+copies bytes from the target's address space. For a core file, it is the
+segment lookup described in [Opening the core file](#opening-the-core-file).
 
-The profiler doesn't know or care which implementation is behind the
-interface. It follows pointers, reads structures, and decodes data using
-the exact same code in both cases. When CPython adds a new field to a
-struct or changes a layout, the fix is made once and works for live
-profiling and core dump analysis alike.
-
-This design also explains why core dump analysis "just works" for new
-Python versions without special effort: the version-specific knowledge
-lives in the debug offsets parsing and frame-walking code, which is
-shared. The core dump code only needs to get the memory reading right.
+Support for a new Python version is therefore added once, in the shared
+debug-offset and frame-walking code, and applies to live processes and core
+files alike.
 
 !!! note "Writes are rejected"
-    Writes to a core file always return an error. Core files are
-    read-only snapshots -- there is no process to modify. This means
-    features that require writing to the target (like injecting markers)
-    are not available for core files.
+    Writes to a core file always return an error. The one thing Chronon
+    [writes to a live target](index.md#what-chronon-writes-to-the-target) is the
+    frame cache bookmark, so that cache is off for core files. A single
+    snapshot would not benefit from it.
 
 ---
 
 ## Reading missing pages from disk
 
-This is one of the subtler aspects of core dump analysis, and it's
-worth understanding in detail because it explains why Chronon requires
-the original library files to be present on disk.
+A core file has gaps, and Chronon fills them from the original executable and
+library files. The unmodified file pages that the kernel
+[left out](#memory-segments) are mainly these:
 
-When the kernel creates a core dump, it doesn't blindly copy every
-mapped page into the file. Pages that are backed by a file on disk and
-have not been modified (i.e., they're still identical to what's in the
-file) can be omitted. The kernel knows these pages can be recovered by
-reading the original file. This primarily affects:
-
-- **Executable code** (`.text` segments): the machine code of shared
-  libraries. It's mapped read-only and execute-only from the `.so`
-  files.
+- **Executable code** (`.text` segments): the machine code of the executable
+  and the shared libraries.
 - **Read-only data** (`.rodata` segments): constant data like string
   literals, jump tables, and type information.
-- **DWARF sections**: debug information and unwind tables that are
-  mapped from the library files.
+- **Unwind tables** (`.eh_frame`): the rules for walking native stacks. Debug
+  information (`.debug_*`) is never loaded into memory, so Chronon always reads
+  it from the file on disk.
 
-This means that large parts of the address space that the profiler needs
-to read -- particularly the parts that contain CPython's compiled code,
-the code object metadata, and the ELF unwind tables needed for native
-stack walking -- **may not be present in the core dump at all**.
+Python's own data
+(interpreters, threads, frames, and code objects) lives in writable memory and is
+normally present.
 
 When a memory read fails because the address falls in an omitted region,
-Chronon doesn't give up. Instead, it falls back to reading from the
-**original library file on disk**. The logic works as follows:
+Chronon falls back to the **original file on disk**:
 
 1. Chronon looks up which shared library the address belongs to, using
    the library list built during discovery.
 
 2. It computes the corresponding offset within the library file. For
    per-mapping entries (from `NT_FILE`), this is a simple calculation
-   using the mapping's start address and file offset. For per-library
-   entries (from the rendezvous structure), Chronon opens the on-disk
+   using the mapping's start address and file offset, for example
+   `0x7f3a001aac5c - 0x7f3a00028000 + 0x28000 = 0x1aac5c`.
+   The byte keeps its distance from the start of the library, as the picture in
+   [Address translation](modules-and-symbols.md#address-translation-svma-and-avma)
+   shows. For per-library entries (from the rendezvous structure), Chronon opens the on-disk
    ELF file and searches its load segments to find the right one.
 
 3. It reads the bytes from the library file at the computed offset.
 
 Library files that have been opened are cached so that repeated reads
-into the same library don't incur the cost of re-opening and re-parsing
-the ELF headers. In practice, most fallback reads hit a small number of
-libraries (libpython and a handful of extension modules), so the cache
-stays small.
+into the same library do not open and parse it again.
 
-This fallback mechanism is why the original library files must be
-present and accessible. Without them, Chronon cannot read the data that
-the kernel chose not to include in the core dump. If you're analyzing a
-core file from a container or a different machine, you need to ensure the
-library files from that environment are available at their original paths.
+The fallback works only for memory that has a file behind it. If heap or stack
+pages are missing, for example because the core file was truncated, their
+contents are lost.
 
 ---
 
 ## Native unwinding from core files
 
-When `--native` is passed, Chronon reconstructs not just the Python call
-stack but the full native (C/C++/Rust) call stack for each thread. This
-shows the complete picture: Python frames interleaved with the C
-functions that implement them, extension module code, and system library
-calls.
+When `--native` is passed, Chronon reconstructs the full native (C/C++/Rust)
+call stack for each thread as well as the Python one, and
+[merges the two](hybrid-merging.md). The `strlen` frame at the top of this page
+comes from this step.
 
-Native unwinding from a core file faces a unique challenge compared to
-live profiling. For a live process, the unwinder can ask the operating
-system for a thread's register state (via `ptrace` on Linux, thread
-state APIs on macOS) and read the thread's stack memory via system
-calls. For a core file, both of these must be extracted from the file
-itself.
+For a live process, the unwinder asks the operating system for a thread's
+register state (via `ptrace` on Linux) and copies the thread's stack memory. For
+a core file, both must be extracted from the file itself.
 
 ### Thread register state
 
 The starting point for unwinding any call stack is the CPU register
 state: where was the thread executing, and where was its stack? The
-kernel preserves this in `NT_PRSTATUS` notes, one per thread. Each note
-contains the full set of general-purpose registers at the moment the
-core was written.
+kernel preserves this in `NT_PRSTATUS` notes, one per thread.
 
-Chronon extracts the registers it needs for stack walking:
-
-| Architecture | Registers | Purpose |
-|---|---|---|
-| x86_64 | RIP, RSP, RBP | Instruction pointer, stack pointer, frame pointer |
-| aarch64 | PC, SP, FP, LR | Program counter, stack pointer, frame pointer, link register |
-
+The unwinder uses the same registers as in a live process, and
+[Reading registers](native-unwinding.md#reading-registers) says what each one is for.
 The thread ID is also embedded in the note, which lets Chronon correlate
 each native thread with the corresponding Python thread state discovered
 during the Python stack walk.
 
 ### Stack memory
 
-With the registers in hand, the unwinder needs to read the thread's
-stack memory to follow frame pointers and return addresses up the call
-chain. For live processes, this is done with system calls that copy
-bytes from the target's address space. For core files, the same memory
-abstraction is used: stack addresses are read through the core file's
-memory interface, which resolves them against the core dump's segments.
-If a stack page was omitted from the core dump (uncommon for stack
-memory, but possible), the disk fallback provides it.
+With the registers in hand, the unwinder reads the thread's stack memory to
+follow frame pointers and return addresses up the call chain. For core files, it
+reads the stack through the same memory interface as everything else, which
+resolves each address against the core dump's segments.
 
-The unwinder doesn't know or care that it's reading from a file instead
-of a live process. It calls "read 8 bytes at address X" and gets bytes
-back. The fact that those bytes come from a memory-mapped file rather
-than a system call is invisible to it.
+Thread stacks have no backing file, so nothing can replace a stack page
+that is missing from the core. The Python stack can be lost with it: CPython
+3.14, for example, keeps the entry frame of its frame chain on the native stack.
 
 ### Unwind tables
 
-To walk a native call stack, the unwinder needs to know how each
-function's stack frame is laid out: how many bytes it pushed, where it
-saved the return address, whether it uses a frame pointer or not. This
-information is encoded in **DWARF unwind tables** (`.eh_frame` and
-`.debug_frame` sections) within each shared library's ELF file.
+The unwinder also needs the
+[DWARF unwind rules](native-unwinding.md#strategy-2-dwarf-unwinding) in the
+`.eh_frame` section of each binary, which say where every function keeps its return
+address.
 
-Chronon builds these unwind tables from the shared library list,
-creating one unwind module per memory mapping. The two kinds of library
+Chronon reads these tables from the files in the shared library list,
+creating one unwind module per executable mapping. The two kinds of library
 entries are handled differently:
 
 - **Per-mapping entries** (from `NT_FILE`): each entry already has
-  precise address ranges, so one unwind module is created per mapping
+  precise address ranges, so each executable mapping becomes one unwind module,
   with base addresses computed from the corresponding load segment.
 
 - **Per-library entries** (from the rendezvous structure): each library
-  is expanded into multiple unwind modules, one per load segment in the
+  is expanded into one unwind module per executable load segment in the
   on-disk ELF, with addresses derived from the load bias.
 
-After the unwind tables are built, the unwinder walks each thread's
-stack using the same DWARF-based frame unwinding engine used for live
-profiling. Symbolization (resolving raw instruction addresses to
-function names, source files, and line numbers) also works the same way,
-reading debug information from the on-disk library files.
+After that, the unwinder walks each thread's stack using the same DWARF-based
+frame unwinding engine used for live profiling. Symbolization (resolving raw
+instruction addresses to function names, source files, and line numbers) also
+works the same way, reading debug information from the on-disk library files.
 
 ---
 
 ## Putting it all together
 
-```mermaid
-flowchart TD
-    A["chronon dump --core /path/to/core"] --> B["Open and memory-map core file<br/>Validate ELF header, index memory segments"]
-    B --> C{"Library discovery<br/>(--lib-method)"}
-    C -->|rendezvous| D["NT_AUXV → program headers → PT_DYNAMIC<br/>→ DT_DEBUG → r_debug → link_map chain"]
-    C -->|nt-file| E["Parse NT_FILE note<br/>(start, end, offset, path)"]
-    C -->|auto| D
-    D -->|failure| E
-    D --> F["Shared library list"]
-    E --> F
-    F --> G["Find Python binary<br/>(libpython or python executable)"]
-    G --> H["Open ELF on disk<br/>Find .PyRuntime section<br/>Compute load bias"]
-    H --> I["Read _PyRuntime from core memory<br/>Parse debug offsets"]
-    I --> J["Walk interpreters → threads → frames"]
-    J --> K{"--native?"}
-    K -->|no| L["Print Python-only stacks"]
-    K -->|yes| M["Extract per-thread registers from NT_PRSTATUS<br/>Build unwind tables from shared libraries<br/>Unwind native frames"]
-    M --> N["Merge Python + native frames"]
-    N --> O["Print hybrid stacks"]
-```
+For `chronon dump --core /path/to/core`, Chronon does the following:
+
+1. Map the core file into memory, validate its header, and index its memory
+   segments.
+2. Build the shared library list with the [method](#why-both) that `--lib-method`
+   selects.
+
+3. Select the Python binary from the list, `libpython` first.
+4. Open that file on disk, find the `.PyRuntime` section, and add the load bias.
+5. Read the debug offsets at that address in the core, then walk the
+   interpreters, threads, and frames.
+6. With `--native`, read each thread's registers from `NT_PRSTATUS`, unwind its
+   native stack, and merge the result with the Python frames.
+
+`--native-only` prints the native frames without the merge. If it finds no
+Python runtime, it goes from step 2 straight to the registers, so it
+also works for programs without Python.
 
 ---
 
 ## Limitations
 
-- **Linux only.** Core dump analysis requires ELF core files with
-  `NT_PRSTATUS`, `NT_AUXV`, and `NT_FILE` notes. These are
-  Linux-specific. macOS uses a different core dump format that Chronon
-  does not currently support.
+- **Linux only.** Core dump analysis reads Linux ELF core files. Library
+  discovery needs either `NT_AUXV` or `NT_FILE`, and native stacks also need
+  `NT_PRSTATUS`. macOS uses a different core dump format that Chronon
+  does not support.
 
-- **Libraries must be on disk.** The original shared libraries must
-  exist at their original paths (or the paths recorded in `NT_FILE`).
-  If you're analyzing a core file from a container, you need to mount
-  or copy the container's filesystem so that the libraries are
-  accessible. A mismatch between the core file and the library files
-  (e.g., the library was updated after the crash) will produce incorrect
-  results or errors.
+- **Same architecture.** Chronon reads the saved registers in the layout of the
+  architecture it was built for, so analyze a core on the architecture that
+  produced it.
 
-- **No process modification.** Core files are frozen snapshots. Chronon
-  cannot write to them, which means features that require modifying the
-  target are not available.
+- **Libraries must be on disk, unchanged.** Chronon needs the original
+  executable and shared libraries [at their original paths](#using-it). For a core
+  file from a container, mount the container's filesystem or copy the files out of
+  it. If a library was updated after the crash, the results are wrong or the
+  analysis fails.
 
-- **Single snapshot.** A core dump captures one moment in time. There is
-  no repeated sampling, no timeline, no flame chart. You get one stack
-  trace per thread, representing the exact state at the instant the
-  process died (or was manually dumped). This is a debugging tool, not a
-  profiling tool -- but it answers the question that matters most after a
-  crash: "what was the process doing when it died?"
+- **Single snapshot.** A core dump captures one moment in time. You get one stack
+  trace per thread, for the instant the process died (or was manually dumped),
+  and no timeline or sample counts.
 
 ## See also
 

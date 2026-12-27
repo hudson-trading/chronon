@@ -1,42 +1,204 @@
+/* The colours, text, code and tables of every page. eclipse.css draws the titles
+   and the small suns, figures.css the diagrams, changelog.css the changelog, and
+   landing.css the landing page. 44.984375em is where the theme begins its phone layout. */
 
+/* ------------------------------------------------------------- Colours */
+
+/* From the crest. Navy carries the text, surfaces and links. Gold marks what is active. */
 :root {
-  --chr-purple: #7c3aed;
-  --chr-purple-light: #a78bfa;
-  --chr-purple-dark: #5b21b6;
-  --chr-amber: #f59e0b;
-  --chr-amber-light: #fbbf24;
-  --chr-accent: #7c3aed;
-  --chr-accent-hover: #6d28d9;
-  --chr-accent-soft: rgba(124, 58, 237, .12);
-  --chr-accent-border: rgba(124, 58, 237, .28);
-  --chr-link: #6d28d9;
-  --chr-link-hover: #5b21b6;
-  --chr-link-visited: #7c3aed;
-  --chr-competitor: #8b5cf6;
-  --chr-competitor-soft: rgba(139, 92, 246, .24);
-  --chr-warning: #c9a84c;
-  --chr-warning-soft: rgba(201, 168, 76, .16);
-  --chr-surface: #1e1b2e;
-  --chr-surface-alt: #272340;
-  --chr-glow: rgba(124, 58, 237, .25);
+  --chr-accent: #86651e;
+  --chr-accent-soft: rgba(188, 159, 79, .16);
+  --chr-accent-border: #bc9f4f;
+  --chr-amber: #bc9f4f;
+  --chr-glow: 236, 190, 80;
+  --chr-cream: #fbf6e4;
+  --chr-link: #303f5d;
+  --chr-link-visited: #4a5781;
+  --chr-output: #4c586b;
+  --chr-warning: #9a4a2f;
+  --chr-warning-soft: rgba(154, 74, 47, .09);
 }
 
-[data-md-color-scheme="slate"] {
-  --chr-accent: #a78bfa;
-  --chr-accent-hover: #c4b5fd;
-  --chr-accent-soft: rgba(167, 139, 250, .2);
-  --chr-accent-border: rgba(167, 139, 250, .36);
-  --chr-link: #c4b5fd;
-  --chr-link-hover: #fbbf24;
-  --chr-link-visited: #d8b4fe;
-  --chr-competitor: #ddd6fe;
-  --chr-competitor-soft: rgba(221, 214, 254, .3);
-  --chr-warning: #f5e6a3;
-  --chr-warning-soft: rgba(245, 230, 163, .2);
+/* The outline of tables, flamegraphs and the header. */
+[data-md-color-scheme] {
+  --chr-edge: var(--md-default-fg-color--lightest);
 }
 
-html {
-  scroll-behavior: smooth;
+[data-md-color-scheme="default"] {
+  --md-default-fg-color: rgba(24, 36, 52, .94);
+  --md-default-fg-color--light: rgba(24, 36, 52, .68);
+  --md-default-fg-color--lighter: rgba(24, 36, 52, .34);
+  --md-default-fg-color--lightest: rgba(24, 36, 52, .11);
+  --md-code-fg-color: #26334a;
+  --md-code-bg-color: #f7f6f2;
+  --md-accent-fg-color: var(--chr-accent);
+  --md-accent-fg-color--transparent: rgba(188, 159, 79, .14);
+
+  --md-code-hl-keyword-color: #4a5781;
+  --md-code-hl-function-color: #86651e;
+  --md-code-hl-string-color: #55662c;
+  --md-code-hl-number-color: #9a4a2f;
+  --md-code-hl-constant-color: #7a4766;
+  --md-code-hl-special-color: #7a4766;
+}
+
+/* Paper is white: print uses the light colours, as the theme does. */
+@media screen {
+  [data-md-color-scheme="slate"] {
+    --md-default-bg-color: #0c121d;
+    --md-default-bg-color--light: rgba(12, 18, 29, .8);
+    --md-code-fg-color: #d3d9e6;
+    --md-code-bg-color: #151f2f;
+    --md-accent-fg-color: var(--chr-accent);
+    --md-accent-fg-color--transparent: rgba(236, 204, 101, .1);
+
+    --md-code-hl-keyword-color: #a9b6dc;
+    --md-code-hl-function-color: #eccc65;
+    --md-code-hl-string-color: #b5c48a;
+    --md-code-hl-number-color: #e3a583;
+    --md-code-hl-constant-color: #d3a9c4;
+    --md-code-hl-special-color: #d3a9c4;
+
+    --chr-accent: #eccc65;
+    --chr-accent-soft: rgba(236, 204, 101, .11);
+    --chr-accent-border: rgba(236, 204, 101, .42);
+    --chr-edge: var(--chr-accent-soft);
+    --chr-link: #f5e4ac;
+    --chr-link-visited: #eccc65;
+    --chr-output: #a7b1c6;
+    --chr-warning: #e3a583;
+    --chr-warning-soft: rgba(227, 165, 131, .1);
+  }
+}
+
+/* The current entry of the page contents. */
+[data-md-color-scheme][data-md-color-primary] {
+  --md-typeset-a-color: var(--chr-accent);
+}
+
+/* ---------------------------------------------------- Header and menus */
+
+.md-header {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+[data-md-color-scheme="slate"] .md-header {
+  background: rgba(12, 18, 29, .9);
+  border-bottom: 1px solid var(--chr-accent-soft);
+}
+
+.md-tabs {
+  border-bottom: 1px solid var(--chr-edge);
+}
+
+/* The palette toggle and the search come last, after the link to the repository. */
+.md-header__option {
+  order: 10;
+}
+
+.md-search {
+  order: 11;
+}
+
+body:not(:has(.hero)) .md-search__button {
+  box-shadow: inset 0 0 0 1px transparent;
+  transition: background-color .4s, color .4s, box-shadow .4s;
+}
+
+body:not(:has(.hero)) .md-search__button:is(:hover, :focus-visible) {
+  background-color: var(--chr-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--chr-accent-border);
+}
+
+/* The search panel hangs off the body with nothing but an inline style. */
+[data-md-color-scheme="slate"] > div[style*="z-index: 4"] {
+  --color-foreground: 251 246 228;
+  --color-background: 15 23 38;
+  --color-background-subtle: 24 36 52;
+  --color-backdrop: 8 12 21;
+}
+
+/* The link to the repository is short: an icon and the numbers. */
+.md-header__source {
+  width: auto;
+}
+
+.md-source__repository {
+  display: none;
+}
+
+/* The first of the two palette inputs can have the focus while only the label of
+   the second shows. */
+.md-option:focus-visible ~ label {
+  outline: auto var(--chr-accent);
+}
+
+/* The contents list the API methods, without the headings that repeat in every entry. */
+.md-nav--secondary .md-nav__item:has(> :is(
+  a[href*="#parameters"],
+  a[href*="#properties"],
+  a[href*="#methods"],
+  a[href*="#constructor-parameters"]
+)) {
+  display: none;
+}
+
+.md-footer {
+  border-top-color: var(--chr-edge);
+}
+
+/* Previous and next page: the name lights up. */
+.md-footer__link:is(:hover, :focus) {
+  color: var(--chr-accent);
+  opacity: 1;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--md-default-fg-color--lighter);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--md-default-fg-color--light);
+}
+
+/* ---------------------------------------------------------------- Text */
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+/* The landing page has its own scale. */
+.md-content:not(:has(.hero)) .md-content__inner {
+  font-size: .8rem;
+  line-height: 1.7;
+}
+
+.md-typeset h2 {
+  margin-top: 2.2em;
+}
+
+.md-typeset h4 {
+  margin-top: 1.8em;
+}
+
+/* On a phone, the invisible link would wrap to a line of its own. */
+@media (max-width: 44.984375em) {
+  .md-typeset .headerlink {
+    display: none;
+  }
 }
 
 .md-typeset a {
@@ -49,19 +211,10 @@ html {
   text-decoration-color: color-mix(in srgb, var(--chr-link-visited) 45%, transparent);
 }
 
+/* Only the landing page sets --chr-link-hover. */
 .md-typeset a:any-link:hover {
-  color: var(--chr-link-hover) !important;
-  text-decoration-color: var(--chr-link-hover);
-}
-
-.md-typeset a:visited:hover {
-  color: var(--chr-link-hover) !important;
-  text-decoration-color: var(--chr-link-hover);
-}
-
-.md-typeset a:hover {
-  color: var(--chr-link-hover);
-  text-decoration-color: var(--chr-link-hover);
+  color: var(--chr-link-hover, var(--chr-accent));
+  text-decoration-color: var(--chr-link-hover, var(--chr-accent));
 }
 
 .md-typeset a:focus-visible {
@@ -70,355 +223,237 @@ html {
   border-radius: .2rem;
 }
 
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--md-default-fg-color--lighter);
-  border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--md-default-fg-color--light);
+/* A solid colour, so that it shows on white. */
+.md-content__inner > :not(.hero) a:focus-visible {
+  outline-color: var(--chr-accent);
 }
 
-.md-header {
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+/* Selection colours inherit, except in Firefox. A selector for every element
+   would slow each page. */
+.md-content__inner > :not(.hero)::selection {
+  background: color-mix(in srgb, var(--chr-amber) 38%, transparent);
 }
 
-[data-md-color-scheme="slate"] .md-header {
-  background: rgba(30, 27, 46, .85);
-  border-bottom: 1px solid var(--chr-accent-soft);
+/* ---------------------------------------------------------------- Code */
+
+.md-typeset code {
+  border-radius: .25rem;
+  font-size: .82em;
 }
 
-.md-tabs {
-  border-bottom: 1px solid var(--md-default-fg-color--lightest);
+.md-typeset h4 code {
+  font-size: .92em;
 }
 
-[data-md-color-scheme="slate"] .md-tabs {
-  border-bottom-color: var(--chr-accent-soft);
+/* A link keeps its own colour when it names code. */
+.md-typeset a code {
+  color: inherit;
 }
 
-.md-header__option {
-  order: 10;
+/* page.js marks the short pieces of inline code, so that an option
+   never breaks after its hyphens. */
+.md-typeset code.chr-whole {
+  white-space: nowrap;
 }
 
-.md-search {
-  order: 11;
-}
-
-.md-typeset .terminal-section {
-  max-width: 52rem;
-  margin: 0 auto;
-}
-
-.md-typeset .terminal-section h2 {
-  text-align: center;
-  margin-bottom: 1.5rem;
-  font-size: 1.6rem;
-  font-weight: 700;
-}
-
-.md-typeset .terminal-window {
-  border-radius: .75rem;
-  overflow: hidden;
-  box-shadow:
-    0 4px 6px rgba(0, 0, 0, .07),
-    0 12px 40px rgba(0, 0, 0, .12);
-  border: 1px solid var(--md-default-fg-color--lightest);
-}
-
-[data-md-color-scheme="slate"] .md-typeset .terminal-window {
-  border-color: var(--chr-accent-soft);
-  box-shadow:
-    0 4px 6px rgba(0, 0, 0, .2),
-    0 12px 40px rgba(0, 0, 0, .3),
-    0 0 80px color-mix(in srgb, var(--chr-accent) 16%, transparent);
-}
-
-.md-typeset .terminal-bar {
-  display: flex;
-  align-items: center;
-  gap: .5rem;
-  padding: .65rem 1rem;
-  background: #e8e6ea;
-  border-bottom: 1px solid var(--md-default-fg-color--lightest);
-  position: relative;
-}
-
-[data-md-color-scheme="slate"] .md-typeset .terminal-bar {
-  background: #1a1730;
-  border-bottom-color: var(--chr-accent-soft);
-}
-
-.md-typeset .terminal-dot {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-}
-
-.md-typeset .terminal-dot--yellow { background: var(--chr-amber); }
-.md-typeset .terminal-dot--green  { background: var(--chr-accent); }
-.md-typeset .terminal-dot--red    { background: var(--chr-purple-dark); }
-
-.md-typeset .terminal-title {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: .75rem;
-  font-weight: 600;
-  letter-spacing: .03em;
-  color: var(--md-default-fg-color--light);
-  font-family: var(--md-code-font-family);
-}
-
-.md-typeset .terminal-body {
-  padding: 0;
-}
-
-.md-typeset .terminal-body .highlight {
-  border-radius: 0;
-  margin: 0;
-}
-
-.md-typeset .terminal-body .highlight > pre {
-  border-left: none;
-  border-radius: 0;
-  margin: 0;
-  padding: 1.25rem 1.5rem;
-  font-size: .9rem;
-  line-height: 1.7;
-}
-
-.md-typeset .terminal-body .highlight > pre > code {
-  border-radius: 0;
-  font-size: .9rem;
-}
-
-.md-typeset .grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-  gap: 1.25rem;
-  margin: 2rem 0;
-}
-
-.md-typeset .grid .card {
-  position: relative;
-  border: 1px solid var(--md-default-fg-color--lightest);
-  border-radius: .6rem;
-  padding: 1.5rem 1.5rem 1.25rem;
-  transition: border-color 300ms, box-shadow 300ms, transform 300ms;
-  background: var(--md-default-bg-color);
-}
-
-[data-md-color-scheme="slate"] .md-typeset .grid .card {
-  background: rgba(39, 35, 64, .5);
-  border-color: var(--chr-accent-soft);
-}
-
-.md-typeset .grid .card:hover {
-  border-color: var(--chr-accent);
-  box-shadow: 0 8px 32px color-mix(in srgb, var(--chr-accent) 26%, transparent);
-  transform: translateY(-2px);
-}
-
-.md-typeset .grid .card h3 {
-  margin-top: 0;
-  margin-bottom: .5rem;
-  font-size: .8rem;
-  text-transform: uppercase;
-  letter-spacing: .08em;
-  font-weight: 700;
-  background: linear-gradient(135deg, var(--chr-accent), var(--chr-amber));
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-.md-typeset .grid .card p {
-  margin-bottom: 0;
-  font-size: .85rem;
-  line-height: 1.55;
-  color: var(--md-default-fg-color--light);
-}
-
-.md-typeset .grid .card a {
-  font-weight: 600;
-  font-size: .8rem;
-  color: var(--chr-link);
-}
-
-.md-typeset pre > code {
-  border-radius: .5rem;
-}
-
+/* A block has round corners and a gold stripe at its left. The background of
+   .md-code__content would paint over the curve of the pre. */
 .md-typeset .highlight {
   border-radius: .5rem;
   overflow: hidden;
 }
 
 .md-typeset .highlight > pre {
-  border-left: 3px solid var(--chr-purple);
+  border-left: 3px solid var(--chr-accent-border);
 }
 
-[data-md-color-scheme="slate"] .md-typeset .highlight > pre {
-  border-left-color: var(--chr-accent-border);
-}
-
-/* Round the left edge of the code block to match the right. Without this
-   the chr-purple accent stripe meets a square top-left/bottom-left corner
-   while the right edge is rounded by .highlight's border-radius +
-   overflow:hidden. Apply the radius to both the pre and the inner
-   .md-code__content (whose own background otherwise paints over the curve). */
 .md-typeset .highlight > pre,
 .md-typeset .highlight .md-code__content {
   border-top-left-radius: .5rem;
   border-bottom-left-radius: .5rem;
 }
 
-.md-typeset .flamegraph-embed {
-  border: 1px solid var(--md-default-fg-color--lightest);
+.md-typeset pre > code {
   border-radius: .5rem;
-  overflow: hidden;
-  margin: 1.25rem 0 1.75rem;
-  transition: box-shadow 300ms;
 }
 
-.md-typeset .flamegraph-embed:hover {
-  box-shadow: 0 4px 20px rgba(0, 0, 0, .1);
+.md-typeset pre:not(.hero pre) > code {
+  font-size: .63rem;
+  line-height: 1.6;
 }
 
-[data-md-color-scheme="slate"] .md-typeset .flamegraph-embed {
-  border-color: var(--chr-accent-soft);
-}
-[data-md-color-scheme="slate"] .md-typeset .flamegraph-embed:hover {
-  box-shadow: 0 4px 20px color-mix(in srgb, var(--chr-accent) 22%, transparent);
+/* The same space around code as around figures. */
+.md-typeset .highlight:not(.hero *) {
+  margin: 1.4em 0;
 }
 
-/* Bleed the embedded SVG/img 1px past the parent's right edge. The
-   <object>-rendered flamegraph SVG doesn't always reach the parent's
-   inner border (subpixel rendering / SVG viewBox rounding), which
-   leaves a thin vertical line of the parent's border visible on the
-   right. The parent's overflow:hidden + border-radius clip the bleed
-   cleanly so nothing extends past the rounded corner. */
-.md-typeset .flamegraph-embed .flamegraph-svg,
-.md-typeset .flamegraph-embed img {
+.md-typeset .highlight:not(.hero *) > pre,
+.md-typeset .tabbed-block > .highlight:only-child {
+  margin: 0;
+}
+
+/* The copy button has the colour of the block it covers. */
+.md-typeset .md-code__nav {
+  background: color-mix(in srgb, var(--md-code-bg-color) 85%, transparent);
+}
+
+/* Terminal: a gold prompt, and output a little quieter than the command.
+   Plain text blocks are nearly all output, so they have no gold edge. */
+.md-typeset .language-console .gp {
+  color: var(--chr-accent);
+}
+
+.md-typeset :is(.language-console .go, .language-text code) {
+  color: var(--chr-output);
+}
+
+.md-typeset .language-text > pre {
+  border-left-color: var(--md-default-fg-color--lightest);
+}
+
+/* On a phone, commands wrap at spaces only, clear of the copy button. */
+@media (max-width: 44.984375em) {
+  .md-typeset .language-bash:not(.hero *) :is(.w, .c1) {
+    white-space: pre-wrap;
+  }
+
+  .md-typeset .language-bash:not(.hero *) code {
+    padding-right: 2.4rem;
+  }
+
+  .md-typeset .language-bash:not(.hero *) code > span {
+    padding-left: 2ch;
+    text-indent: -2ch;
+  }
+}
+
+/* -------------------------------------------------------------- Tables */
+
+/* Every table ends at the right edge of the text. */
+.md-typeset__table {
   display: block;
-  width: calc(100% + 1px);
 }
 
-.md-typeset .flamegraph-embed .caption {
-  padding: .5rem 1rem;
-  font-size: .78rem;
-  color: var(--md-default-fg-color--light);
-  background: var(--md-code-bg-color);
-  border-top: 1px solid var(--md-default-fg-color--lightest);
-}
-
-.md-typeset .admonition,
-.md-typeset details {
-  border-radius: .5rem;
-  border-left-width: 4px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .04);
-}
-
-[data-md-color-scheme="slate"] .md-typeset .admonition,
-[data-md-color-scheme="slate"] .md-typeset details {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .15);
+.md-typeset .md-typeset__table > table {
+  display: table;
 }
 
 .md-typeset table:not([class]) {
   border-radius: .5rem;
   overflow: hidden;
-  border: 1px solid var(--md-default-fg-color--lightest);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, .03);
+  border: 1px solid var(--chr-edge);
+  font-size: .7rem;
 }
 
-[data-md-color-scheme="slate"] .md-typeset table:not([class]) {
-  border-color: var(--chr-accent-soft);
+.md-typeset table:not([class]) :is(th, td) {
+  padding: .65em 1em;
 }
 
 .md-typeset table:not([class]) th {
-  font-size: .78rem;
-  text-transform: uppercase;
-  letter-spacing: .04em;
-  font-weight: 700;
-}
-
-.md-typeset hr {
-  border-top: 1px solid var(--md-default-fg-color--lightest);
-}
-
-[data-md-color-scheme="slate"] .md-typeset hr {
-  border-top-color: var(--chr-accent-soft);
-}
-
-.md-footer {
-  border-top: 1px solid var(--md-default-fg-color--lightest);
-}
-
-[data-md-color-scheme="slate"] .md-footer {
-  border-top-color: var(--chr-accent-soft);
-}
-
-.md-typeset .badge {
-  display: inline-block;
-  padding: .15rem .55rem;
-  font-size: .7rem;
-  font-weight: 700;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  border-radius: 1rem;
-  vertical-align: middle;
-}
-
-.md-typeset .badge--purple {
-  background: var(--chr-accent-soft);
-  color: var(--chr-accent);
-}
-
-.md-typeset .badge--amber {
-  background: var(--chr-warning-soft);
-  color: var(--chr-amber);
-}
-
-.md-typeset .badge--green {
-  background: color-mix(in srgb, var(--chr-accent) 16%, transparent);
-  color: var(--chr-accent);
-}
-
-.md-typeset .index-table table {
-  width: 100%;
-}
-
-.md-typeset .index-table td:first-child {
-  white-space: nowrap;
+  background: var(--md-code-bg-color);
   font-weight: 600;
-  width: 40%;
 }
 
-.md-typeset .index-table td:last-child {
-  color: var(--md-default-fg-color--light);
+/* Seven columns or more: narrow ones, so that the table fits the page. */
+.md-typeset table:not([class]) th:first-child:nth-last-child(n+7),
+.md-typeset table:not([class]) th:first-child:nth-last-child(n+7) ~ th {
+  min-width: 0;
 }
 
-@media (max-width: 600px) {
-  .md-typeset .grid {
-    grid-template-columns: 1fr;
+/* Break code between words only, so that the columns make room for it. */
+.md-typeset :is(th, td) code {
+  font-size: .9em;
+  word-break: normal;
+}
+
+/* A long option name gets a box as wide as itself, and wraps only past the limit. */
+.md-typeset td:first-child > code:not(.chr-whole) {
+  display: inline-block;
+  width: max-content;
+  max-width: 12.5rem;
+}
+
+@media (max-width: 44.984375em) {
+  /* Wide tables scroll, so give their columns room to read. */
+  .md-typeset table:not([class], [data-chr-stack]):has(td:nth-child(3)) {
+    width: max-content;
+    min-width: 100%;
+    max-width: 28rem;
   }
-  .md-typeset .terminal-body .highlight > pre {
-    font-size: .8rem;
-    padding: 1rem;
+
+  .md-typeset td:first-child > code:not(.chr-whole) {
+    max-width: 9.5rem;
+  }
+
+  .md-typeset td:not(:first-child) code:not(.chr-whole) {
+    overflow-wrap: anywhere;
+  }
+
+  /* Tables with text in three or more columns: one block for each row.
+     page.js marks them and labels the cells. */
+  .md-typeset table[data-chr-stack],
+  .md-typeset table[data-chr-stack] :is(tbody, tr, td) {
+    display: block;
+  }
+
+  .md-typeset table[data-chr-stack] :is(thead, td:empty) {
+    display: none;
+  }
+
+  .md-typeset table[data-chr-stack] tr {
+    padding: .7em 1em;
+  }
+
+  .md-typeset table[data-chr-stack] tr + tr {
+    border-top: 1px solid var(--md-default-fg-color--lightest);
+  }
+
+  .md-typeset table[data-chr-stack] td {
+    padding: .15em 0;
+    border: 0;
+    text-align: left !important; /* The alignment of a column is an inline style. */
+  }
+
+  .md-typeset table[data-chr-stack] td:first-child {
+    font-weight: 600;
+  }
+
+  .md-typeset table[data-chr-stack] td:first-child code:not(.chr-whole) {
+    max-width: 100%;
+  }
+
+  .md-typeset table[data-chr-stack] td[data-label]::before {
+    content: attr(data-label);
+    color: var(--md-default-fg-color--light);
   }
 }
 
-.md-typeset .mermaid {
-  text-align: center;
-  margin: 1.5rem 0;
+/* ---------------------------------------------- Notes, tabs and charts */
+
+.md-typeset :is(.admonition, details) {
+  border-radius: .5rem;
+  font-size: .72rem;
+}
+
+/* Only a warning has a colour. */
+.md-typeset :is(.admonition, details):not(.warning, .danger) {
+  --tone: var(--md-default-fg-color--light);
+
+  background-color: var(--md-code-bg-color);
+}
+
+.md-typeset :is(.admonition, details):is(.warning, .danger) {
+  --tone: var(--chr-warning);
+
+  background-color: var(--chr-warning-soft);
+}
+
+.md-typeset :is(.admonition, details) > :is(.admonition-title, summary)::before {
+  background-color: var(--tone);
+}
+
+.md-typeset details[class] > summary::after {
+  color: var(--tone);
 }
 
 .md-typeset .tabbed-labels > label {
@@ -427,170 +462,47 @@ html {
   letter-spacing: .02em;
 }
 
-.md-typeset code {
-  border-radius: .25rem;
-  font-size: .82em;
-}
-
-.md-banner {
-  background: #1a1208;
-  border-bottom: 2px solid var(--chr-amber);
-  color: #fff;
+.md-typeset .mermaid {
   text-align: center;
-  font-size: .9rem;
-  padding: .6rem 1rem;
+  margin: 1.5rem 0;
 }
 
-.md-banner strong {
-  color: #fbbf24;
-}
+/* --------------------------------------------------------- Flamegraphs */
 
-.md-banner a {
-  color: #fff;
-  text-decoration: underline;
-}
-
-.md-banner a:hover {
-  color: #fbbf24;
-}
-
-/* Display source link more compactly in header, and hide redundant repo link */
-.md-header__source {
-  max-width: 11.5rem;
-  width: auto;
-}
-
-.md-source__repository {
-  display: none;
-}
-
-
-/* ---------------------------------------------------------------------------
-   Inline SVG diagrams (docs/internals).
-
-   These figures are authored as inline <svg> rather than linked .svg files so
-   that they can reference the theme's own custom properties. A linked image is
-   an independent document and cannot see --md-* or --chr-*, which means it
-   cannot follow the light/dark palette toggle; an inline one restyles itself
-   for free. The classes below are the whole vocabulary the diagrams use, so a
-   palette change stays a one-line edit here rather than a sweep through the
-   markdown.
-   --------------------------------------------------------------------------- */
-.md-typeset .chr-fig {
-  /* mkdocs-material sets `figure { width: fit-content }`, which makes a child
-     with `width: 100%` resolve against an indefinite width and collapse to the
-     SVG's intrinsic size. These diagrams are meant to span the content column,
-     so the figure has to claim it explicitly. */
-  display: block;
-  width: 100%;
-  max-width: 100%;
+.md-typeset .flamegraph-embed {
+  border: 1px solid var(--chr-edge);
+  border-radius: .5rem;
+  overflow: hidden;
   margin: 1.4em 0;
+  transition: box-shadow 300ms;
 }
 
-.md-typeset .chr-fig svg {
-  width: 100%;
-  height: auto;
+.md-typeset .flamegraph-embed:hover {
+  box-shadow: 0 4px 20px rgba(0, 0, 0, .1);
+}
+
+[data-md-color-scheme="slate"] .md-typeset .flamegraph-embed:hover {
+  box-shadow: 0 4px 20px color-mix(in srgb, var(--chr-accent) 22%, transparent);
+}
+
+.md-typeset .flamegraph-embed:has(> .flamegraph-svg:focus-visible) {
+  outline: 2px solid var(--chr-accent);
+  outline-offset: 2px;
+}
+
+/* One pixel wider than the box, which clips it: rounding can leave a thin line
+   at the right edge. */
+.md-typeset .flamegraph-embed .flamegraph-svg,
+.md-typeset .flamegraph-embed img {
   display: block;
+  width: calc(100% + 1px);
 }
 
-.md-typeset .chr-fig figcaption {
-  margin-top: .5rem;
-  font-size: .72rem;
+.md-typeset .flamegraph-embed .caption {
+  padding: .5rem 1rem;
+  font-size: .7rem;
   line-height: 1.5;
   color: var(--md-default-fg-color--light);
-  text-align: center;
-}
-
-/* Surfaces. A panel groups a lane of the diagram; a box is one component. */
-.chr-fig .fig-panel {
-  fill: var(--md-code-bg-color);
-  stroke: var(--md-default-fg-color--lightest);
-  stroke-width: 1;
-}
-
-.chr-fig .fig-box {
-  fill: none;
-  stroke: var(--md-default-fg-color--light);
-  stroke-width: 1.25;
-}
-
-.chr-fig .fig-box--accent {
-  fill: var(--chr-accent-soft);
-  stroke: var(--chr-accent);
-}
-
-.chr-fig .fig-box--warn {
-  fill: var(--chr-warning-soft);
-  stroke: var(--chr-warning);
-}
-
-.chr-fig .fig-box--muted {
-  fill: none;
-  stroke: var(--md-default-fg-color--lightest);
-  stroke-dasharray: 5 4;
-}
-
-/* A region of a buffer that holds data, drawn without an outline of its own. */
-.chr-fig .fig-fill {
-  fill: var(--chr-accent-soft);
-  stroke: none;
-}
-
-.chr-fig .fig-line {
-  fill: none;
-  stroke: var(--md-default-fg-color--light);
-  stroke-width: 1.25;
-}
-
-.chr-fig .fig-line--faint {
-  stroke: var(--md-default-fg-color--lightest);
-}
-
-.chr-fig .fig-line--dash {
-  stroke-dasharray: 5 4;
-}
-
-.chr-fig .fig-line--accent {
-  stroke: var(--chr-accent);
-}
-
-.chr-fig .fig-head {
-  fill: var(--md-default-fg-color--light);
-}
-
-.chr-fig .fig-head--accent {
-  fill: var(--chr-accent);
-}
-
-/* Type. Diagram labels are deliberately smaller than body copy so a figure
-   reads as an illustration rather than as a second column of prose. */
-.chr-fig text {
-  fill: var(--md-default-fg-color);
-  font-family: var(--md-text-font-family, sans-serif);
-  font-size: 13px;
-}
-
-.chr-fig .t-sm {
-  font-size: 11px;
-  fill: var(--md-default-fg-color--light);
-}
-
-.chr-fig .t-mono {
-  font-family: var(--md-code-font-family, monospace);
-  font-size: 11.5px;
-}
-
-.chr-fig .t-title {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: .09em;
-  fill: var(--md-default-fg-color--light);
-}
-
-.chr-fig .t-accent {
-  fill: var(--chr-accent);
-}
-
-.chr-fig .t-warn {
-  fill: var(--chr-warning);
+  background: var(--md-code-bg-color);
+  border-top: 1px solid var(--md-default-fg-color--lightest);
 }

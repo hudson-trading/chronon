@@ -12,12 +12,13 @@ unless the user explicitly asks.
 
 ## Rules
 
-- Start each command that reads a profile with `--budget 8000`.
+- Include `--budget 8000` in each command that reads a profile.
 - Use only direct commands that start with `chronon-query`.
 - Do not use pipes, redirects, `jq`, `grep`, `sed`, `awk`, `sqlite3`, Python, or
   shell chaining during profile analysis.
 - Use returned handles like `f38` and `s12` in follow-up commands.
 - Use `--thread` and `--process` after `summary` identifies the relevant stream.
+  `--process` requires `--thread`.
 - Keep limits small: `top --limit 10`, `callers --limit 10`,
   `stacks --limit 1` or `2`, `timeline --bucket 1s --limit 6`,
   `windows --top 3 --limit 5`, `diff --limit 10`.
@@ -49,7 +50,7 @@ fails due to syntax.
 For a root-cause profile analysis:
 
 1. Run `summary`.
-2. Pick the main thread from `summary.threads`.
+2. Pick the main thread from `summary.threads`. On Linux, its `thread_id` normally equals its `process_id`.
 3. Run `top --sort self-time` for that thread.
 4. For the hottest actionable leaf frames, run `callers`.
 5. Run `stacks --contains f<ID>` for the same frames to inspect a root-to-leaf preview.
@@ -66,7 +67,13 @@ usually unnecessary for a single root-cause profile.
 
 ## Interpreting output
 
+- A frame ID identifies one function at one source line, so a function with several
+  hot lines has several IDs. In a profile captured with `--opcodes`, each opcode on
+  a line also has its own ID. Native frames without line information have line `-1`.
+- Percentages in `summary` are relative to all samples in the profile, across all threads.
 - `top.percent` is relative to `total_samples_in_scope`.
+- `stacks` and `timeline` percentages are relative to all samples in scope.
+  `windows` percentages are relative to the samples in each bucket.
 - `callers.percent_of_scope` is relative to all samples in scope.
 - `callers.percent_of_target` is relative to samples with the target
   frame.

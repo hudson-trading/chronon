@@ -1,0 +1,18 @@
+{% extends "main.html" %}
+
+{% block htmltitle %}
+  <title>Page not found - {{ config.site_name }}</title>
+{% endblock %}
+
+{% block content %}
+  <h1>Page not found</h1>
+  <p>There is no page at this address. Search from the top of the page, or go to one of these:</p>
+  <ul>
+    <li><a href="{{ 'guide/tutorial/' | url }}">Tutorial</a>: profile a first program</li>
+    <li><a href="{{ 'guide/how-to/' | url }}">How-To Guides</a>: find the recipe for your problem</li>
+    <li><a href="{{ 'guide/how-to/#how-to-troubleshoot-profiling-failures' | url }}">Troubleshooting</a>: fix an error or an empty profile</li>
+    <li><a href="{{ 'guide/cli-reference/' | url }}">CLI Reference</a>: look up a command or an option</li>
+    <li><a href="{{ 'python-api/reference/' | url }}">Python API Reference</a>: look up a function or a class</li>
+    <li><a href="{{ 'internals/' | url }}">How Chronon Works</a>: read about the internals</li>
+  </ul>
+{% endblock %}

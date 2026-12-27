@@ -1,17 +1,62 @@
-# Local variable inspection
+---
+description: "How chronon dump --locals reads local variables from another process, and how its output marks missing or shortened values."
+---
 
-`chronon dump --locals` reads Python values from target memory and shows bounded previews.
-`--locals=verbose` increases the capture limits and reduces display truncation.
-Neither mode executes Python methods, getters, or `__repr__` in the target.
-For command examples, see [Inspect local variables](../guide/how-to.md#how-to-inspect-local-variables).
+# Local Variable Inspection
+
+`chronon dump --locals` shows the local variables of each Python frame. A frame holds
+only pointers, so for each variable Chronon must follow pointers through memory that
+may be changing, very large, or cyclic, and still finish quickly with a readable
+result.
+
+It does this in two steps. **Capture** reads the target and copies a limited part of
+each value into Chronon's own memory. **Formatting** turns that copy into text and
+never touches the target. Most of this page is about the limits on capture, and about
+how the output shows that something was left out. The
+[design note](../locals-renderer-design-note.md) explains why the steps are separate.
+
+Neither step runs Python code in the target: no methods, no getters, and no
+`__repr__`. `--locals=verbose` raises the limits. For command examples, see
+[Inspect local variables](../guide/how-to.md#how-to-inspect-local-variables).
 
 ## Acquisition and display
 
-The engine captures typed, owned data before the CLI formats it.
-The value formatter has no process handle, read callback, or source-file provider.
-It can format a captured value after the reader closes or the target exits.
-Terminal width and color do not change the capture policy or cause another read.
-Separate captures can still differ if the target changes between reads.
+This function has variables that are too long, too deep, or cyclic to show in full:
+
+```python
+def ship(order, *, express=False):
+    note = "x" * 400
+    parts = list(range(40))
+    nested = [[[[1]]]]
+    loop = [1]
+    loop.append(loop)
+    time.sleep(60)
+```
+
+With `COLUMNS=80`, `chronon dump --locals` shows this for its frame (`parts` is joined
+on one line here):
+
+```text
+Arguments:
+  order: {"id": 17, "items": [["bolt", 4], ["nut", 8]]}
+  express: True
+
+Locals:
+  note: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"...(+352)
+  parts: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, ...(+24)]
+  nested: [[[[...]]]]
+  loop: [1, <recursion>]
+```
+
+`...(+24)` says that 24 items are missing. `nested` ends where the depth limit stopped
+the capture, and `loop` contains itself.
+[Missing data and display markers](#missing-data-and-display-markers) lists every
+marker.
+
+Because the copy is complete before formatting starts, Chronon can format a value
+after the target exits, and changing the terminal width or color never causes another
+read. Two captures of the same variable can still differ, because the target may run
+between them.
 
 The main components are:
 
@@ -28,70 +73,148 @@ The main components are:
 
 Each `Variable` owns a name, an argument flag, and a `CapturedValue`.
 A `CapturedValue` contains a root index and a flat vector of `ValueEntry` records.
-Each record contains a scalar or a container with child indexes.
+Each record contains a container with child indexes or a **scalar**, which is a value
+without children, such as a number or a string.
 A child item represents one value, one attribute, or one dictionary key/value pair.
 
-Published values expose shared access only.
-Their indexes refer to later records in the same table.
-The public constructor checks indexes and rejects backward edges.
-The capture builder establishes this order as it adds records.
-It transfers the finished vector without a second graph conversion.
+Child indexes always point to later records. A captured value therefore cannot contain a
+cycle, and the formatter can walk it without remembering which records it has visited.
 
-Each appearance of an object has its own occurrence record.
-Aliases can therefore have different depth cuts and different displayed prefixes.
-They share one immutable observation within that variable capture.
-The observation contains scalar data or a child prefix and its completion status.
-It also retains read failures, so a later alias does not retry the failed read.
-An output limit or depth cut does not become an object observation.
+An object can appear in a value more than once. Each appearance, called an
+**occurrence**, has its own record, because one can be cut by the depth limit where
+another is not. Behind them, Chronon reads the object only once for each variable. It
+remembers what that read established: the scalar data, or the first children and whether
+there are more. A failed read is remembered too, so a second occurrence does not try it
+again. A cut made for one occurrence is not remembered as a fact about the object.
 
 ## Capture order
 
-The builder processes one breadth-first layer at a time.
-It checks ancestor cycles before depth limits.
-A repeated address on the ancestor path produces a recursion status.
-A repeated address elsewhere is an alias, not a cycle.
+Capture works breadth-first, one layer at a time, so that a small budget still shows the
+outer shape of a value. For `[[1, 2], [3, 4]]`, Chronon records the outer list, then
+both inner lists, and only then the numbers. Within a layer, the parents take turns: the
+first round admits `1` and `3`, and the second admits `2` and `4`. If the budget runs
+out halfway, both inner lists have shown something.
 
-For each parent, the reader first obtains its bounded child prefix.
-The builder then attempts to add that parent's first child immediately.
-Further rounds attempt one logical child per active parent, in layer order.
-A finished parent or a parent with a denied admission leaves the rounds.
-All rounds in the layer finish before the builder reads the new child records.
+<figure class="chr-fig chr-moves">
+<svg viewBox="0 0 360 260" role="img" aria-labelledby="budget-title budget-desc">
+  <title id="budget-title">A budget of five values, spent layer by layer</title>
+  <desc id="budget-desc">The value is a list that contains the lists 1, 2 and 3, 4. A budget of five values pays for the outer list, then for both inner lists, and then for the numbers 1 and 3. Nothing is left for the numbers 2 and 4.</desc>
+  <text class="t-start" x="136" y="18.5">budget</text>
+  <circle class="fig-dot fig-dot--quiet" cx="198" cy="14" r="7"/>
+  <circle class="fig-dot fig-out-3" cx="198" cy="14" r="7"/>
+  <circle class="fig-dot fig-dot--quiet" cx="222" cy="14" r="7"/>
+  <circle class="fig-dot fig-out-3" cx="222" cy="14" r="7"/>
+  <circle class="fig-dot fig-dot--quiet" cx="246" cy="14" r="7"/>
+  <circle class="fig-dot fig-out-2" cx="246" cy="14" r="7"/>
+  <circle class="fig-dot fig-dot--quiet" cx="270" cy="14" r="7"/>
+  <circle class="fig-dot fig-out-2" cx="270" cy="14" r="7"/>
+  <circle class="fig-dot fig-dot--quiet" cx="294" cy="14" r="7"/>
+  <circle class="fig-dot fig-out-1" cx="294" cy="14" r="7"/>
+  <path class="fig-line" d="M180 84 V108 M95 132 V108 H265 V132"/>
+  <path class="fig-line" d="M95 170 V194 M61 218 V194 H129 V218"/>
+  <path class="fig-line" d="M265 170 V194 M231 218 V194 H299 V218"/>
+  <rect class="fig-box" x="110" y="46" width="140" height="38" rx="5"/>
+  <rect class="fig-box fig-box--accent fig-in-1" x="110" y="46" width="140" height="38" rx="5"/>
+  <text class="t-mono" x="180" y="69.5">[[1, 2], [3, 4]]</text>
+  <rect class="fig-box" x="45" y="132" width="100" height="38" rx="5"/>
+  <rect class="fig-box fig-box--accent fig-in-2" x="45" y="132" width="100" height="38" rx="5"/>
+  <text class="t-mono" x="95" y="155.5">[1, 2]</text>
+  <rect class="fig-box" x="215" y="132" width="100" height="38" rx="5"/>
+  <rect class="fig-box fig-box--accent fig-in-2" x="215" y="132" width="100" height="38" rx="5"/>
+  <text class="t-mono" x="265" y="155.5">[3, 4]</text>
+  <rect class="fig-box" x="35" y="218" width="52" height="38" rx="5"/>
+  <rect class="fig-box fig-box--accent fig-in-3" x="35" y="218" width="52" height="38" rx="5"/>
+  <text class="t-mono" x="61" y="241.5">1</text>
+  <rect class="fig-box" x="205" y="218" width="52" height="38" rx="5"/>
+  <rect class="fig-box fig-box--accent fig-in-3" x="205" y="218" width="52" height="38" rx="5"/>
+  <text class="t-mono" x="231" y="241.5">3</text>
+  <g class="fig-out-4">
+    <rect class="fig-box" x="103" y="218" width="52" height="38" rx="5"/>
+    <text class="t-mono" x="129" y="241.5">2</text>
+  </g>
+  <g class="fig-in-4">
+    <rect class="fig-box fig-box--muted" x="103" y="218" width="52" height="38" rx="5"/>
+    <text class="t-mono t-off" x="129" y="241.5">2</text>
+  </g>
+  <g class="fig-out-4">
+    <rect class="fig-box" x="273" y="218" width="52" height="38" rx="5"/>
+    <text class="t-mono" x="299" y="241.5">4</text>
+  </g>
+  <g class="fig-in-4">
+    <rect class="fig-box fig-box--muted" x="273" y="218" width="52" height="38" rx="5"/>
+    <text class="t-mono t-off" x="299" y="241.5">4</text>
+  </g>
+</svg>
+<figcaption>Each value costs one. Both inner lists get a turn before the budget runs out.</figcaption>
+</figure>
 
-A dictionary pair consumes two occurrence credits in one admission.
-The builder publishes both child indexes together.
-It never publishes half a pair.
-The pending-parent vector retains its allocation between layers.
-Its growth and each attempted child admission consume budget.
+A parent leaves the rounds when it has no more children, or when the budget refuses one.
 
-These rounds control logical admission order only.
-Child-prefix reads remain synchronous and can require many physical reads.
-An early parent can exhaust work or storage before a later parent gets a child.
-The policy does not promise equal work, bytes, completed values, or branch shares.
-It also does not allocate equal shares across variables, frames, or threads.
+Before it opens a value, the builder checks whether the same address is already an
+ancestor. If so, the value contains itself and is shown as recursion. The same address
+elsewhere in the value is an alias, which is not a cycle and is shown again, within the
+limits. In the figure, `part` is `[1]` and `pair` is `[part, part]`:
 
-At the depth limit, the builder does not open an uncached container's children.
-That occurrence retains an unverified depth status.
-It does not claim that the container is empty.
-A cached observation can supply known facts without another child read.
+<figure class="chr-fig">
+<svg viewBox="0 0 420 212" role="img" aria-labelledby="cycle-and-alias-title cycle-and-alias-desc">
+  <title id="cycle-and-alias-title">A cycle and an alias</title>
+  <desc id="cycle-and-alias-desc">The second item of the list loop points back to loop itself, and Chronon shows it as recursion. Both items of the list pair point to the same list, part, and Chronon shows its contents twice.</desc>
+  <text class="t-mono" x="85" y="18">loop</text>
+  <rect class="fig-box" x="35" y="28" width="100" height="40" rx="5"/>
+  <path class="fig-line" d="M85 28 V68"/>
+  <text class="t-mono" x="60" y="52.5">1</text>
+  <circle class="fig-dot" cx="110" cy="48" r="4"/>
+  <path class="fig-line fig-line--accent" d="M110 48 V88 a8 8 0 0 1 -8 8 H18 a8 8 0 0 1 -8 -8 V56 a8 8 0 0 1 8 -8 H34" marker-end="url(#arrow-accent)"/>
+  <text class="t-mono" x="315" y="18">pair</text>
+  <rect class="fig-box" x="265" y="28" width="100" height="40" rx="5"/>
+  <path class="fig-line" d="M315 28 V68"/>
+  <circle class="fig-dot" cx="290" cy="48" r="4"/>
+  <circle class="fig-dot" cx="340" cy="48" r="4"/>
+  <path class="fig-line fig-line--accent" d="M290 48 V109" marker-end="url(#arrow-accent)"/>
+  <path class="fig-line fig-line--accent" d="M340 48 V109" marker-end="url(#arrow-accent)"/>
+  <rect class="fig-box" x="275" y="110" width="80" height="40" rx="5"/>
+  <text class="t-mono" x="315" y="134.5">1</text>
+  <text class="t-mono t-start" x="366" y="134.5">part</text>
+  <text class="t-sm" x="85" y="184">shown as</text>
+  <text class="t-mono" x="85" y="204">[1, &lt;recursion&gt;]</text>
+  <text class="t-sm" x="315" y="184">shown as</text>
+  <text class="t-mono" x="315" y="204">[[1], [1]]</text>
+</svg>
+<figcaption><code>loop</code> leads back to itself. <code>pair</code> only reaches <code>part</code> twice, so Chronon shows it twice.</figcaption>
+</figure>
+
+A dictionary entry is admitted as a pair and counts as two occurrences. The builder
+never shows a key without its value.
+
+The turns decide only the order in which children enter the result. Chronon reads the
+children of a parent before that parent takes its first turn, and this can take many
+reads. An early parent can therefore use up the work or storage budget before a later
+parent gets a child. Nothing guarantees equal shares between branches, variables, frames,
+or threads.
+
+At the depth limit, the builder does not read a container's children. It marks the
+container as cut by depth, which is different from empty. If another occurrence of the same
+object was already read, its known facts are used without another read.
 
 ## Budgets and limits
 
-[CaptureBudget](https://github.com/hudson-trading/chronon/blob/main/crates/chronon-python-engine/src/objects/capture/budget.rs) tracks three cumulative quantities:
+[CaptureBudget](https://github.com/hudson-trading/chronon/blob/main/crates/chronon-python-engine/src/objects/capture/budget.rs)
+tracks three quantities:
 
-- Work: requested read bytes and explicit scan or admission steps.
-- Storage: admitted buffers, records, cache growth, and logical scalar payloads.
-- Occurrences: output records, with a separate record for each alias appearance.
+- Work: one unit for each byte that Chronon asks to read, and for each step of
+  scanning a container or adding a child to the result.
+- Storage: the bytes of buffers, records, caches, and scalar contents.
+- Occurrences: the records in the result, one for each appearance of an object.
 
-Each successful charge reduces the value, frame, and dump allowances.
-A new value or frame can use only the remaining outer allowance.
-Failed reads and discarded allocations do not refund charges.
-The dump allowance covers all captured threads and interpreters in that operation.
+The limits are nested: every charge counts against the value, its frame, and the whole
+dump, which covers all captured threads and interpreters. One huge value therefore cannot
+use up the whole frame's allowance, and a new value or frame gets at most what is left of
+the outer allowance. Failed reads and discarded allocations are not refunded.
 
-Storage charges include full replacement buffers when containers grow.
-Shared string payloads still consume a logical payload charge for each occurrence.
-This charge also bounds later display expansion.
-The counters are conservative application units, not measured RSS or elapsed time.
-They do not prove an exact allocator-byte bound for the whole process.
+Storage is counted conservatively. When a container grows, the full size of the new
+buffer is charged. A string that several occurrences share is charged for each of them,
+which also bounds how much text the formatter can produce. The counters are not
+a measurement of process memory or time.
 
 The current default resource limits are:
 
@@ -101,11 +224,11 @@ The current default resource limits are:
 | One frame | 67,108,864 units / 64 MiB | 536,870,912 units / 512 MiB | 262,144 / 2,097,152 |
 | Whole dump | 67,108,864 units / 64 MiB | 536,870,912 units / 512 MiB | 262,144 / 2,097,152 |
 
-The frame cap currently equals the dump cap.
-A frame therefore cannot restore capacity that earlier frames consumed.
-Per-value limits provide a ceiling, not a reserved share.
+The frame limit currently equals the dump limit, so the first frames can use what later
+frames would have needed. A limit is a ceiling and reserves nothing.
 
-[ValuePolicy](https://github.com/hudson-trading/chronon/blob/main/crates/chronon-python-engine/src/objects/locals/values/mod.rs) also limits data shape:
+[ValuePolicy](https://github.com/hudson-trading/chronon/blob/main/crates/chronon-python-engine/src/objects/locals/values/mod.rs)
+also limits data shape:
 
 | Limit | Normal | Verbose |
 | --- | ---: | ---: |
@@ -118,16 +241,16 @@ Per-value limits provide a ceiling, not a reserved share.
 | Namespace entries | 16,384 | 65,536 |
 | Namespace candidates | 65,536 | 262,144 |
 
-Normal namespace values use smaller limits: 160 scalar units, eight items, four attributes, 16 attribute candidates, and depth two.
-These limits apply to module and class namespaces.
-Verbose namespace values use the full verbose policy.
-Normal mode excludes dunder names from namespaces and object attributes.
+A frame of a module or class body has a namespace instead of local slots. In normal mode,
+its values use smaller limits: 160 characters or bytes, eight items, four attributes, 16
+attribute candidates, and depth two. Verbose mode uses the same limits everywhere.
+Normal mode also hides names such as `__name__` in namespaces and object attributes.
 
-A child-prefix cap also accounts for the remaining occurrence credits.
-Dictionary entries require two credits each.
-After the cap, the reader attempts a charged end probe or lookahead.
-A failed probe cannot prove completion, even when every stored child fits.
-Independent scan and work bounds still apply to hidden or deleted entries.
+Chronon reads fewer children than these limits allow if fewer occurrences are left in the
+budget. After the last child it keeps, it looks one step further to learn whether the
+container ends there. If that read fails, the value is marked as incomplete even though
+every stored child is correct. Hidden and deleted entries are not shown, but looking at
+them still counts as work.
 
 ## Missing data and display markers
 
@@ -140,95 +263,103 @@ Independent scan and work bounds still apply to hidden or deleted entries.
 | `Unknown` | More data exists, but its count is unknown. |
 | `Unverified(reason)` | The reader could not establish complete coverage. |
 
-Reasons include read failure, invalid data, and work, storage, occurrence, scan, or depth limits.
-Display truncation adds omissions and preserves an unverified source status.
-An exact count from a container header does not override a failed end check.
-A complete cached prefix also does not imply that every occurrence displays it in full.
+The reasons are a failed read, invalid data, and the work, storage, occurrence, scan, and
+depth limits. An exact count from a container's header does not hide a failed check of
+its end. When the formatter shortens a value further, it adds to the count and keeps an
+`Unverified` state.
 
-The formatter uses `...(+N)` for known omissions when space permits.
-It abbreviates large counts and uses `...` when the count or space is insufficient.
-Scalar failures use `<?>`.
-Ancestor cycles use `<recursion>`.
+The output shows these markers:
 
-Incomplete frame capture adds `...: locals incomplete` or `...: globals incomplete`.
-A separate notice identifies exhaustion of the format allowance.
-The data retains stop reasons even when several reasons share one display marker.
+| Marker | Meaning |
+| --- | --- |
+| `...(+24)` | 24 characters, bytes, items, or entries are missing. Large counts are abbreviated, as in `...(+4.9k)`. |
+| `...` | Something is missing, and the count is unknown or does not fit. |
+| `<?>` | The value could not be read. |
+| `<recursion>` | The value contains itself. |
+| `...: locals incomplete`, `...: globals incomplete` | The list of variables is incomplete. |
+
+Several reasons can share one marker; the captured data keeps the exact reason. If the
+formatter reaches its own limit, the dump says so in a separate notice.
 
 ## Python data and frame rules
 
-The frame reader uses validated `co_flags` to select optimized local slots or a namespace dictionary.
-The argument boundary includes positional arguments, keyword-only arguments, `*args`, and `**kwargs`.
-It reads at most 1,024 optimized local slots.
-Null slots, hidden slots, and unsupported slot kinds do not produce variables.
-An unreadable name can produce a bounded `local_N` name with incomplete status.
+A function keeps its local variables in numbered slots in the frame. Module and class
+bodies keep theirs in a dictionary. The code object's `co_flags` tell Chronon which one
+to read. Of the slots, it reads at most 1,024. The first ones are the arguments:
+positional, keyword-only, `*args`, and `**kwargs`. An empty slot is a variable without a
+value and is not shown. Hidden slots and unsupported slot kinds are not shown either. If
+the name of a slot cannot be read, the variable appears as `local_N` and is marked as
+incomplete.
 
-[Cell setup](https://github.com/hudson-trading/chronon/blob/main/crates/chronon-python-engine/src/objects/locals/cell_setup.rs) checks the supported CPython 3.13–3.15 initialization prefix.
-The instruction position determines whether `MAKE_CELL` or `COPY_FREE_VARS` preceded the capture.
-A pre-initialization argument can itself contain a cell object and must retain that value.
-The reader unwraps only a proven initialized cell with a supported layout.
-An ambiguous instruction position produces an unavailable value.
-Free-threaded frames use the active bytecode array.
+[Cell setup](https://github.com/hudson-trading/chronon/blob/main/crates/chronon-python-engine/src/objects/locals/cell_setup.rs)
+handles variables that a nested function shares. CPython stores such a variable in a cell
+object, and Chronon shows the value inside the cell. The function creates its cells in
+its first instructions (`MAKE_CELL` and `COPY_FREE_VARS`), so a slot can still hold the
+plain argument if the capture comes earlier. That argument can itself be a cell object,
+which must be shown as it is.
 
-The [thread reader](https://github.com/hudson-trading/chronon/blob/main/crates/chronon-unwind/src/python/locals.rs) keeps local results aligned with selected Python frames.
-It reserves the result vector before frame reads.
-If that reservation fails, the CLI marks absent results as incomplete.
+Chronon therefore compares the instruction position with these first instructions, on
+CPython 3.13 to 3.15, and opens a cell only if it was certainly created. If the position
+is ambiguous, the value is unavailable. On free-threaded builds, the position is relative
+to the [bytecode copy](sampling-python.md#thread-local-bytecode-caches-tlbc) that the
+thread runs.
 
-The reader excludes synthetic frames and uses the same frame eligibility rules as the stack walk.
-Its walk stops after 4,096 live frame records.
-Display filters do not shift a later frame's variables onto an earlier frame.
+The
+[thread reader](https://github.com/hudson-trading/chronon/blob/main/crates/chronon-unwind/src/python/locals.rs)
+walks the frames a second time to read their variables. It applies the same rules as the
+[stack walk](sampling-python.md#which-frames-to-include), so each result belongs to the
+right frame even if a frame is skipped or a display filter hides one. The walk stops
+after 4,096 frame records. Frames without a result are marked as incomplete.
 
-Object attributes combine supported instance dictionaries and member slots.
-Class lookup uses full names and method resolution order before display truncation.
-The first class definition determines descriptor precedence.
+For an object, Chronon shows the attributes that are stored in it, from its instance
+dictionary and its `__slots__`. Properties and other computed attributes need code to run,
+so they are not shown, and their absence is not reported as missing data. If a class defines
+a property with the same name as a stored attribute, the property wins in Python, so
+Chronon leaves out the stored value. To find such cases it looks through at
+most 64 classes in the method resolution order and 512 class attributes. If the classes
+cannot be read completely, the object is marked as incomplete.
 
-A computed data descriptor blocks an instance value with the same name.
-Computed attributes are outside the stored-field preview and do not imply missing stored fields.
-A failed read of a supported member still marks the preview incomplete.
-Incomplete ancestry cannot prove that an otherwise unseen instance attribute is unshadowed.
-The lookup caps are 64 MRO entries and 512 class candidates.
+For a class, Chronon shows the names defined in that class and leaves out inherited ones.
+If normal mode hides names such as `__module__`, a `...` marks the place.
+Built-in objects without an instance dictionary appear as their type and address.
 
-Class objects show their own stored namespace.
-This capture does not call metaclass getters or resolve inherited class attributes.
-Normal mode marks stored namespace entries that its dunder filter hides.
-Built-in objects without a recognized instance dictionary retain a typed address preview.
+Within the size limits, scalars are captured without loss. A string keeps its Python code
+points, including lone surrogates, bytes stay bytes, and a float keeps its IEEE-754 bits.
+Quotes and escapes are added once, by the formatter. A value of an unsupported type
+appears as its type and address, or as unavailable.
 
-`PythonString` stores Python code points and lone surrogates in shared immutable storage.
-A surrogate does not become replacement text or a combined scalar.
-Byte values and C type names retain their original bytes.
-Float values retain their IEEE-754 bits.
-The formatter applies quotes and escapes once, after capture.
-Unsupported values can use a typed address preview or an unavailable status.
-
-The [path reader](https://github.com/hudson-trading/chronon/blob/main/crates/chronon-python-engine/src/objects/locals/values/paths.rs) captures semantic pathlib data.
-It uses `_str` when available and otherwise requires all raw segments for normalization.
-A missing segment can change the root, so a partial join is invalid.
-Case conversion for non-ASCII Windows drives requires compatible Unicode tables.
-The CLI selects display separators and escapes from the captured path flavor.
+The
+[path reader](https://github.com/hudson-trading/chronon/blob/main/crates/chronon-python-engine/src/objects/locals/values/paths.rs)
+rebuilds the text of a `pathlib` path. It uses the cached `_str` attribute if the path
+has one. Otherwise it joins the raw segments, and only if it could read all of them,
+because one missing segment can change the root of the path. Windows drives with
+non-ASCII letters need matching Unicode tables for case conversion. The formatter uses
+the separators of the captured path type.
 
 ## Pure display and source text
 
-The CLI resolves width and color before it calls the formatter.
-The default width is 120 columns.
-`COLUMNS` selects a value from 80 through 240.
-Width probes use captured data and stop when the next unit cannot fit.
-The formatter tracks display truncation separately from source omissions.
-Verbose output remains subject to finite capture and format allowances.
+The output is 120 columns wide. The `COLUMNS` environment variable changes that, within
+80 to 240. The formatter tries to put a value on one line and breaks it over several
+lines, or shortens it, if it does not fit.
 
-One formatter allowance covers the dump.
-Failed probes and discarded fragments consume this allowance.
-Its work and byte caps each equal `128 * capture_storage_limit + 2048 * capture_occurrence_limit`.
-The formatter reserves buffer capacity as needed, not this entire allowance at once.
+Formatting has a limit of its own, for the whole dump, in verbose mode too. The work
+and the bytes it may produce are each limited to
+`128 * capture_storage_limit + 2048 * capture_occurrence_limit`. Attempts that do not fit
+also count. Space for color codes is counted even when color is off, so color
+does not change what is shown.
 
-Each token reserves space for color escapes before content admission, in either color mode.
-Thus color does not change which content fits the byte allowance.
-The formatter never changes the capture budget or asks the engine to recapture data.
+[SourceProvider](https://github.com/hudson-trading/chronon/blob/main/src/cli/source.rs)
+reads the source lines shown next to each frame. It also finishes before formatting
+starts, and it is limited to 1 MiB per file, 1,024 files, and 8 MiB in total, including
+the paths and an index of line positions.
 
-[SourceProvider](https://github.com/hudson-trading/chronon/blob/main/src/cli/source.rs) obtains requested source text before the frame formatter runs.
-It returns an owned `SourceSnapshot` with no filesystem or process capability.
-Acquisition allows 8 MiB in total, at most 1,024 paths, and 1 MiB per file plus an end probe.
-Path metadata and the line index consume the same source allowance.
+If a file is cut by a limit, Chronon keeps its complete lines. If it contains invalid
+UTF-8, Chronon keeps the lines before the first invalid one. The source text in the
+output has a separate limit of 8 MiB.
 
-Incomplete files retain only complete lines.
-Files with invalid UTF-8 retain complete valid lines before the first invalid line.
-The formatter uses the line index to read only the requested context.
-Source display has its own 8 MiB allowance.
+## See also
+
+- [How to inspect local variables](../guide/how-to.md#how-to-inspect-local-variables)
+- [CLI Reference: display options of `chronon dump`](../guide/cli-reference.md#display-options)
+- [Locals Renderer Design Note](../locals-renderer-design-note.md)
+- [Core Dump Analysis](core-dumps.md)

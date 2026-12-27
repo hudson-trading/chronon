@@ -8,6 +8,8 @@ standalone archives on GitHub. All three distributions include `chronon` and
 
 Create GitHub environments named `pypi` and `crates-io` with deployment access
 restricted to `main`. Keep the `release` environment for GitHub assets.
+Enable immutable releases in the repository settings. The final job fails if the
+new GitHub release is not immutable.
 
 On PyPI, add a pending Trusted Publisher with these values:
 
@@ -68,7 +70,7 @@ Use notices from the wheel's Rust toolchain if it differs from the CLI release t
 
 ## Prepare and rehearse
 
-1. Set `workspace.package.version` and the internal dependency versions in the Cargo manifests to `X.Y.Z`.
+1. Set `workspace.package.version` to `X.Y.Z` and the internal dependency versions in the Cargo manifests to `=X.Y.Z`.
 2. Update `Cargo.lock` with Cargo.
 3. Move the release notes to a `## X.Y.Z - YYYY-MM-DD` section in `CHANGELOG.md`.
 
@@ -98,7 +100,8 @@ Push a candidate branch with the prefix `release-ci-test/`, or manually run
 The workflow checks Cargo packages, a wheel from the sdist, and wheels for
 Linux x86-64, Linux Arm64, and Apple Silicon macOS.
 It also checks all five standalone archive targets.
-Pull requests check the package builds and wheels before merge.
+Pull requests that change release inputs, such as Cargo manifests or the Python
+package, also run the package and wheel checks. They do not build the standalone archives.
 
 The wheel matrix includes CPython 3.12 through 3.15, plus free-threaded 3.14
 and 3.15. Live capture on 3.12 needs a Chronon-patched interpreter.
@@ -128,11 +131,11 @@ from the release source with the pinned Rust toolchain and its `llvm-profdata`.
 Training uses Python 3.15 and requires observed frame-cache reuse.
 
 Training covers shallow, deep, and changing Python stacks; multiple threads;
-cached and uncached sampling; blocking, CPU, GIL, and wall modes; hybrid and
-native-only stacks; fixed and maximum rates; and all local output formats.
-For each compressed and uncompressed binary capture, `chronon-query summary`
-builds an index and checks the sample count. Training also replays both
-captures into each local format and merges them. Pyroscope uploads go to a
+cached and uncached sampling; blocking capture; wall, CPU, GIL, and all-state modes;
+hybrid and native-only stacks; fixed and maximum rates; and all local output formats
+except pprof. For each compressed and uncompressed binary capture,
+`chronon-query summary` builds an index and checks that it holds samples. Training also
+replays both captures into the same formats and merges them. Pyroscope uploads go to a
 temporary local HTTP receiver.
 A failed capture, empty sample set, failed replay, or invalid PGO profile stops
 the build. Training summaries and logs are saved in the
@@ -192,7 +195,7 @@ The retry checks registry checksums against the original release artifacts.
 It skips identical uploads and stops if published content differs.
 The Cargo job waits for crates.io rate limits and resumes the absent packages.
 Its two-hour timeout permits the initial nine-crate release under the default limit.
-The first release uses the bootstrap token during these waits.
+The first release uses the `CARGO_REGISTRY_TOKEN` secret during these waits.
 
 A version with different published content needs a new release version.
 

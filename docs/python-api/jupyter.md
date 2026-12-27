@@ -1,17 +1,20 @@
+---
+description: "Profile a Jupyter notebook cell with %%profile and read the line-by-line heatmap that appears below it."
+---
+
 # Jupyter Integration
 
-Chronon provides a `%%profile` cell magic for Jupyter notebooks and IPython.
-It profiles cell code and displays a heatmap in the notebook.
-Use it to capture code and inspect results in the same environment.
-
-This page walks through everything you need to use the Jupyter
-integration effectively, from first setup to advanced workflows.
+Put `%%profile` on the first line of a notebook cell, and Chronon runs the cell
+and shows a heatmap of its code below it: each line with the time it took and a
+color from white to red. This page covers setup, the options of the magic,
+how to read the heatmap, and how to save a profile for later.
 
 
 ## Setup and installation
 
-In your [uv project](tutorial.md), install Chronon with the `jupyter` extra
-and start JupyterLab from the same environment. Run these commands in a terminal.
+In your [uv project](../guide/tutorial.md#installation), install Chronon with the
+`jupyter` extra, and start JupyterLab from the same environment. Run these commands in
+a terminal:
 
 ```bash
 uv add "chronon-profiler[jupyter]" jupyterlab
@@ -25,26 +28,25 @@ the kernel.
 For an unreleased checkout, use the
 [source build instructions](https://github.com/hudson-trading/chronon#build-from-source).
 
-Load the extension in a notebook cell:
+Then load the extension:
 
 ```python
 %load_ext chronon
 ```
 
-You only need to run this once per kernel session. If you restart the
-kernel, run it again. That is it. You now have access to the
-`%%profile` cell magic.
+You can now use the `%%profile` cell magic. If you restart the kernel, load the
+extension again.
 
 !!! note "Permissions"
 
-    The `%%profile` magic captures the notebook kernel process.
-    It needs the same process-access permissions as the CLI.
-    For permission errors, see [Platform permissions](../guide/how-to.md#how-to-set-up-platform-permissions).
+    The magic profiles its own kernel process, which Linux allows without extra
+    permissions. On macOS, or for permission errors, see
+    [Platform permissions](../guide/how-to.md#how-to-set-up-platform-permissions).
 
 
 ## Your first `%%profile`
 
-Add `%%profile` as the very first line of any cell to profile its code:
+Run this cell, which hashes 200,000 numbers:
 
 ```python
 %%profile
@@ -57,30 +59,66 @@ def compute(n=200_000):
 compute()
 ```
 
-When you run this cell, here is what happens behind the scenes:
+The heatmap appears below the cell:
 
-1. Chronon compiles your cell code and starts profiling the current
-   kernel process.
-2. The cell code executes in-process, in your notebook's namespace.
-3. When execution finishes (or the duration limit is hit), sampling
-   stops.
-4. The results are rendered as an interactive HTML heatmap displayed
-   inline below the cell.
+<figure class="chr-fig">
+<svg viewBox="0 0 420 284" role="img" aria-labelledby="heatmap-title heatmap-desc">
+  <title id="heatmap-title">The heatmap of the hashing cell</title>
+  <desc id="heatmap-desc">The seven lines of the cell in the cumulative view. Line 4, the loop, has 1.5% and 2.8 ms on pale yellow. Line 5, the hash, has 48.5% and 88.4 ms on red-orange. Line 7, the call to compute(), has 50.0% and 91.2 ms on red. The other lines have no samples.</desc>
+  <rect class="heat-card" x="4" y="4" width="412" height="276" rx="8"/>
+  <text class="heat-ink heat-strong t-start" x="16" y="29">Cumulative</text>
+  <text class="heat-ink heat-soft t-start" x="108" y="29">Self</text>
+  <path class="heat-tab" d="M16 38 H90"/>
+  <text class="t-mono heat-ink heat-soft t-end" x="18" y="60">1</text>
+  <text class="t-mono heat-ink t-start" x="81" y="60">import hashlib</text>
+  <text class="t-mono heat-ink heat-soft t-end" x="18" y="84">2</text>
+  <text class="t-mono heat-ink heat-soft t-end" x="18" y="108">3</text>
+  <text class="t-mono heat-ink t-start" x="81" y="108">def compute(n=200_000):</text>
+  <rect class="heat-1" x="4" y="116" width="412" height="44"/>
+  <text class="t-mono heat-ink heat-soft t-end" x="18" y="142">4</text>
+  <text class="heat-ink heat-strong t-end" x="69" y="135">1.5%</text>
+  <text class="heat-ink heat-time t-end" x="69" y="151">2.8ms</text>
+  <text class="t-mono heat-ink t-start" x="89" y="142">for i in range(n):</text>
+  <rect class="heat-4" x="4" y="160" width="412" height="44"/>
+  <text class="t-mono heat-ink t-end" x="18" y="186">5</text>
+  <text class="heat-ink heat-strong t-end" x="69" y="179">48.5%</text>
+  <text class="heat-ink heat-time t-end" x="69" y="195">88.4ms</text>
+  <text class="t-mono heat-ink t-start" x="97" y="186">hashlib.sha256(str(i).encode()).hexdigest()</text>
+  <text class="t-mono heat-ink heat-soft t-end" x="18" y="220">6</text>
+  <rect class="heat-5" x="4" y="228" width="412" height="44"/>
+  <text class="t-mono heat-ink t-end" x="18" y="254">7</text>
+  <text class="heat-ink heat-strong t-end" x="69" y="247">50.0%</text>
+  <text class="heat-ink heat-time t-end" x="69" y="263">91.2ms</text>
+  <text class="t-mono heat-ink t-start" x="81" y="254">compute()</text>
+</svg>
+<figcaption>The heatmap of this cell, simplified. The redder the line, the more time it took.</figcaption>
+</figure>
 
-Because the code runs in-process, it has full access to your notebook's
-variables, imports, and state — just like a normal cell.
+Line 7 calls `compute()`, and nearly all of the time in that call went to the
+hash on line 5. [Understanding the heatmap output](#understanding-the-heatmap-output)
+explains why the two lines share the percentage.
+
+Chronon starts sampling, runs the cell in your notebook's own namespace, and
+stops sampling when the cell finishes. The cell can therefore use the variables
+and imports of the notebook. It differs from a normal cell in these ways:
+
+- The cell must be plain Python. Other magics, `!` shell commands, and
+  top-level `await` raise `SyntaxError`.
+- The value of the last expression is not displayed. Use `print()` or `display()`.
+- If the cell raises an exception, there is no heatmap and `--output` saves
+  no file.
 
 !!! tip "The cell must do enough work"
 
-    A cell that completes in a few milliseconds can produce too few samples for a useful heatmap.
-    Aim for at least 100 ms of execution.
-    If the output reports zero samples, increase the iteration count or data size.
+    A cell that completes in a few milliseconds produces too few samples for a
+    useful heatmap. Aim for at least 100 ms. If the heatmap is blank, or the
+    output says "No samples collected", increase the iteration count or the data
+    size.
 
 
 ## Magic arguments
 
-The `%%profile` magic accepts options on the first line, before your
-code begins:
+Options go on the first line, after `%%profile`:
 
 ```python
 %%profile --duration 15 --mode cpu
@@ -89,125 +127,137 @@ code begins:
 
 | Argument | Short | Default | Description |
 |----------|-------|---------|-------------|
-| `--duration` | `-d` | until cell finishes | Maximum profiling duration in seconds. If omitted, profiling runs until the cell completes. |
+| `--duration` | `-d` | until cell finishes | Maximum time to sample, in seconds. Values under 0.1 are raised to 0.1. When the time is up, sampling stops and the cell keeps running. |
 | `--interval` | `-i` | `100` | Sample interval in microseconds. Lower values give finer resolution but higher overhead. |
-| `--mode` | `-m` | `wall` | Sampling mode: `wall`, `cpu`, `gil`, or `exception`. |
-| `--opcodes` | | off | Insert synthetic per-frame opcode markers into the profile for instruction-level analysis. |
+| `--mode` | `-m` | `wall` | Which samples to keep: `wall` (all), `cpu`, `gil`, or `exception`. The `exception` mode needs a Python 3.15 kernel. See [Profiling Modes](../guide/concepts.md#profiling-modes-and-thread-state). |
+| `--opcodes` | | off | Record bytecode opcodes, for the [bytecode and specialization views](#bytecode-and-specialization-views). |
 | `--subinterpreters` | | off | Include all Python interpreters. By default, capture only the main interpreter. |
-| `--output` | `-o` | | Save the binary profile to a file for later analysis. |
+| `--output` | `-o` | | Save the binary profile to a file. See [Saving profiles for later analysis](#saving-profiles-for-later-analysis). |
 
-Arguments follow standard CLI conventions. You can combine short forms:
+The short forms work the same way. This cell samples on-CPU work every 50
+microseconds, for at most 10 seconds:
 
 ```python
 %%profile -d 10 -m cpu -i 50
-# fast, CPU-focused profiling with 50us intervals
+# your code here
 ```
 
 
 ## Understanding the heatmap output
 
-The heatmap displays time estimates beside each source line.
-Colors identify lines with more sampled time.
+The heatmap shows an estimate of the time beside each source line. Look for the
+red lines first, then read their numbers.
 
 ### Color scale
 
-Each line is highlighted with a color that ranges from **gray** (cold,
-negligible time) through **yellow** and **orange** to **red** (hot,
-significant time). The color is relative to the hottest line in the
-profile. A line that consumes 50% of total time will be bright red,
-while a line with 0.1% will be barely tinted.
-
-Use the colors to find expensive lines before you inspect their numeric values.
-Start with the red lines.
+The color of a line depends on the percentage beside it. It goes from pale yellow
+at 0.1% through orange at 15% to red at 50%.
 
 ### Percentage and time columns
 
 To the left of each source line, you will see:
 
-- **Percentage**: What fraction of total profiling time this line is
-  responsible for (e.g., `42.3%`).
-- **Time**: The absolute duration in appropriate units. Microseconds
-  for fast lines, milliseconds or seconds for slow ones.
-- **Bar**: A proportional horizontal bar that gives you a quick visual
-  sense of relative cost before you inspect numbers.
+- **Percentage**: The line's share of the time summed over all lines of the cell.
+- **Time**: The number of samples on this line multiplied by the sample interval.
 
-Lines with zero samples show no annotation.
+Lines without samples show none of these.
+
+In the first example, `compute()` on line 7 took the whole run but shows only
+50%, because the default view counts the same sample more than once. The time
+column does not have this effect: all 91.2 ms belong to the call.
+
+<figure class="chr-fig">
+<svg viewBox="0 0 420 260" role="img" aria-labelledby="cumulative-half-title cumulative-half-desc">
+  <title id="cumulative-half-title">Why a line that took the whole run shows 50%</title>
+  <desc id="cumulative-half-desc">In the run, line 7 is on the stack all the time, and lines 4 and 5 run on top of it for the same 91.2 ms. The cumulative view puts the two side by side, so line 7 has 50% and lines 4 and 5 together have 50%.</desc>
+  <text class="t-title t-start" x="4" y="16">THE RUN</text>
+  <rect class="fig-panel fig-panel--strong" x="4" y="26" width="206" height="40" rx="3"/>
+  <text x="107" y="50.5">lines 4 and 5</text>
+  <rect class="fig-box fig-box--accent" x="4" y="66" width="206" height="40" rx="3"/>
+  <text x="107" y="90.5">line 7</text>
+  <path class="fig-line" d="M4 112 V119 H210 V112"/>
+  <text x="107" y="136">91.2 ms</text>
+  <text class="t-title t-start" x="4" y="172">CUMULATIVE VIEW</text>
+  <rect class="fig-box fig-box--accent" x="4" y="182" width="206" height="40" rx="3"/>
+  <rect class="fig-panel fig-panel--strong" x="210" y="182" width="206" height="40" rx="3"/>
+  <text class="t-start" x="16" y="206.5">line 7</text>
+  <text class="t-end" x="198" y="206.5">91.2 ms, 50%</text>
+  <text class="t-start" x="222" y="206.5">lines 4 and 5</text>
+  <text class="t-end" x="404" y="206.5">91.2 ms, 50%</text>
+  <path class="fig-line" d="M4 228 V235 H416 V228"/>
+  <text x="210" y="252">182.4 ms counted</text>
+</svg>
+<figcaption>Lines 4 and 5 run inside the call on line 7. The cumulative view counts the call and its body, so each gets half.</figcaption>
+</figure>
+
+Treat the times as a lower bound. Chronon usually samples less often than
+`--interval` asks for, so the real run takes longer than the samples add up to. To
+correct for this, see
+[From percentages to seconds](how-to.md#self-time-finding-the-expensive-lines).
 
 ### Cumulative vs Self time
 
-The toolbar at the top of the heatmap lets you toggle between two views:
+Two buttons in the toolbar switch between the views:
 
 === "Cumulative (default)"
 
-    Each line's time **includes** time spent in functions that line
-    calls. A line that calls `np.sort(data)` will show the full time
-    spent inside `np.sort` and its C implementation.
+    Each line's time **includes** the functions that the line calls. In the
+    first example, line 7 shows 91.2 ms, all of it spent inside `compute()`.
 
-    Use cumulative view to answer: "which lines are responsible for the
-    most wall-clock time across their callees?"
+    Use this view to find the calls that cost the most.
 
 === "Self"
 
-    Each line's time **excludes** callees. Only samples with that line as the leaf contribute to self time. A `for` loop
-    header can show zero self time if all work happens inside the
-    loop body's function calls.
+    Each line's time **excludes** the Python functions that it calls. In the
+    first example, line 7 becomes blank and line 5 rises to 96.9%.
 
-    Use self view to answer: "Which lines account for direct sampled time?"
+    A C function such as `hashlib.sha256()` has no Python frame, so its time
+    counts for the line that calls it.
 
-Start with **cumulative** to find expensive call sites.
-Then select **self** to distinguish work in the caller from work in its callees.
+    Use this view to find the lines that do the work.
+
+Start with **cumulative** to find an expensive call, then select **self** to see
+whether the time goes to that line or to the functions below it.
 
 ### Runtime stats bars
 
-At the top of the heatmap, you will see a set of progress bars with
-aggregated runtime statistics across all samples:
+The bars at the top summarize what the thread was doing while it ran the cell's
+code. Each one is a percentage of its samples. The sample count above the bars is
+larger, because it includes all the threads of the kernel.
 
 | Bar | Meaning |
 |-----|---------|
-| **GIL** | Percentage of samples where the thread held the global interpreter lock. |
-| **CPU** | Percentage of samples with the CPU flag. |
-| **GC** | Percentage of samples where garbage collection was active. |
-| **Exception** | Percentage of samples where an active exception was present. |
+| **GIL Held** | The thread held the global interpreter lock. |
+| **GIL Free** | The thread did not hold it, for example during I/O or in NumPy code that releases it. |
+| **GIL Wait** | The thread was waiting for the lock. Shown only on Python 3.15. |
+| **GC** | Garbage collection was active. |
+| **EXC** | The thread had an active exception. Always zero before Python 3.15, which is the first version to expose this state. |
 
-The default `wall` mode does not collect CPU state, so its CPU bar remains zero.
-With `--mode cpu`, the profile retains only on-CPU samples.
-That filtered profile cannot show the fraction of elapsed time on CPU.
-For that measurement, use a CLI `--mode all` capture and the
+There is no CPU bar. The `wall` mode does not record CPU state, and the `cpu` mode
+keeps only samples on the CPU, so neither can show the fraction of time spent
+there. To measure it, use a CLI `--mode all` capture and the
 [Python analysis recipe](how-to.md#how-to-understand-whether-your-code-is-cpu-bound-or-io-bound).
-The other bars describe the status flags in the retained samples.
 
 ### The flamegraph tab
 
-Click the **Flamegraph** tab to switch from the line-level heatmap to
-an interactive flamegraph of the same data. The flamegraph shows nested rectangles
-that represent the call stack, with width proportional to time:
+The heatmap shows which line is slow. The **Flamegraph** tab shows the same
+samples as a call tree, where each rectangle is a function and its width is
+proportional to its time:
 
-- **Hover** over a rectangle to see the function name, file, line, and
-  sample count.
+- **Hover** over a rectangle to see the function name, file, line,
+  percentage, and sample count.
 - **Click** to zoom into that subtree.
-- **Ctrl+F** (or Cmd+F) to search for a function by name.
-- Click the **root** to zoom back out.
+- Type in the **Search functions** box to highlight functions by name.
+- Click **Reset Zoom** to zoom back out.
+- Click **Invert** to show callers instead of callees.
 
-The heatmap and flamegraph are two views of the same profile data. Use
-the heatmap for line-level precision ("which line in *this* function is
-slow?") and the flamegraph for call-tree overview ("what is the overall
-shape of where time goes?").
+The browser loads the flamegraph library from `d3js.org` and
+`cdn.jsdelivr.net`, so this tab needs internet access. The heatmap does not.
 
 ### Bytecode and specialization views
 
-When you profile with `--opcodes`, two additional views become available
-in the toolbar:
-
-- **Bytecode**: Expand individual lines to see opcode-level detail.
-  Each Python source line compiles to several bytecode instructions. This
-  view shows which specific instructions are hot. Useful when you suspect
-  the cost is in attribute lookups vs. function calls vs. arithmetic on
-  a single line.
-
-- **Specialization**: Shows whether bytecodes use specialized (adaptive) or generic paths.
-  CPython optimizes bytecodes that execute frequently.
-  Green lines use specialized paths. Yellow lines use generic execution.
-  This can explain why simple code is slower than expected.
+Each source line compiles to several bytecode instructions, or opcodes. When a
+single line is slow, `--opcodes` shows which of them took the time:
 
 ```python
 %%profile --opcodes
@@ -216,15 +266,36 @@ for i in range(2_000_000):
     total += i * 0.5
 ```
 
-With opcodes enabled, you can expand the `total += i * 0.5` line to
-see exactly which bytecodes (`BINARY_OP`, `LOAD_FAST`, `STORE_FAST`)
-consume time and whether they are specialized.
+The toolbar then has two more buttons:
+
+- **Bytecode**: Lists the opcodes of every line with their sample counts. The
+  arrow beside a line opens only that line.
+- **Specialization**: Colors each line by the share of its samples that ran
+  specialized opcodes. CPython replaces an instruction that runs often with a
+  faster version for the types it sees, as
+  [Concepts](concepts.md#what-opcodes-reveal) explains. The greener the line, the
+  more it benefits. Within a line, specialized expressions are green and generic
+  ones are blue.
+
+On Python 3.14, the panel for `total += i * 0.5` starts like this:
+
+| Opcode | Samples |
+|--------|--------:|
+| `LOAD_NAME` | 95 |
+| `STORE_NAME` | 93 |
+| `BINARY_OP_EXTEND` (`BINARY_OP`) | 60 |
+| `BINARY_OP_ADD_FLOAT` (`BINARY_OP`) | 35 |
+
+The two `BINARY_OP` variants are the specialized multiplication and addition.
+Twice as many samples went to loading and storing `total` and `i`, because names
+at the top level of a cell are dictionary lookups. Inside a function, they
+would be faster local variables.
 
 
 ## Saving profiles for later analysis
 
-By default, the binary profile file is deleted after the heatmap
-renders. To keep it for later analysis, use the `--output` flag:
+Chronon normally discards the profile after it has drawn the heatmap. To keep it,
+name a file with `--output`:
 
 ```python
 %%profile --output my_analysis.bin --mode cpu
@@ -235,10 +306,9 @@ np.sort(data)
 np.fft.rfft(data)
 ```
 
-The heatmap still displays inline, but the binary file is also saved
-to `my_analysis.bin` (relative to the notebook's working directory).
-
-You can then load it in a later cell with the Python API:
+The heatmap appears as usual, and the profile is saved as `my_analysis.bin` in the
+notebook's working directory. Load it in a later cell to analyze it with the
+Python API:
 
 ```python
 import chronon
@@ -264,40 +334,57 @@ for (file, line), time_us in line_times.most_common(5):
     print(f"  {file}:{line}: {time_us / 1000:.1f}ms self")
 ```
 
-Use saved profiles for comparisons, custom reports, or data exchange with colleagues.
-See [How-To Guides](how-to.md) for profile comparisons and collapsed stack export.
+The code of the cell appears under a temporary file name, such as
+`/tmp/tmp296n0uxf.py`, with line 1 just below `%%profile`. The file also holds the
+other threads of the kernel, most of which wait, so in `wall` mode they can lead
+this list. To leave them out, keep the samples whose `thread_id` equals
+`threading.get_native_id()`, called in a cell of the same kernel.
 
-!!! tip "Save before long experiments"
-
-    For code that takes minutes to run, use `--output` to retain the binary file.
-    A kernel crash or cleared cell output does not remove that file.
-    Use it to recreate the view or analyze the data without another run.
+See the [How-To Guides](how-to.md) for what else you can do with a saved profile,
+such as comparing it with another one or exporting its stacks.
 
 
 ## Programmatic rendering helpers
 
-For use outside notebooks, Chronon provides these output utilities:
+The heatmap also works outside notebooks. This example uses the files from the
+[Tutorial](tutorial.md) to write one to an HTML file and print another in the
+terminal:
 
 ```python
+from pathlib import Path
+
+import chronon
 from chronon.visualization import render_heatmap_html, render_text_heatmap
+
+profile = chronon.read_profile("profile.bin")
+source = Path("target.py").read_text()
+
+Path("heatmap.html").write_text(render_heatmap_html(source, profile, "target.py"))
+print(render_text_heatmap(source, profile, "target.py", use_self=True))
 ```
 
-- **`render_heatmap_html(...)`** builds the same notebook HTML heatmap
-  from a `Profile` and a source file. Use it in web dashboards or HTML reports.
-- **`render_text_heatmap(...)`** renders an ANSI-colored heatmap for
-  terminal output. Useful for CI logs or terminal-based workflows.
+Both functions take the source text, a `Profile`, and the path of the source file,
+and return a string. Use a file captured with the Python API or `%%profile`: self
+times are wrong for a file from the CLI, which has the opposite
+[frame order](concepts.md#frames-and-their-ordering). A frame belongs to the
+source file if its path or its file name is the same.
+
+- **`render_heatmap_html(source_code, profile, source_file)`**: The notebook
+  heatmap as HTML, for reports and dashboards. The magic also passes the keyword
+  arguments `anchor_source_file` and `thread_id`, which limit the flamegraph and
+  the runtime stats to stacks that pass through that file on that thread.
+- **`render_text_heatmap(source_code, profile, source_file, use_self=False)`**: A
+  heatmap with ANSI colors, for terminals and CI logs. It shows cumulative time
+  unless you pass `use_self=True`.
 
 
 ## See also
 
-- **[API Reference](reference.md)**: Signatures and type definitions for the complete API.
-- **[How-To Guides](how-to.md)**: programmatic recipes for
-  common tasks: profile comparisons, stack export, and live monitoring.
-- **[Tutorial](tutorial.md)**: hands-on walkthrough of profiling
-  from Python scripts.
-- **[Profiling Modes](../guide/concepts.md#profiling-modes-and-thread-state)**: in-depth
-  explanation of wall, CPU, GIL, exception, and blocking modes.
-- **[Platform Permissions](../guide/how-to.md#how-to-set-up-platform-permissions)**:
-  ptrace setup on Linux and macOS.
-- **[Native Profiling](../guide/concepts.md#native-stack-unwinding)**: hybrid
-  Python + C stacks, debug symbols, and debuginfod.
+- **[Tutorial](tutorial.md)**: Profile a program from a Python script.
+- **[How-To Guides](how-to.md)**: Recipes for comparisons, export, and live
+  monitoring.
+- **[API Reference](reference.md)**: Every function, class, and enumeration.
+- **[Profiling Modes](../guide/concepts.md#profiling-modes-and-thread-state)**: When
+  to use the wall, CPU, GIL, and exception modes.
+- **[Native Profiling](../guide/concepts.md#native-stack-unwinding)**: Stacks that
+  include C, C++, and Rust frames, which the magic does not capture.

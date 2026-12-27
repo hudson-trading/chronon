@@ -23,8 +23,8 @@ def transform(records):
 
 def run_pipeline():
     fetch_data()
-    records = parse_records(3_000_000)
-    transform(records)
+    parse_records(3_000_000)
+    transform(6_000_000)
 
 
 if __name__ == "__main__":

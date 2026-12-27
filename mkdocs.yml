@@ -7,6 +7,7 @@ edit_uri: edit/main/docs/
 
 theme:
   name: material
+  custom_dir: docs/.overrides
   logo: images/logo.png
   favicon: images/logo.png
   icon:
@@ -58,10 +59,13 @@ extra:
 
 extra_css:
   - stylesheets/extra.css
+  - stylesheets/eclipse.css
+  - stylesheets/figures.css
+  - stylesheets/changelog.css
   - stylesheets/landing.css
 
 extra_javascript:
-  - javascripts/flamegraph-embed.js
+  - javascripts/page.js
   - javascripts/landing.js
 
 markdown_extensions:
@@ -73,14 +77,13 @@ markdown_extensions:
   - tables
   - toc:
       permalink: "#"
-      toc_depth: 3
+      toc_depth: 4
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid
           class: mermaid
           format: !!python/name:pymdownx.superfences.fence_code_format
   - pymdownx.highlight:
-      anchor_linenums: true
       line_spans: __span
       pygments_lang_class: true
   - pymdownx.inlinehilite
@@ -122,19 +125,23 @@ nav:
     - API Reference: python-api/reference.md
     - Jupyter Integration: python-api/jupyter.md
   - How Chronon Works:
-    - Overview: internals/index.md
-    - Process Lifecycle: internals/process-lifecycle.md
-    - Sampling Python: internals/sampling-python.md
-    - Blocking vs Non-blocking: internals/blocking-mode.md
-    - Native Stack Unwinding: internals/native-unwinding.md
-    - Modules and Symbols: internals/modules-and-symbols.md
-    - Hybrid Merging: internals/hybrid-merging.md
-    - Sampling with --perf: internals/perf-mode.md
-    - Local Variable Inspection: internals/locals.md
-    - Locals Renderer Design Note: locals-renderer-design-note.md
-    - Profiling Fast: internals/profiling-fast.md
-    - Binary Profile Format: internals/binary-format.md
-    - Core Dump Analysis: internals/core-dumps.md
-    - Subprocess Tracking: internals/subprocess-tracking.md
+    - internals/index.md
+    - Reading Python Stacks:
+      - Process Lifecycle: internals/process-lifecycle.md
+      - Sampling Python: internals/sampling-python.md
+      - Profiling Fast: internals/profiling-fast.md
+      - Blocking vs Non-blocking: internals/blocking-mode.md
+    - Native Code:
+      - Native Stack Unwinding: internals/native-unwinding.md
+      - Modules and Symbols: internals/modules-and-symbols.md
+      - Hybrid Merging: internals/hybrid-merging.md
+      - Sampling with --perf: internals/perf-mode.md
+    - Dumps and Local Variables:
+      - Core Dump Analysis: internals/core-dumps.md
+      - Local Variable Inspection: internals/locals.md
+      - Locals Renderer Design Note: locals-renderer-design-note.md
+    - Processes and Files:
+      - Subprocess Tracking: internals/subprocess-tracking.md
+      - Binary Profile Format: internals/binary-format.md
   - Changelog: changelog.md
   - Licenses: licenses.md
