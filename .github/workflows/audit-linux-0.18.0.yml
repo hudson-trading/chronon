@@ -1,0 +1,49 @@
+name: Chronon 0.18.0 on Alpine and Ubuntu
+on:
+  push:
+    branches: [verify/release-0.18.0]
+    paths: [".github/workflows/audit-linux-0.18.0.yml"]
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: ${{ matrix.os }} / ${{ matrix.libc }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, ubuntu-24.04]
+        libc: [gnu, musl]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.15'
+      - name: Download the native archive
+        run: |
+          uname -a
+          archive="chronon-profiler-$(uname -m)-unknown-linux-${{ matrix.libc }}"
+          curl -fsSL --retry 3 "https://github.com/hudson-trading/chronon/releases/download/v0.18.0/$archive.tar.gz" -o "$archive.tar.gz"
+          grep -F "*$archive.tar.gz" .github/release-audit/sha256.sum | sha256sum --check
+          tar -xzf "$archive.tar.gz"
+          echo "BIN=$PWD/$archive" >> "$GITHUB_ENV"
+      - name: Run the static commands with Alpine Python
+        if: matrix.libc == 'musl'
+        run: |
+          docker run --rm --cap-add SYS_PTRACE -v "$BIN:/opt/chronon:ro" \
+            -v "$PWD/.github/release-audit:/opt/audit:ro" python:3.13-alpine3.22 sh -ec '
+              uname -m
+              cat /etc/alpine-release
+              apk add --no-cache build-base
+              python /opt/audit/smoke_cli.py /opt/chronon/chronon /tmp/profiles
+              python /opt/audit/queries.py /opt/chronon/chronon-query /tmp/profiles/python-capture.bin
+            '
+      - name: Exercise live capture, core dumps and exception sampling
+        if: always() && env.BIN != ''
+        run: |
+          if ! command -v gcore; then sudo apt-get update -qq && sudo apt-get install -y gdb; fi
+          sudo -n env CHRONON_BIN="$BIN/chronon" bash scripts/ci_cli_smoke.sh direct "$(command -v python)" "$(command -v python)"
