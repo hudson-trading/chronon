@@ -20,6 +20,8 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ### Changed
 
+- On Linux, `chronon run --perf` can reuse symbol maps for small stripped
+  ELF files across successive child processes.
 - On Linux, `chronon run --perf` reduces the cost of recording repeated
   stacks by reusing common caller frames and skipping hash lookups for
   consecutive stack nodes.

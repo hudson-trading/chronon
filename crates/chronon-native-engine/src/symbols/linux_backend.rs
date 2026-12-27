@@ -5,7 +5,7 @@ use super::{
     SymbolizerWrapper, SymbolsRc,
 };
 use crate::{ModuleImageBase, SourceLocation};
-use object::Object;
+use object::{Object, ObjectSection};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use wholesym::{LookupAddress, SymbolManagerConfig};
@@ -138,6 +138,58 @@ fn with_elf_object<T>(path: &Path, read: impl FnOnce(&object::File<'_>) -> Optio
     let mmap = unsafe { memmap2::MmapOptions::new().map(&file) }.ok()?;
     let object = object::File::parse(&mmap[..]).ok()?;
     read(&object)
+}
+
+/// Wholesym also searches by descriptor name and by build ID. Exclude
+/// separate files even when Chronon rejected them as a build-ID mismatch.
+pub(super) fn retention_stamp(path: &Path, debug_dirs: &[PathBuf]) -> Option<(i64, i64)> {
+    use std::os::unix::fs::MetadataExt;
+
+    let root = Path::new(DEFAULT_DEBUG_DIR);
+    if path.parent()? != Path::new("/proc/self/fd")
+        || debug_dirs != [root]
+        || std::env::var_os("DEBUGINFOD_URLS").is_some()
+        || root.join(path.file_name()?).try_exists().ok()?
+    {
+        return None;
+    }
+
+    let has_debug_file = |id: &[u8]| {
+        let id = wholesym::ElfBuildId::from_bytes(id).to_string();
+        root.join(build_id_relative_path(&id, "debug")?)
+            .try_exists()
+            .ok()
+    };
+    let meta = std::fs::metadata(path).ok()?;
+    with_elf_object(path, |object| {
+        if object.format() != object::BinaryFormat::Elf {
+            return None;
+        }
+        // Even without .debug_info, compressed DWARF sections can expand
+        // well beyond the size of the image.
+        for section in object.sections() {
+            let name = section.name_bytes().ok()?;
+            if name.starts_with(b".debug_")
+                || name.starts_with(b".zdebug_")
+                || matches!(name, b".gnu_debuglink" | b".gnu_debugdata")
+            {
+                return None;
+            }
+        }
+        if let Some(id) = object.build_id().ok()? {
+            if has_debug_file(id)? {
+                return None;
+            }
+        }
+        // Stripped binutils images can still name a supplementary DWARF file.
+        if let Some((name, id)) = object.gnu_debugaltlink().ok()? {
+            let file = Path::new(std::str::from_utf8(name).ok()?);
+            if !file.is_absolute() || file.try_exists().ok()? || has_debug_file(id)? {
+                return None;
+            }
+        }
+        Some((meta.ctime(), meta.ctime_nsec()))
+    })
 }
 
 pub(super) fn paths_refer_to_same_file(left: &Path, right: &Path) -> bool {

@@ -352,17 +352,24 @@ impl ImageKey {
 /// memory-maps the module's debug info. Without sharing, profiling N processes
 /// that all run the same interpreter loads N identical copies, and peak memory
 /// grows with the process count rather than with the amount of data collected.
-/// Entries hold [`Weak`] references so the cache only shares maps that some
-/// symbolizer is still using: once every holder drops an image it is freed
-/// exactly as it was before sharing.
+/// The weak index does not own maps. Perf recordings can keep a few small
+/// maps alive between successive child processes.
 #[derive(Default)]
 struct SharedSymbolMapCache {
     maps: HashMap<ImageKey, Weak<WholeSymbolMap>>,
+    #[cfg(target_os = "linux")]
+    recent: Option<Vec<RecentMap>>,
     runtime: Option<Rc<TokioRuntime>>,
     #[cfg(target_os = "linux")]
     gsym_maps: HashMap<ImageKey, Weak<GsymMap>>,
     #[cfg(target_os = "linux")]
     gsym_build_id_maps: HashMap<Arc<gsym_cache::BuildId>, Weak<GsymMap>>,
+}
+
+#[cfg(target_os = "linux")]
+struct RecentMap {
+    map: Rc<WholeSymbolMap>,
+    ctime: (i64, i64),
 }
 
 fn take_cached_map<K, Q, T>(maps: &mut HashMap<K, Weak<T>>, key: &Q) -> Option<Rc<T>>
@@ -446,6 +453,16 @@ impl SharedSymbolMaps {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Keep up to four small ELF maps across child exits during perf replay.
+    /// Each backing image is limited to 2 MiB. Parsed symbols use extra memory.
+    #[cfg(target_os = "linux")]
+    #[must_use]
+    pub fn for_perf_recording() -> Self {
+        let maps = Self::new();
+        maps.0.borrow_mut().recent = Some(Default::default());
+        maps
     }
 
     #[cfg(test)]

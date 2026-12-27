@@ -3,6 +3,61 @@
 use super::*;
 use std::time::Instant;
 
+#[cfg(target_os = "linux")]
+impl SharedSymbolMaps {
+    const MAX_RECENT_MAPS: usize = 4;
+    const MAX_IMAGE_BYTES: u64 = 2 * 1024 * 1024;
+
+    // Return the file change time for a possible load, revoking stale entries
+    // before the weak lookup can bring them back into use.
+    fn prepare_retention(
+        &self,
+        key: &ImageKey,
+        path: &Path,
+        dirs: &[PathBuf],
+    ) -> Option<(i64, i64)> {
+        let mut cache = self.0.borrow_mut();
+        let SharedSymbolMapCache { maps, recent, .. } = &mut *cache;
+        let recent = recent.as_mut()?;
+        if key.size > Self::MAX_IMAGE_BYTES {
+            return None;
+        }
+        let Some(weak) = maps.get(key).filter(|weak| weak.strong_count() != 0) else {
+            return linux_backend::retention_stamp(path, dirs);
+        };
+
+        // Only an idle map needs another ELF check. At most one strong
+        // reference belongs to this cache. Check before upgrading the weak one.
+        if weak.strong_count() > 1 {
+            return None;
+        }
+        let index = recent
+            .iter()
+            .position(|entry| Rc::as_ptr(&entry.map) == weak.as_ptr())?;
+        let ctime = linux_backend::retention_stamp(path, dirs);
+        if Some(recent[index].ctime) != ctime {
+            recent.remove(index);
+        }
+        ctime
+    }
+
+    fn retain_map(&self, key: &ImageKey, map: &Rc<WholeSymbolMap>, ctime: (i64, i64)) {
+        if let Some(recent) = &mut self.0.borrow_mut().recent {
+            if recent.len() == Self::MAX_RECENT_MAPS {
+                use std::hash::BuildHasher;
+                // A FIFO misses on every load when children cycle through
+                // five images in the same order. Vary the victim by image.
+                let slot = rustc_hash::FxBuildHasher.hash_one(key) as usize % Self::MAX_RECENT_MAPS;
+                recent.swap_remove(slot);
+            }
+            recent.push(RecentMap {
+                map: Rc::clone(map),
+                ctime,
+            });
+        }
+    }
+}
+
 impl SymbolizerWrapper {
     pub(super) fn symbolize_with_wholesym(
         &mut self,
@@ -84,6 +139,10 @@ impl SymbolizerWrapper {
             .clone()
             .zip(ImageKey::for_paths(cache_path, load_path));
 
+        #[cfg(target_os = "linux")]
+        let stamp = shared
+            .as_ref()
+            .and_then(|(maps, key)| maps.prepare_retention(key, load_path, &self.local_debug_dirs));
         if let Some((maps, key)) = &shared {
             if let Some(cached) = maps.take_cached(key) {
                 self.update_image_state(path, |state| {
@@ -111,6 +170,12 @@ impl SymbolizerWrapper {
             );
         }
         let succeeded = loaded.is_ok();
+        // Wholesym can find a separate debug file while opening the image.
+        #[cfg(target_os = "linux")]
+        let retain = stamp.filter(|&before| {
+            succeeded
+                && linux_backend::retention_stamp(load_path, &self.local_debug_dirs) == Some(before)
+        });
         self.update_image_state(path, |state| {
             state.symbol_map = loaded
                 .map(Rc::new)
@@ -120,6 +185,10 @@ impl SymbolizerWrapper {
                 // replaced while wholesym was opening it.
                 if key.matches_metadata(load_path) {
                     if let LoadState::Loaded(map) = &state.symbol_map {
+                        #[cfg(target_os = "linux")]
+                        if let Some(ctime) = retain {
+                            maps.retain_map(&key, map, ctime);
+                        }
                         maps.store(key, map);
                     }
                 }

@@ -128,7 +128,7 @@ fn direct_image(request: &NativeLookup) -> DirectImageSource<'_> {
 }
 
 pub(super) fn native_symbolizer_factory() -> impl FnMut(Pid) -> ChrononNativeSymbolizer {
-    let shared_symbol_maps = SharedSymbolMaps::new();
+    let shared_symbol_maps = SharedSymbolMaps::for_perf_recording();
     move |pid| ChrononNativeSymbolizer::new(pid, shared_symbol_maps.clone())
 }
 
