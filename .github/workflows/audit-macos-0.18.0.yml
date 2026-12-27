@@ -1,0 +1,62 @@
+name: Chronon 0.18.0 on macOS Python 3.13
+on:
+  push:
+    branches: [verify/release-0.18.0]
+    paths: [".github/workflows/audit-macos-0.18.0.yml"]
+permissions:
+  contents: read
+jobs:
+  attach:
+    name: Apple Silicon Python 3.13 (${{ matrix.runtime }})
+    runs-on: macos-15
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [framework, uv]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Install the published wheel and grant the Python target debugger access
+        working-directory: ${{ runner.temp }}
+        run: |
+          test "$(uname -m)" = arm64
+          if [[ "${{ matrix.runtime }}" == uv ]]; then
+            python -m pip install 'uv==0.13.10'
+            uv python install 3.13
+            "$(uv python find --managed-python 3.13)" -m venv wheel
+          else
+            python -m venv wheel
+          fi
+          source wheel/bin/activate
+          python -VV
+          python -m pip install --only-binary=chronon-profiler 'chronon-profiler[jupyter]==0.18.0' 'pytest==9.1.1'
+          "$GITHUB_WORKSPACE/scripts/codesign_macos_python.sh" "$(command -v python)"
+          python "$GITHUB_WORKSPACE/scripts/verify_installed_wheel.py"
+      - name: Check child process attachment after the interpreter starts
+        working-directory: ${{ runner.temp }}
+        run: |
+          sudo -n wheel/bin/python - <<'PY'
+          import subprocess, sys, chronon
+          for _ in range(5):
+              with subprocess.Popen([sys.executable, "-c", "import time; print('ready',flush=True); time.sleep(10)"], stdout=subprocess.PIPE, text=True) as child:
+                  try:
+                      assert child.stdout.readline().strip()=="ready"
+                      profiler = chronon.Profiler(child.pid, blocking=True)
+                      assert profiler.sample()
+                      del profiler
+                  finally:
+                      child.terminate()
+          print("Attached to five running Python children")
+          PY
+      - name: Run the full suite and enforce the three platform skips
+        if: always()
+        working-directory: ${{ runner.temp }}
+        run: |
+          source wheel/bin/activate
+          sudo -n env PATH="$(rustc --print sysroot)/bin:$PATH" "$VIRTUAL_ENV/bin/python" -m pytest -p no:cacheprovider --import-mode=importlib "$GITHUB_WORKSPACE/python/tests" -q -ra --junitxml="$RUNNER_TEMP/wheel.xml"
+          EXPECTED_SKIPS=3 TEST_OUTCOME=success python "$GITHUB_WORKSPACE/scripts/ci_junit_summary.py" "$RUNNER_TEMP/wheel.xml" "Python 3.13"

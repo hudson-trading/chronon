@@ -2,7 +2,7 @@ name: Chronon 0.18.0 published packages
 on:
   push:
     branches: [verify/release-0.18.0]
-    paths-ignore: [".github/workflows/audit-release-0.18.0.yml", ".github/workflows/audit-linux-0.18.0.yml"]
+    paths-ignore: [".github/workflows/audit-*.yml"]
 permissions:
   contents: read
 defaults:
