@@ -72,6 +72,12 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 - `chronon-query diff` rounds `delta_percent_points` to two decimal places.
 - `chronon-query sql` accepts a newline or tab after `SELECT` or `WITH`.
 
+### Security
+
+- Two dependency updates address a risk of memory exhaustion when reading
+  malformed compressed debug information and a risk of stack overflow when
+  processing deeply nested `blob:` URLs.
+
 ## 0.17.1 - 2026-11-26
 
 ### Added
