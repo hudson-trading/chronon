@@ -896,7 +896,7 @@ mod tests {
 
     use crate::db::{index_path, open_index_readonly};
     use crate::index::{ensure_index, rebuild_index, IndexState, RebuildReason};
-    use crate::query::{diff, stacks, summary, timeline, top, windows};
+    use crate::query::{diff, sql_query, stacks, summary, timeline, top, windows};
     use crate::types::{FrameId, StackId, ThreadScope, TimeRange};
 
     fn limit(value: usize) -> NonZeroUsize {
@@ -1537,6 +1537,43 @@ mod tests {
         assert_eq!(exact_timeline["truncated"], false);
         let capped_timeline = timeline(&profile, 1_000, &QueryScope::default(), limit(1))?;
         assert_eq!(capped_timeline["truncated"], true);
+        Ok(())
+    }
+
+    #[test]
+    fn sql_accepts_any_whitespace_after_the_leading_keyword() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let profile = temp.path().join("sql.bin");
+        write_test_profile(&profile)?;
+        let max_rows = limit(10);
+        let max_bytes = limit(10_000);
+
+        for query in [
+            "SELECT\n  COUNT(*) AS frames\nFROM frame",
+            "select\tCOUNT(*) AS frames FROM frame",
+            "SELECT\r\nCOUNT(*) AS frames FROM frame",
+            "SELECT(COUNT(*)) AS frames FROM frame",
+            "WITH\n  f AS (SELECT frame_id FROM frame)\nSELECT COUNT(*) AS frames FROM f",
+        ] {
+            let response = sql_query(&profile, query, max_rows, max_bytes)
+                .with_context(|| format!("query {query:?}"))?;
+            assert_eq!(response["rows"][0]["frames"], 4, "query {query:?}");
+        }
+
+        for query in [
+            "selector",
+            "WITHOUT ROWID",
+            "PRAGMA table_info(frame)",
+            "SELECT1",
+        ] {
+            let error = sql_query(&profile, query, max_rows, max_bytes)
+                .expect_err("non-SELECT text must be rejected");
+            assert_eq!(
+                error.to_string(),
+                "only read-only SELECT/WITH queries are allowed",
+                "query {query:?}"
+            );
+        }
         Ok(())
     }
 

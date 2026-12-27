@@ -26,6 +26,8 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ### Fixed
 
+- `chronon-query sql` accepts queries that put a newline or tab after the
+  leading `SELECT` or `WITH`. It previously rejected them as not read-only.
 - On Linux, Chronon now delivers real-time signals during profiling. A missed
   signal could cause a multithreaded program to hang in `setgid()`.
 - On Linux, Chronon could attribute samples in a native function to an unrelated
