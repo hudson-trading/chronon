@@ -390,9 +390,8 @@ pub(crate) fn sql_query(
     let max_rows = max_rows.get();
     let max_bytes = max_bytes.get();
     let trimmed = sql.trim_start();
-    // Compare the whole leading word, so a newline or tab may follow it.
     let keyword = trimmed
-        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .split(|c: char| c.is_ascii_whitespace() || c == '(')
         .next()
         .unwrap_or_default();
     if !(keyword.eq_ignore_ascii_case("select") || keyword.eq_ignore_ascii_case("with")) {

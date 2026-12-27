@@ -1549,6 +1549,24 @@ mod tests {
         let max_bytes = limit(10_000);
 
         for query in [
+            "selector",
+            "WITHOUT ROWID",
+            "PRAGMA table_info(frame)",
+            "SELECT1",
+            "SELECTé",
+            "WITH$foo",
+        ] {
+            let error = sql_query(&profile, query, max_rows, max_bytes)
+                .expect_err("non-SELECT text must be rejected");
+            assert_eq!(
+                error.to_string(),
+                "only read-only SELECT/WITH queries are allowed",
+                "query {query:?}"
+            );
+        }
+        assert!(!index_path(&profile).exists());
+
+        for query in [
             "SELECT\n  COUNT(*) AS frames\nFROM frame",
             "select\tCOUNT(*) AS frames FROM frame",
             "SELECT\r\nCOUNT(*) AS frames FROM frame",
@@ -1558,21 +1576,6 @@ mod tests {
             let response = sql_query(&profile, query, max_rows, max_bytes)
                 .with_context(|| format!("query {query:?}"))?;
             assert_eq!(response["rows"][0]["frames"], 4, "query {query:?}");
-        }
-
-        for query in [
-            "selector",
-            "WITHOUT ROWID",
-            "PRAGMA table_info(frame)",
-            "SELECT1",
-        ] {
-            let error = sql_query(&profile, query, max_rows, max_bytes)
-                .expect_err("non-SELECT text must be rejected");
-            assert_eq!(
-                error.to_string(),
-                "only read-only SELECT/WITH queries are allowed",
-                "query {query:?}"
-            );
         }
         Ok(())
     }
