@@ -1,0 +1,47 @@
+name: Chronon 0.18.0 span labels and child profiles
+on:
+  push:
+    branches: [verify/release-0.18.0]
+    paths: [".github/workflows/audit-changelog-0.18.0.yml", ".github/release-audit/children.py", ".github/release-audit/spans.py"]
+permissions:
+  contents: read
+jobs:
+  linux:
+    name: ${{ matrix.runner }} / ${{ matrix.libc }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
+        libc: [gnu, musl]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Get the published programs
+        run: |
+          uname -a
+          archive="chronon-profiler-$(uname -m)-unknown-linux-${{ matrix.libc }}"
+          curl -fsSL --retry 3 "https://github.com/hudson-trading/chronon/releases/download/v0.18.0/$archive.tar.gz" -o "$archive.tar.gz"
+          grep -F "*$archive.tar.gz" .github/release-audit/sha256.sum | sha256sum --check
+          tar -xzf "$archive.tar.gz"
+          echo "BIN=$PWD/$archive" >> "$GITHUB_ENV"
+          if [[ $(cat /proc/sys/kernel/yama/ptrace_scope) == 0 ]]; then
+            sudo sysctl -w kernel.yama.ptrace_scope=1
+          fi
+          test "$(cat /proc/sys/kernel/yama/ptrace_scope)" = 1
+      - name: Run a delayed exec as an ordinary user on Ubuntu
+        if: matrix.libc == 'gnu'
+        run: |
+          docker run --rm -u 1000:1000 -v "$PWD:/project:ro" -v "$BIN:/bin/chronon-release:ro" python:3.13-bookworm \
+            python /project/.github/release-audit/children.py /bin/chronon-release/chronon
+      - name: Decode Pyroscope samples from Python threads in Docker
+        if: always() && env.BIN != ''
+        run: |
+          image=python:3.13-bookworm
+          if [[ "${{ matrix.libc }}" == musl ]]; then image=python:3.13-alpine3.22; fi
+          docker run --rm -v "$PWD:/project:ro" -v "$BIN:/release:ro" "$image" sh -ec '
+            if command -v apk >/dev/null; then apk add --no-cache build-base; fi
+            python /project/.github/release-audit/spans.py /release/chronon
+          '
