@@ -9,6 +9,10 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `%%profile --output` no longer leaves a temporary copy of the profile behind.
+
 ## 0.18.0 - 2026-12-27
 
 ### Added

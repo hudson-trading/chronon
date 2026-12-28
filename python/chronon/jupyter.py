@@ -138,12 +138,14 @@ if HAS_IPYTHON:
 
         def _render_profile_safe(
             self, cell: str, code_path: str, profile_path: str, output: str | None
-        ) -> None:
+        ) -> bool:
             try:
                 self._render_profile(cell, code_path, profile_path)
             except OSError as exc:
                 print(f"Chronon collected samples but failed to render profile: {exc}")
                 print(f"Raw profile kept at: {output or profile_path}")
+                return False
+            return True
 
         def _safe_unlink(self, path: str) -> None:
             try:
@@ -201,6 +203,7 @@ if HAS_IPYTHON:
 
             code_path = self._create_temp_source(cell)
             profile_path = self._create_temp_profile()
+            cleanup_profile = True
 
             try:
                 profile_context = self._profile_context(args, profile_path)
@@ -215,11 +218,15 @@ if HAS_IPYTHON:
                     return
 
                 self._copy_output_if_requested(profile_path, args.output)
-                self._render_profile_safe(cell, code_path, profile_path, args.output)
+                rendered = self._render_profile_safe(
+                    cell, code_path, profile_path, args.output
+                )
+                if not rendered and args.output is None:
+                    cleanup_profile = False
 
             finally:
                 self._safe_unlink(code_path)
-                if not args.output:
+                if cleanup_profile:
                     self._safe_unlink(profile_path)
 else:
 

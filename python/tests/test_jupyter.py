@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import html
 import json
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -149,7 +151,10 @@ def test_render_profile_safe_reports_oserror(
         raise OSError("render failed")
 
     magic._render_profile = _fail  # type: ignore[attr-defined]
-    magic._render_profile_safe("cell()", "cell.py", "tmp.chronon", "out.chronon")
+    assert (
+        magic._render_profile_safe("cell()", "cell.py", "tmp.chronon", "out.chronon")
+        is False
+    )
 
     output = capsys.readouterr().out
     assert (
@@ -157,3 +162,56 @@ def test_render_profile_safe_reports_oserror(
         == "Chronon collected samples but failed to render profile: render failed\n"
         "Raw profile kept at: out.chronon\n"
     )
+
+
+def test_profile_removes_temp_profile_after_saving_output(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    magic = _profile_magic()
+
+    class _Context:
+        result = SimpleNamespace(sample_count=1)
+
+        def __enter__(self) -> None:
+            pass
+
+        def __exit__(self, *_args: object) -> None:
+            pass
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    magic._profile_context = lambda *_args: _Context()
+    magic._render_profile = lambda *_args: None
+
+    magic.profile(f"-o {tmp_path / 'saved.chronon'}", "pass")
+
+    assert [path.name for path in tmp_path.iterdir()] == ["saved.chronon"]
+
+
+def test_profile_keeps_temp_profile_when_render_fails_without_output(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    magic = _profile_magic()
+
+    class _Context:
+        result = SimpleNamespace(sample_count=1)
+
+        def __enter__(self) -> None:
+            pass
+
+        def __exit__(self, *_args: object) -> None:
+            pass
+
+    def _fail(*_args: object, **_kwargs: object) -> None:
+        raise OSError("render failed")
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    magic._profile_context = lambda *_args: _Context()
+    magic._render_profile = _fail  # type: ignore[attr-defined]
+
+    magic.profile("", "pass")
+
+    remaining = list(tmp_path.iterdir())
+    assert len(remaining) == 1
+    assert remaining[0].suffix == ".chronon"
