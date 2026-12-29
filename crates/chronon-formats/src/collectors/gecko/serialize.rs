@@ -84,7 +84,6 @@ impl GeckoCollector {
                 writer,
                 &thread.data,
                 thread.spool.as_ref(),
-                thread.has_non_default_weight,
                 intervals.get(&thread.data.pid).map_or(1.0, |interval| {
                     interval / (self.sample_interval_ms * 1_000_000.0)
                 }),
@@ -120,7 +119,6 @@ impl GeckoCollector {
         writer: &mut impl Write,
         thread: &InternalThreadData,
         spool: Option<&ThreadSpool<SampleRecord>>,
-        has_non_default_weight: bool,
         weight_scale: f64,
     ) -> std::io::Result<()> {
         let process_name = self.process_names.get(thread.pid).unwrap_or("Process");
@@ -146,13 +144,7 @@ impl GeckoCollector {
         Self::write_process_display_name(writer, process_name, thread.pid)?;
         write!(writer, r#"","#)?;
 
-        Self::write_samples_table(
-            writer,
-            thread.sample_len,
-            spool,
-            has_non_default_weight,
-            weight_scale,
-        )?;
+        Self::write_samples_table(writer, thread.sample_len, spool, weight_scale)?;
         Self::write_stack_table(writer, thread)?;
         Self::write_frame_table(writer, thread)?;
         Self::write_func_table(writer, thread)?;
@@ -173,7 +165,6 @@ impl GeckoCollector {
         writer: &mut impl Write,
         sample_len: usize,
         spool: Option<&ThreadSpool<SampleRecord>>,
-        has_non_default_weight: bool,
         weight_scale: f64,
     ) -> std::io::Result<()> {
         // Gecko uses parallel columns. Stream stacks once while staging the
@@ -182,7 +173,7 @@ impl GeckoCollector {
         let mut stack_sep = Separator::default();
         let delta_sidecar = spool.map(|spool| sidecar_path(spool.path(), "time_deltas.json"));
         let weight_sidecar = spool
-            .filter(|_| has_non_default_weight || weight_scale != 1.0)
+            .filter(|_| weight_scale != 1.0)
             .map(|spool| sidecar_path(spool.path(), "weights.json"));
         let mut delta_writer = match delta_sidecar.as_ref() {
             Some(path) => Some(BufWriter::with_capacity(
@@ -203,7 +194,7 @@ impl GeckoCollector {
         let mut row_count = 0u64;
         let record_count = match spool {
             Some(spool) => spool.for_each_record(|record| {
-                for (delta_us, weight) in record.rows() {
+                for delta_us in record.rows() {
                     stack_sep.next(writer)?;
                     match record.stack_idx {
                         Some(v) => write!(writer, "{v}")?,
@@ -217,7 +208,7 @@ impl GeckoCollector {
 
                     if let Some(weight_writer) = weight_writer.as_mut() {
                         weight_sep.next(weight_writer)?;
-                        write!(weight_writer, "{}", weight as f64 * weight_scale)?;
+                        write!(weight_writer, "{weight_scale}")?;
                     }
 
                     row_count += 1;

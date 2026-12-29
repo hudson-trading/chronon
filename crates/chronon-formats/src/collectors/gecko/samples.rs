@@ -9,33 +9,49 @@ use crate::collectors::spool::{
     read_i32, read_u64, read_u64_opt, SpoolDir, SpoolRecord, ThreadSpool,
 };
 
-const GECKO_THREAD_SPOOL_MAGIC: &[u8] = b"CHGTSPL3";
+const GECKO_THREAD_SPOOL_MAGIC: &[u8] = b"CHGTSPL4";
 
 /// A single sample record, used both as in-flight pending state and as
 /// deserialized spool data.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct SampleRecord {
-    // Delta from the previous run's end to this run's first observation.
+    // Delta from the previous record's last sample to this record's first
+    // sample.
     delta_us: u64,
     span_us: u64,
     pub(super) stack_idx: Option<StackIdx>,
-    weight: u64,
-    can_merge: bool,
+    count: u64,
 }
 
 impl SampleRecord {
     fn extend(&mut self, delta_us: u64, count: u64) {
         debug_assert!(count > 0);
         self.span_us = self.span_us.saturating_add(delta_us);
-        self.weight = self.weight.saturating_add(count);
+        self.count = self.count.saturating_add(count);
     }
 
-    /// Yield (delta in microseconds, weight) for the first and last samples.
-    /// Firefox uses neighboring timestamps to draw the activity graph.
-    pub(super) fn rows(&self) -> impl Iterator<Item = (u64, u64)> {
-        let first = (self.delta_us, self.weight.div_ceil(2));
-        let last = (self.weight > 1).then_some((self.span_us, self.weight / 2));
-        std::iter::once(first).chain(last)
+    /// Yield the timestamp delta in microseconds for every logical sample.
+    ///
+    /// Runs from `collect_run` store only their first timestamp, span, and
+    /// count. Their logical timestamps are evenly spaced between the endpoints,
+    /// matching `SampleRun::timestamp_at`.
+    pub(super) fn rows(&self) -> impl Iterator<Item = u64> {
+        let count = self.count;
+        let delta_us = self.delta_us;
+        let span_us = self.span_us;
+        let mut previous_offset_us = 0u64;
+        (0..count).map(move |index| {
+            if index == 0 {
+                return delta_us;
+            }
+            let steps = count - 1;
+            let offset_us =
+                u64::try_from(u128::from(span_us) * u128::from(index) / u128::from(steps))
+                    .unwrap_or(span_us);
+            let delta_us = offset_us.saturating_sub(previous_offset_us);
+            previous_offset_us = offset_us;
+            delta_us
+        })
     }
 }
 
@@ -52,8 +68,8 @@ impl SpoolRecord for SampleRecord {
         };
         writer.write_all(&self.delta_us.to_le_bytes())?;
         writer.write_all(&stack.to_le_bytes())?;
-        writer.write_all(&self.weight.to_le_bytes())?;
-        if self.weight > 1 {
+        writer.write_all(&self.count.to_le_bytes())?;
+        if self.count > 1 {
             writer.write_all(&self.span_us.to_le_bytes())?;
         }
         Ok(())
@@ -77,8 +93,8 @@ impl SpoolRecord for SampleRecord {
                 ));
             }
         };
-        record.weight = read_u64(reader)?;
-        record.span_us = match record.weight {
+        record.count = read_u64(reader)?;
+        record.span_us = match record.count {
             0 => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -88,7 +104,6 @@ impl SpoolRecord for SampleRecord {
             1 => 0,
             _ => read_u64(reader)?,
         };
-        record.can_merge = false;
         Ok(true)
     }
 }
@@ -99,7 +114,6 @@ pub(super) struct GeckoThread {
     pub(super) spool: Option<ThreadSpool<SampleRecord>>,
     pub(super) state: ThreadState,
     pub(super) last_timestamp_us: Option<u64>,
-    pub(super) has_non_default_weight: bool,
 }
 
 impl GeckoThread {
@@ -109,7 +123,6 @@ impl GeckoThread {
             spool: None,
             state: ThreadState::default(),
             last_timestamp_us: None,
-            has_non_default_weight: false,
         }
     }
 
@@ -119,8 +132,7 @@ impl GeckoThread {
         thread_key: ThreadKey,
         timestamp_us: u64,
         stack_idx: Option<StackIdx>,
-        can_merge: bool,
-    ) -> io::Result<usize> {
+    ) -> io::Result<()> {
         if self.spool.is_none() {
             self.spool = Some(spool_dir.create_spool(format!("{thread_key}.samples"))?);
         }
@@ -131,45 +143,22 @@ impl GeckoThread {
             timestamp_us.saturating_sub(previous_us)
         });
         self.last_timestamp_us = Some(timestamp_us);
-        Ok(usize::from(
-            self.push_record(delta_us, stack_idx, can_merge)?,
-        ))
-    }
-
-    fn push_record(
-        &mut self,
-        delta_us: u64,
-        stack_idx: Option<StackIdx>,
-        can_merge: bool,
-    ) -> io::Result<bool> {
         let spool = self
             .spool
             .as_mut()
             .ok_or_else(|| io::Error::other("thread spool was not initialized"))?;
-        if spool.coalesce_pending_with(|pending| {
-            if can_merge && pending.can_merge && pending.stack_idx == stack_idx {
-                pending.extend(delta_us, 1);
-                self.has_non_default_weight |= pending.weight > 2;
-                true
-            } else {
-                false
-            }
-        })? {
-            return Ok(false);
-        }
-
         spool.replace_pending_with(|_| SampleRecord {
             delta_us,
             span_us: 0,
             stack_idx,
-            weight: 1,
-            can_merge,
+            count: 1,
         })?;
-        Ok(true)
+        Ok(())
     }
 
     /// Extend the pending run without materializing its logical samples.
     ///
+    /// The serializer expands the run into one timestamped row per sample.
     /// This fails once the first record has left the pending slot.
     pub(super) fn extend_last_sample(&mut self, timestamp_us: u64, count: u64) -> io::Result<()> {
         let Some(previous) = self.last_timestamp_us.replace(timestamp_us) else {
@@ -182,7 +171,6 @@ impl GeckoThread {
             .ok_or_else(|| io::Error::other("thread spool was not initialized"))?;
         if spool.coalesce_pending_with(|pending| {
             pending.extend(delta_us, count);
-            self.has_non_default_weight |= pending.weight > 2;
             true
         })? {
             Ok(())

@@ -1588,33 +1588,8 @@ Each thread has its own timeline, with markers that show when it held the GIL, r
 on a CPU, or collected garbage. Drag across the timeline to select a time range.
 The call tree and the flamegraph then show only that part of the capture.
 
-The sample counts of a selection can be off. Chronon stores a run of identical
-samples as two points, at its first and last timestamps, and splits the
-count between them. A selection with only one of these points can overcount or
-undercount the run. A selection strictly between them counts no samples from it.
-
-<figure class="chr-fig">
-<svg viewBox="0 0 360 150" role="img" aria-labelledby="firefox-selections-title firefox-selections-desc">
-  <title id="firefox-selections-title">Two selections in one second of sleep</title>
-  <desc id="firefox-selections-desc">A thread sleeps for one second and Chronon takes 100 identical samples. The file has two points, 50 at the start and 50 at the end. A selection at the start spans 10 samples and counts 50. A selection in the middle spans 40 and counts none.</desc>
-  <rect class="fig-box fig-box--accent" x="74" y="22" width="35" height="82" rx="4"/>
-  <rect class="fig-box fig-box--accent" x="160.7" y="22" width="104" height="82" rx="4"/>
-  <text class="t-title t-start" x="10" y="46">TAKEN</text>
-  <path class="fig-line" d="M84 32 V52 M86.6 32 V52 M89.2 32 V52 M91.8 32 V52 M94.4 32 V52 M97 32 V52 M99.6 32 V52 M102.2 32 V52 M104.8 32 V52 M107.4 32 V52 M110 32 V52 M112.6 32 V52 M115.2 32 V52 M117.8 32 V52 M120.4 32 V52 M123 32 V52 M125.6 32 V52 M128.2 32 V52 M130.8 32 V52 M133.4 32 V52 M136 32 V52 M138.6 32 V52 M141.2 32 V52 M143.8 32 V52 M146.4 32 V52 M149 32 V52 M151.6 32 V52 M154.2 32 V52 M156.8 32 V52 M159.4 32 V52 M162 32 V52 M164.6 32 V52 M167.2 32 V52 M169.8 32 V52 M172.4 32 V52 M175 32 V52 M177.6 32 V52 M180.2 32 V52 M182.8 32 V52 M185.4 32 V52 M188 32 V52 M190.6 32 V52 M193.2 32 V52 M195.8 32 V52 M198.4 32 V52 M201 32 V52 M203.6 32 V52 M206.2 32 V52 M208.8 32 V52 M211.4 32 V52 M214 32 V52 M216.6 32 V52 M219.2 32 V52 M221.8 32 V52 M224.4 32 V52 M227 32 V52 M229.6 32 V52 M232.2 32 V52 M234.8 32 V52 M237.4 32 V52 M240 32 V52 M242.6 32 V52 M245.2 32 V52 M247.8 32 V52 M250.4 32 V52 M253 32 V52 M255.6 32 V52 M258.2 32 V52 M260.8 32 V52 M263.4 32 V52 M266 32 V52 M268.6 32 V52 M271.2 32 V52 M273.8 32 V52 M276.4 32 V52 M279 32 V52 M281.6 32 V52 M284.2 32 V52 M286.8 32 V52 M289.4 32 V52 M292 32 V52 M294.6 32 V52 M297.2 32 V52 M299.8 32 V52 M302.4 32 V52 M305 32 V52 M307.6 32 V52 M310.2 32 V52 M312.8 32 V52 M315.4 32 V52 M318 32 V52 M320.6 32 V52 M323.2 32 V52 M325.8 32 V52 M328.4 32 V52 M331 32 V52 M333.6 32 V52 M336.2 32 V52 M338.8 32 V52 M341.4 32 V52"/>
-  <text class="t-title t-start" x="10" y="87">STORED</text>
-  <circle class="fig-dot" cx="84" cy="83" r="6"/>
-  <circle class="fig-dot" cx="341.4" cy="83" r="6"/>
-  <text class="t-mono t-end" x="329.4" y="87">50</text>
-  <text class="t-mono t-start" x="118" y="87">50</text>
-  <text class="t-sm" x="91.5" y="124">10 taken</text>
-  <text class="t-accent" x="91.5" y="142">counts 50</text>
-  <text class="t-sm" x="212.7" y="124">40 taken</text>
-  <text class="t-accent" x="212.7" y="142">counts 0</text>
-  <text class="t-accent" x="212.7" y="14">selection</text>
-  <text class="t-accent" x="91.5" y="14">selection</text>
-</svg>
-<figcaption>One second in <code>time.sleep()</code>: 100 samples become two points of 50. Only the points inside a selection count.</figcaption>
-</figure>
+Chronon stores each captured sample at its timestamp, so timeline width and
+selection counts follow the samples you took.
 
 With the default sampler, omit `--mode` or use `--mode wall` for Gecko output,
 because the GIL, CPU, and GC markers need the full state of every thread.

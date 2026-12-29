@@ -324,7 +324,7 @@ impl GeckoCollector {
         let result = self
             .collect_frame_list_data(frame_list, &mut frame_data)
             .and_then(|()| {
-                self.add_sample_with_stack_data(process_id, tid, timestamp_us, &frame_data, status)
+                self.add_sample_with_stack_data(process_id, tid, timestamp_us, &frame_data)
             });
         self.frame_data_buf = frame_data;
         result
@@ -336,7 +336,6 @@ impl GeckoCollector {
         tid: u64,
         timestamp_us: u64,
         frame_data: &[GeckoFrame],
-        status: ThreadStatus,
     ) -> io::Result<()> {
         // The thread entry is already in place so markers still attach.
         if frame_data.is_empty() {
@@ -351,7 +350,7 @@ impl GeckoCollector {
                 .ok_or_else(|| io::Error::other("thread state was not initialized"))?;
             Self::build_stack_idx(&mut thread.data, frame_data.iter())?
         };
-        self.add_sample_with_stack_idx(thread_key, timestamp_us, stack_idx, status)
+        self.add_sample_with_stack_idx(thread_key, timestamp_us, stack_idx)
     }
 
     fn add_sample_with_stack_idx(
@@ -359,20 +358,13 @@ impl GeckoCollector {
         thread_key: ThreadKey,
         timestamp_us: u64,
         stack_idx: Option<StackIdx>,
-        status: ThreadStatus,
     ) -> io::Result<()> {
         let thread = self
             .threads
             .get_mut(&thread_key)
             .ok_or_else(|| io::Error::other("thread state was not initialized"))?;
-        let created_sample = thread.push_sample(
-            &self.spool_dir,
-            thread_key,
-            timestamp_us,
-            stack_idx,
-            Self::should_coalesce_idle_sample(status),
-        )?;
-        thread.data.sample_len += created_sample;
+        thread.push_sample(&self.spool_dir, thread_key, timestamp_us, stack_idx)?;
+        thread.data.sample_len += 1;
 
         self.sample_count += 1;
         Ok(())
@@ -383,18 +375,6 @@ impl GeckoCollector {
         self.options.skip_idle
             && !status.contains(ThreadStatus::HAS_GIL)
             && !status.contains(ThreadStatus::ON_CPU)
-    }
-
-    #[inline]
-    fn should_coalesce_idle_sample(status: ThreadStatus) -> bool {
-        !status.intersects(
-            ThreadStatus::HAS_GIL
-                | ThreadStatus::ON_CPU
-                | ThreadStatus::UNKNOWN
-                | ThreadStatus::GIL_REQUESTED
-                | ThreadStatus::HAS_EXCEPTION
-                | ThreadStatus::IN_GC,
-        )
     }
 
     /// Choose one main thread for each process.
