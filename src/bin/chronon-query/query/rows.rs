@@ -125,6 +125,7 @@ pub(crate) fn top_rows(
             FROM scoped_runs sr
             {join_sql}
             WHERE sr.samples > 0
+              AND {frame_expr} IS NOT NULL
             GROUP BY frame_id
             ORDER BY samples DESC, frame_id ASC
             LIMIT ?4
@@ -1271,6 +1272,11 @@ mod tests {
         assert_eq!(rows[0]["samples"], 1);
         assert_eq!(rows[0]["percent"], 50.0);
 
+        let raw_scope = query_scope(Some(0), Some(2_001), None);
+        let raw_rows = top_rows(&conn, TopSort::SelfTime, &raw_scope, 2, 1)?;
+        assert_eq!(raw_rows.len(), 1);
+        assert_eq!(raw_rows[0]["samples"], 1);
+
         let response = top(
             &profile,
             TopSort::SelfTime,
@@ -1537,6 +1543,25 @@ mod tests {
         assert_eq!(exact_timeline["truncated"], false);
         let capped_timeline = timeline(&profile, 1_000, &QueryScope::default(), limit(1))?;
         assert_eq!(capped_timeline["truncated"], true);
+        Ok(())
+    }
+
+    #[test]
+    fn sql_rejects_duplicate_output_column_names() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let profile = temp.path().join("sql-duplicate.bin");
+        write_test_profile(&profile)?;
+        let error = sql_query(
+            &profile,
+            "SELECT frame_id, frame_id FROM frame",
+            limit(10),
+            limit(10_000),
+        )
+        .expect_err("duplicate output column names must be rejected");
+        assert_eq!(
+            error.to_string(),
+            "SQL result contains duplicate column name: frame_id"
+        );
         Ok(())
     }
 

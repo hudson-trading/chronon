@@ -1,6 +1,7 @@
 mod rows;
 mod temporal;
 
+use std::collections::HashSet;
 use std::num::NonZeroUsize;
 use std::path::Path;
 
@@ -400,10 +401,15 @@ pub(crate) fn sql_query(
     }
     let conn = open_index_for_query(profile)?;
     let mut stmt = conn.prepare(trimmed)?;
-    let column_names: Vec<String> = stmt
-        .column_names()
-        .map(|name| (*name).to_string())
-        .collect();
+    let mut column_names = Vec::new();
+    let mut seen_columns = HashSet::new();
+    for name in stmt.column_names() {
+        let name = name.to_string();
+        if !seen_columns.insert(name.clone()) {
+            bail!("SQL result contains duplicate column name: {name}");
+        }
+        column_names.push(name);
+    }
     let mut rows_cursor = stmt.query([])?;
     let mut rows = Vec::new();
     let mut rows_bytes = 2_usize;
