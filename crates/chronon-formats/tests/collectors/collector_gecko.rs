@@ -291,7 +291,7 @@ mod gecko_collector {
     }
 
     #[test]
-    fn test_gecko_preserves_both_edges_of_an_idle_run() {
+    fn test_gecko_preserves_every_idle_sample_timestamp() {
         let (_temp, output_path) = temp_output_path();
         let mut collector = new_gecko_collector(&output_path);
         let mut metadata = capture_metadata_with_names(&[(0, "python")]);
@@ -314,11 +314,14 @@ mod gecko_collector {
         let samples = &json["threads"][0]["samples"];
         assert_eq!(
             samples["timeDeltas"],
-            serde_json::json!([17000, 1, 85999, 1])
+            serde_json::json!([17000, 1, 1.5, 85997.5, 1])
         );
-        assert_eq!(samples["stack"], serde_json::json!([0, 1, 1, 0]));
-        assert_eq!(samples["length"], 4);
-        assert_eq!(samples["weight"], serde_json::json!([1.5, 3, 1.5, 1.5]));
+        assert_eq!(samples["stack"], serde_json::json!([0, 1, 1, 1, 0]));
+        assert_eq!(samples["length"], 5);
+        assert_eq!(
+            samples["weight"],
+            serde_json::json!([1.5, 1.5, 1.5, 1.5, 1.5])
+        );
     }
 
     #[test]
@@ -335,36 +338,67 @@ mod gecko_collector {
     }
 
     #[test]
-    fn test_gecko_snapshot_keeps_a_million_tick_run_compact() {
+    fn test_gecko_snapshot_expands_a_run_into_timestamped_rows() {
         let (_temp, output_path) = temp_output_path();
         let mut collector = new_gecko_collector(&output_path);
         let stack = make_frame_list(&[make_frame("wait", "test.py", 1)]);
+        // Interpolate before clamping the first two samples to the capture start.
         let run = SampleRun {
-            first_timestamp_us: 1_001_000,
-            last_timestamp_us: 1_000_999_999,
-            count: 1_000_000,
+            first_timestamp_us: 998_000,
+            last_timestamp_us: 1_004_001,
+            count: 4,
             status: ThreadStatus::empty(),
         };
         collector.collect_run(0, 1, run, &stack).unwrap();
-        assert_eq!(collector.sample_count(), 1_000_000);
+        assert_eq!(collector.sample_count(), 4);
         let (_snapshot, snapshot_path) = temp_output_path();
         collector.snapshot(&snapshot_path).unwrap();
         let snapshot = read_json_file(&snapshot_path);
         let samples = &snapshot["threads"][0]["samples"];
-        assert_eq!(samples["timeDeltas"], serde_json::json!([1, 999998.999]));
-        assert_eq!(samples["weight"], serde_json::json!([500000, 500000]));
+        assert_eq!(samples["length"], 4);
+        assert_eq!(samples["timeDeltas"], serde_json::json!([0, 0, 2, 2.001]));
+        assert_eq!(samples["stack"], serde_json::json!([0, 0, 0, 0]));
+        assert!(samples["weight"].is_null());
 
         collector
-            .collect(0, 1, 1_001_000_499, &stack, ThreadStatus::HAS_GIL)
+            .collect(0, 1, 1_004_500, &stack, ThreadStatus::HAS_GIL)
             .unwrap();
         Box::new(collector).finish().unwrap();
         let json = read_json_file(&output_path);
         let samples = &json["threads"][0]["samples"];
+        assert_eq!(samples["length"], 5);
         assert_eq!(
             samples["timeDeltas"],
-            serde_json::json!([1, 999998.999, 0.5])
+            serde_json::json!([0, 0, 2, 2.001, 0.499])
         );
-        assert_eq!(samples["weight"], serde_json::json!([500000, 500000, 1]));
+        assert_eq!(samples["stack"], serde_json::json!([0, 0, 0, 0, 0]));
+        assert!(samples["weight"].is_null());
+    }
+
+    #[test]
+    fn backward_run_end_sets_the_next_delta_on_the_same_stack() {
+        let (_temp, path) = temp_output_path();
+        let mut collector = new_gecko_collector(&path);
+        let stack = make_frame_list(&[make_frame("wait", "test.py", 1)]);
+        let run = SampleRun {
+            first_timestamp_us: 1_100_000,
+            last_timestamp_us: 1_080_000,
+            count: 3,
+            status: ThreadStatus::empty(),
+        };
+        for time in [1_001_000, 1_021_000] {
+            collector.collect(0, 1, time, &stack, run.status).unwrap();
+        }
+        collector.collect_run(0, 1, run, &stack).unwrap();
+        collector
+            .collect(0, 1, 1_100_000, &stack, run.status)
+            .unwrap();
+        Box::new(collector).finish().unwrap();
+        let profile = read_json_file(&path);
+        assert_eq!(
+            profile["threads"][0]["samples"]["timeDeltas"],
+            serde_json::json!([1, 20, 79, 0, 0, 20])
+        );
     }
 
     #[test]

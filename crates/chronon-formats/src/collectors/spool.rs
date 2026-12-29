@@ -243,10 +243,6 @@ impl<R: SpoolRecord> ThreadSpool<R> {
         })
     }
 
-    pub(super) fn path(&self) -> &Path {
-        &self.path
-    }
-
     pub(super) fn coalesce_pending_with(
         &mut self,
         coalesce: impl FnOnce(&mut R) -> bool,

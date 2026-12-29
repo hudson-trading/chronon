@@ -1,5 +1,53 @@
 use super::thread::GeckoFrame;
 use super::*;
+use chronon_model::{FrameInfo, FrameList};
+
+#[test]
+fn spool_batches_exact_observations_and_keeps_deferred_runs_compact() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut collector = GeckoCollector::with_options(
+        dir.path().join("profile.json"),
+        0,
+        None,
+        GeckoOptions::default(),
+    )
+    .unwrap();
+    let stack = FrameList::owned(vec![FrameInfo::synthetic("sleep")]);
+    let mut times: Vec<u64> = (0..3000).map(|i| i * 1000 + i % 7).collect();
+    // Exercise both an offset wider than u32 and a backward clock step.
+    times.extend([u64::from(u32::MAX) + 10_000_000, 0, 0, 5]);
+    for &time in &times {
+        collector
+            .collect(0, 1, time, &stack, ThreadStatus::empty())
+            .unwrap();
+    }
+    let run = SampleRun {
+        first_timestamp_us: 1000,
+        last_timestamp_us: 999_999_999,
+        count: 1_000_000,
+        status: ThreadStatus::empty(),
+    };
+    collector.collect_run(0, 1, run, &stack).unwrap();
+    collector.flush_thread_spools().unwrap();
+
+    let spool = collector.threads[&ThreadKey::new(0, 1)]
+        .spool
+        .as_ref()
+        .unwrap();
+    let mut observed = Vec::new();
+    let mut counts = Vec::new();
+    spool
+        .for_each_record(|record| {
+            counts.push(record.count());
+            if record.count() != run.count {
+                observed.extend(record.timestamps());
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(observed, times);
+    assert_eq!(counts, [1025, 1025, 950, 1, 3, run.count]);
+}
 
 #[test]
 fn table_writers_preserve_serialized_schema() {

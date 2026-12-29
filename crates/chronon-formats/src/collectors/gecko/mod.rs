@@ -49,8 +49,7 @@ macro_rules! index_type {
 index_type!(StringIdx, FuncIdx, FrameIdx, StackIdx, ResourceIdx);
 
 use rustc_hash::FxHashMap;
-use std::fs::File;
-use std::io::{self, BufWriter, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use chronon_model::FrameList;
@@ -61,7 +60,7 @@ use super::json::{
     write_display_array, write_elements, write_escaped_json, write_option_display_array,
     write_repeated, Separator,
 };
-use super::output_fs::{remove_file_quiet, sidecar_path, stream_file, write_atomic};
+use super::output_fs::{remove_file_quiet, write_atomic};
 use super::prepared_replay::ReplayStrategy;
 use super::spool::{SpoolDir, ThreadSpool, IO_BUF_CAPACITY};
 use super::thread_key::ThreadKey;
@@ -305,96 +304,11 @@ impl GeckoCollector {
         Ok(())
     }
 
-    fn process_and_add_sample(
-        &mut self,
-        process_id: i32,
-        tid: u64,
-        timestamp_us: u64,
-        time_ms: f64,
-        frame_list: &FrameList,
-        status: ThreadStatus,
-    ) -> io::Result<()> {
-        self.observe_thread_status(process_id, tid, status, time_ms)?;
-
-        if self.should_skip_sample(status) {
-            return Ok(());
-        }
-
-        let mut frame_data = std::mem::take(&mut self.frame_data_buf);
-        let result = self
-            .collect_frame_list_data(frame_list, &mut frame_data)
-            .and_then(|()| {
-                self.add_sample_with_stack_data(process_id, tid, timestamp_us, &frame_data, status)
-            });
-        self.frame_data_buf = frame_data;
-        result
-    }
-
-    fn add_sample_with_stack_data(
-        &mut self,
-        process_id: i32,
-        tid: u64,
-        timestamp_us: u64,
-        frame_data: &[GeckoFrame],
-        status: ThreadStatus,
-    ) -> io::Result<()> {
-        // The thread entry is already in place so markers still attach.
-        if frame_data.is_empty() {
-            return Ok(());
-        }
-
-        let thread_key = ThreadKey::new(process_id, tid);
-        let stack_idx = {
-            let thread = self
-                .threads
-                .get_mut(&thread_key)
-                .ok_or_else(|| io::Error::other("thread state was not initialized"))?;
-            Self::build_stack_idx(&mut thread.data, frame_data.iter())?
-        };
-        self.add_sample_with_stack_idx(thread_key, timestamp_us, stack_idx, status)
-    }
-
-    fn add_sample_with_stack_idx(
-        &mut self,
-        thread_key: ThreadKey,
-        timestamp_us: u64,
-        stack_idx: Option<StackIdx>,
-        status: ThreadStatus,
-    ) -> io::Result<()> {
-        let thread = self
-            .threads
-            .get_mut(&thread_key)
-            .ok_or_else(|| io::Error::other("thread state was not initialized"))?;
-        let created_sample = thread.push_sample(
-            &self.spool_dir,
-            thread_key,
-            timestamp_us,
-            stack_idx,
-            Self::should_coalesce_idle_sample(status),
-        )?;
-        thread.data.sample_len += created_sample;
-
-        self.sample_count += 1;
-        Ok(())
-    }
-
     #[inline]
     fn should_skip_sample(&self, status: ThreadStatus) -> bool {
         self.options.skip_idle
             && !status.contains(ThreadStatus::HAS_GIL)
             && !status.contains(ThreadStatus::ON_CPU)
-    }
-
-    #[inline]
-    fn should_coalesce_idle_sample(status: ThreadStatus) -> bool {
-        !status.intersects(
-            ThreadStatus::HAS_GIL
-                | ThreadStatus::ON_CPU
-                | ThreadStatus::UNKNOWN
-                | ThreadStatus::GIL_REQUESTED
-                | ThreadStatus::HAS_EXCEPTION
-                | ThreadStatus::IN_GC,
-        )
     }
 
     /// Choose one main thread for each process.
@@ -491,11 +405,11 @@ impl Collector for GeckoCollector {
         frame_list: &FrameList,
         status: ThreadStatus,
     ) -> io::Result<()> {
-        let elapsed_us = timestamp_us.saturating_sub(self.start_timestamp_us);
-        // Microsecond timestamps converted to millisecond f64 for Gecko metadata and markers.
-        let time_ms = elapsed_us as f64 / 1000.0;
-        self.process_and_add_sample(
-            process_id, thread_id, elapsed_us, time_ms, frame_list, status,
+        self.collect_run(
+            process_id,
+            thread_id,
+            SampleRun::single(timestamp_us, status),
+            frame_list,
         )
     }
 
@@ -509,34 +423,38 @@ impl Collector for GeckoCollector {
         if run.count == 0 {
             return Ok(());
         }
-        let previous_count = self.sample_count;
-        self.collect(
-            process_id,
-            thread_id,
-            run.first_timestamp_us,
-            frame_list,
-            run.status,
-        )?;
-        let last_timestamp_us = run
-            .last_timestamp_us
+
+        // Markers still track skipped samples and stacks removed by filters.
+        let first_us = run
+            .first_timestamp_us
             .saturating_sub(self.start_timestamp_us);
+        self.observe_thread_status(process_id, thread_id, run.status, first_us as f64 / 1000.0)?;
         if run.last_timestamp_us != run.first_timestamp_us {
-            self.observe_thread_status(
-                process_id,
-                thread_id,
-                run.status,
-                last_timestamp_us as f64 / 1000.0,
-            )?;
+            let last_us = run
+                .last_timestamp_us
+                .saturating_sub(self.start_timestamp_us);
+            self.observe_thread_status(process_id, thread_id, run.status, last_us as f64 / 1000.0)?;
         }
-        if run.count == 1 || self.sample_count == previous_count {
+        if self.should_skip_sample(run.status) {
             return Ok(());
         }
+
+        let mut frames = std::mem::take(&mut self.frame_data_buf);
+        let result = self.collect_frame_list_data(frame_list, &mut frames);
+        self.frame_data_buf = frames;
+        result?;
+        if self.frame_data_buf.is_empty() {
+            return Ok(());
+        }
+
+        let key = ThreadKey::new(process_id, thread_id);
         let thread = self
             .threads
-            .get_mut(&ThreadKey::new(process_id, thread_id))
-            .ok_or_else(|| io::Error::other("Gecko run has no thread"))?;
-        thread.extend_last_sample(last_timestamp_us, run.count - 1)?;
-        self.sample_count = self.sample_count.saturating_add(run.count - 1);
+            .get_mut(&key)
+            .ok_or_else(|| io::Error::other("thread state was not initialized"))?;
+        let stack = Self::build_stack_idx(&mut thread.data, self.frame_data_buf.iter())?;
+        thread.push_run(&self.spool_dir, key, run, stack)?;
+        self.sample_count = self.sample_count.saturating_add(run.count);
         Ok(())
     }
 

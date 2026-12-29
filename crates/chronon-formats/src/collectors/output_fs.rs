@@ -133,10 +133,3 @@ impl Drop for TemporaryFileGuard {
 pub(super) fn remove_file_quiet(path: &Path) {
     let _ = std::fs::remove_file(path);
 }
-
-#[inline]
-pub(super) fn stream_file(writer: &mut impl Write, path: &Path) -> io::Result<()> {
-    let mut file = std::io::BufReader::new(std::fs::File::open(path)?);
-    std::io::copy(&mut file, writer)?;
-    Ok(())
-}

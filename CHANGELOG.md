@@ -9,6 +9,12 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Gecko profiles keep every idle sample instead of merging a run into weighted
+  rows, so Firefox Profiler shows the real timeline duration and selections
+  count individual samples.
+
 ## 0.18.0 - 2026-12-27
 
 ### Added

@@ -84,7 +84,6 @@ impl GeckoCollector {
                 writer,
                 &thread.data,
                 thread.spool.as_ref(),
-                thread.has_non_default_weight,
                 intervals.get(&thread.data.pid).map_or(1.0, |interval| {
                     interval / (self.sample_interval_ms * 1_000_000.0)
                 }),
@@ -120,7 +119,6 @@ impl GeckoCollector {
         writer: &mut impl Write,
         thread: &InternalThreadData,
         spool: Option<&ThreadSpool<SampleRecord>>,
-        has_non_default_weight: bool,
         weight_scale: f64,
     ) -> std::io::Result<()> {
         let process_name = self.process_names.get(thread.pid).unwrap_or("Process");
@@ -146,13 +144,7 @@ impl GeckoCollector {
         Self::write_process_display_name(writer, process_name, thread.pid)?;
         write!(writer, r#"","#)?;
 
-        Self::write_samples_table(
-            writer,
-            thread.sample_len,
-            spool,
-            has_non_default_weight,
-            weight_scale,
-        )?;
+        self.write_samples_table(writer, spool, weight_scale)?;
         Self::write_stack_table(writer, thread)?;
         Self::write_frame_table(writer, thread)?;
         Self::write_func_table(writer, thread)?;
@@ -170,89 +162,57 @@ impl GeckoCollector {
 
     /// Stream one thread's columnar sample table from its spool.
     fn write_samples_table(
+        &self,
         writer: &mut impl Write,
-        sample_len: usize,
         spool: Option<&ThreadSpool<SampleRecord>>,
-        has_non_default_weight: bool,
         weight_scale: f64,
-    ) -> std::io::Result<()> {
-        // Gecko uses parallel columns. Stream stacks once while staging the
-        // time and optional weight columns, then copy those columns in order.
+    ) -> io::Result<()> {
         write!(writer, r#""samples":{{"stack":["#)?;
-        let mut stack_sep = Separator::default();
-        let delta_sidecar = spool.map(|spool| sidecar_path(spool.path(), "time_deltas.json"));
-        let weight_sidecar = spool
-            .filter(|_| has_non_default_weight || weight_scale != 1.0)
-            .map(|spool| sidecar_path(spool.path(), "weights.json"));
-        let mut delta_writer = match delta_sidecar.as_ref() {
-            Some(path) => Some(BufWriter::with_capacity(
-                IO_BUF_CAPACITY,
-                File::create(path)?,
-            )),
-            None => None,
-        };
-        let mut weight_writer = match weight_sidecar.as_ref() {
-            Some(path) => Some(BufWriter::with_capacity(
-                IO_BUF_CAPACITY,
-                File::create(path)?,
-            )),
-            None => None,
-        };
-        let mut delta_sep = Separator::default();
-        let mut weight_sep = Separator::default();
+        // Read the compact spool once per column instead of staging expanded JSON.
         let mut row_count = 0u64;
-        let record_count = match spool {
-            Some(spool) => spool.for_each_record(|record| {
-                for (delta_us, weight) in record.rows() {
-                    stack_sep.next(writer)?;
-                    match record.stack_idx {
-                        Some(v) => write!(writer, "{v}")?,
-                        None => writer.write_all(b"null")?,
-                    }
-
-                    if let Some(delta_writer) = delta_writer.as_mut() {
-                        delta_sep.next(delta_writer)?;
-                        Self::write_millis_from_us(delta_writer, delta_us)?;
-                    }
-
-                    if let Some(weight_writer) = weight_writer.as_mut() {
-                        weight_sep.next(weight_writer)?;
-                        write!(weight_writer, "{}", weight as f64 * weight_scale)?;
-                    }
-
-                    row_count += 1;
+        if let Some(spool) = spool {
+            let mut separator = Separator::default();
+            let mut index = itoa::Buffer::new();
+            spool.for_each_record(|record| {
+                let stack = match record.stack_idx {
+                    Some(idx) => index.format(u32::from(idx)),
+                    None => "null",
+                };
+                for _ in 0..record.count() {
+                    separator.next(writer)?;
+                    writer.write_all(stack.as_bytes())?;
                 }
+                row_count += record.count();
                 Ok(())
-            })?,
-            None => 0,
-        };
-
-        if let Some(delta_writer) = delta_writer.as_mut() {
-            delta_writer.flush()?;
-        }
-        if let Some(weight_writer) = weight_writer.as_mut() {
-            weight_writer.flush()?;
+            })?;
         }
 
         write!(writer, r#"],"timeDeltas":["#)?;
-        if let Some(path) = delta_sidecar.as_ref() {
-            stream_file(writer, path)?;
-            remove_file_quiet(path);
+        if let Some(spool) = spool {
+            let mut separator = Separator::default();
+            let mut previous_us = 0;
+            spool.for_each_record(|record| {
+                for timestamp_us in record.timestamps() {
+                    // Clamp after interpolation so runs can straddle capture start.
+                    let elapsed_us = timestamp_us.saturating_sub(self.start_timestamp_us);
+                    separator.next(writer)?;
+                    Self::write_millis_from_us(writer, elapsed_us.saturating_sub(previous_us))?;
+                    previous_us = elapsed_us;
+                }
+                Ok(())
+            })?;
         }
 
-        if let Some(path) = weight_sidecar.as_ref() {
+        if weight_scale != 1.0 && row_count != 0 {
             write!(writer, r#"],"weight":["#)?;
-            stream_file(writer, path)?;
+            let weight = weight_scale.to_string();
+            write_elements(writer, 0..row_count, |writer, _| {
+                writer.write_all(weight.as_bytes())
+            })?;
             write!(writer, "]")?;
-            remove_file_quiet(path);
         } else {
             write!(writer, r#"],"weight":null"#)?;
         }
-
-        debug_assert_eq!(
-            record_count, sample_len,
-            "spool records vs sample_len mismatch"
-        );
         write!(writer, r#","weightType":"samples","length":{row_count}}},"#)?;
         Ok(())
     }

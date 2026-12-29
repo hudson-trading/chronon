@@ -4,43 +4,90 @@ use std::io::{self, Read, Write};
 
 use super::state::ThreadState;
 use super::thread::ThreadData as InternalThreadData;
-use super::{StackIdx, ThreadKey};
+use super::{SampleRun, StackIdx, ThreadKey, ThreadStatus};
 use crate::collectors::spool::{
-    read_i32, read_u64, read_u64_opt, SpoolDir, SpoolRecord, ThreadSpool,
+    read_i32, read_u32, read_u64, read_u64_opt, SpoolDir, SpoolRecord, ThreadSpool,
 };
 
-const GECKO_THREAD_SPOOL_MAGIC: &[u8] = b"CHGTSPL3";
+// Limit pending offsets to 4 KiB per thread, even during a long sleep.
+const MAX_OFFSETS: usize = 1024;
 
-/// A single sample record, used both as in-flight pending state and as
-/// deserialized spool data.
-#[derive(Clone, Copy, Debug, Default)]
+/// One stack and its times. Only a deferred run lacks individual timestamps.
+#[derive(Default)]
 pub(super) struct SampleRecord {
-    // Delta from the previous run's end to this run's first observation.
-    delta_us: u64,
-    span_us: u64,
     pub(super) stack_idx: Option<StackIdx>,
-    weight: u64,
-    can_merge: bool,
+    times: SampleTimes,
+}
+
+enum SampleTimes {
+    Observed { first_us: u64, offsets: Vec<u32> },
+    Deferred(SampleRun),
+}
+
+impl Default for SampleTimes {
+    fn default() -> Self {
+        Self::Observed {
+            first_us: 0,
+            offsets: Vec::new(),
+        }
+    }
 }
 
 impl SampleRecord {
-    fn extend(&mut self, delta_us: u64, count: u64) {
-        debug_assert!(count > 0);
-        self.span_us = self.span_us.saturating_add(delta_us);
-        self.weight = self.weight.saturating_add(count);
+    // Keep the allocation when a stack change or a full block starts a new record.
+    fn take_offsets(&mut self) -> Vec<u32> {
+        match &mut self.times {
+            SampleTimes::Observed { offsets, .. } => {
+                offsets.clear();
+                std::mem::take(offsets)
+            }
+            SampleTimes::Deferred(_) => Vec::new(),
+        }
     }
 
-    /// Yield (delta in microseconds, weight) for the first and last samples.
-    /// Firefox uses neighboring timestamps to draw the activity graph.
-    pub(super) fn rows(&self) -> impl Iterator<Item = (u64, u64)> {
-        let first = (self.delta_us, self.weight.div_ceil(2));
-        let last = (self.weight > 1).then_some((self.span_us, self.weight / 2));
-        std::iter::once(first).chain(last)
+    fn append(&mut self, stack_idx: Option<StackIdx>, timestamp_us: u64) -> bool {
+        let SampleTimes::Observed { first_us, offsets } = &mut self.times else {
+            return false;
+        };
+        if self.stack_idx != stack_idx || offsets.len() == MAX_OFFSETS {
+            return false;
+        }
+        let Some(offset) = timestamp_us
+            .checked_sub(*first_us)
+            .and_then(|us| u32::try_from(us).ok())
+        else {
+            return false;
+        };
+        offsets.push(offset);
+        true
+    }
+
+    pub(super) fn count(&self) -> u64 {
+        match &self.times {
+            SampleTimes::Observed { offsets, .. } => offsets.len() as u64 + 1,
+            SampleTimes::Deferred(run) => run.count,
+        }
+    }
+
+    pub(super) fn timestamps(&self) -> impl Iterator<Item = u64> + '_ {
+        (0..self.count()).map(|index| match &self.times {
+            SampleTimes::Observed { first_us, offsets } => {
+                if index == 0 {
+                    *first_us
+                } else {
+                    first_us.saturating_add(u64::from(offsets[index as usize - 1]))
+                }
+            }
+            // A backward clock step has zero duration, but the actual end
+            // still sets the baseline for the next sample.
+            SampleTimes::Deferred(run) if index + 1 == run.count => run.last_timestamp_us,
+            SampleTimes::Deferred(run) => run.timestamp_at(index),
+        })
     }
 }
 
 impl SpoolRecord for SampleRecord {
-    const MAGIC: &'static [u8] = GECKO_THREAD_SPOOL_MAGIC;
+    const MAGIC: &'static [u8] = b"CHGTSPL5";
     const INVALID_MAGIC: &'static str = "invalid gecko thread spool header";
 
     fn write_to<W: Write>(&self, writer: &mut W) -> io::Result<()> {
@@ -50,26 +97,36 @@ impl SpoolRecord for SampleRecord {
             })?,
             None => -1,
         };
-        writer.write_all(&self.delta_us.to_le_bytes())?;
+        // A zero observed count introduces a deferred run.
+        let (first_us, count) = match &self.times {
+            SampleTimes::Observed { first_us, offsets } => (*first_us, offsets.len() as u32 + 1),
+            SampleTimes::Deferred(run) => (run.first_timestamp_us, 0),
+        };
+        writer.write_all(&first_us.to_le_bytes())?;
         writer.write_all(&stack.to_le_bytes())?;
-        writer.write_all(&self.weight.to_le_bytes())?;
-        if self.weight > 1 {
-            writer.write_all(&self.span_us.to_le_bytes())?;
+        writer.write_all(&count.to_le_bytes())?;
+        match &self.times {
+            SampleTimes::Observed { offsets, .. } => {
+                for offset in offsets {
+                    writer.write_all(&offset.to_le_bytes())?;
+                }
+            }
+            SampleTimes::Deferred(run) => {
+                writer.write_all(&run.last_timestamp_us.to_le_bytes())?;
+                writer.write_all(&run.count.to_le_bytes())?;
+            }
         }
         Ok(())
     }
 
     fn read_from<R: Read>(reader: &mut R, record: &mut Self) -> io::Result<bool> {
-        let Some(delta_us) = read_u64_opt(reader, "truncated gecko thread spool record (u64)")?
+        let Some(first_us) = read_u64_opt(reader, "truncated gecko thread spool record (u64)")?
         else {
             return Ok(false);
         };
-        record.delta_us = delta_us;
         record.stack_idx = match read_i32(reader)? {
             -1 => None,
-            value if value >= 0 => Some(StackIdx(u32::try_from(value).map_err(|_| {
-                io::Error::new(io::ErrorKind::InvalidData, "Gecko stack index exceeds u32")
-            })?)),
+            value if value >= 0 => Some(StackIdx(value as u32)),
             value => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -77,18 +134,35 @@ impl SpoolRecord for SampleRecord {
                 ));
             }
         };
-        record.weight = read_u64(reader)?;
-        record.span_us = match record.weight {
-            0 => {
+        let count = read_u32(reader)? as usize;
+        if count == 0 {
+            let last_timestamp_us = read_u64(reader)?;
+            let count = read_u64(reader)?;
+            if count < 2 {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
-                    "empty Gecko sample run",
-                ))
+                    "invalid Gecko sample run",
+                ));
             }
-            1 => 0,
-            _ => read_u64(reader)?,
-        };
-        record.can_merge = false;
+            record.times = SampleTimes::Deferred(SampleRun {
+                first_timestamp_us: first_us,
+                last_timestamp_us,
+                count,
+                status: ThreadStatus::empty(),
+            });
+        } else {
+            if count - 1 > MAX_OFFSETS {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "oversized Gecko sample block",
+                ));
+            }
+            let mut offsets = record.take_offsets();
+            for _ in 1..count {
+                offsets.push(read_u32(reader)?);
+            }
+            record.times = SampleTimes::Observed { first_us, offsets };
+        }
         Ok(true)
     }
 }
@@ -98,8 +172,6 @@ pub(super) struct GeckoThread {
     pub(super) data: InternalThreadData,
     pub(super) spool: Option<ThreadSpool<SampleRecord>>,
     pub(super) state: ThreadState,
-    pub(super) last_timestamp_us: Option<u64>,
-    pub(super) has_non_default_weight: bool,
 }
 
 impl GeckoThread {
@@ -108,86 +180,41 @@ impl GeckoThread {
             data: InternalThreadData::new(pid, tid, is_main),
             spool: None,
             state: ThreadState::default(),
-            last_timestamp_us: None,
-            has_non_default_weight: false,
         }
     }
 
-    pub(super) fn push_sample(
+    pub(super) fn push_run(
         &mut self,
         spool_dir: &SpoolDir,
         thread_key: ThreadKey,
-        timestamp_us: u64,
+        run: SampleRun,
         stack_idx: Option<StackIdx>,
-        can_merge: bool,
-    ) -> io::Result<usize> {
-        if self.spool.is_none() {
-            self.spool = Some(spool_dir.create_spool(format!("{thread_key}.samples"))?);
-        }
-
-        // A backward timestamp records a zero delta but still becomes the base
-        // for the next sample.
-        let delta_us = self.last_timestamp_us.map_or(timestamp_us, |previous_us| {
-            timestamp_us.saturating_sub(previous_us)
-        });
-        self.last_timestamp_us = Some(timestamp_us);
-        Ok(usize::from(
-            self.push_record(delta_us, stack_idx, can_merge)?,
-        ))
-    }
-
-    fn push_record(
-        &mut self,
-        delta_us: u64,
-        stack_idx: Option<StackIdx>,
-        can_merge: bool,
-    ) -> io::Result<bool> {
-        let spool = self
-            .spool
-            .as_mut()
-            .ok_or_else(|| io::Error::other("thread spool was not initialized"))?;
-        if spool.coalesce_pending_with(|pending| {
-            if can_merge && pending.can_merge && pending.stack_idx == stack_idx {
-                pending.extend(delta_us, 1);
-                self.has_non_default_weight |= pending.weight > 2;
-                true
-            } else {
-                false
-            }
-        })? {
-            return Ok(false);
-        }
-
-        spool.replace_pending_with(|_| SampleRecord {
-            delta_us,
-            span_us: 0,
-            stack_idx,
-            weight: 1,
-            can_merge,
-        })?;
-        Ok(true)
-    }
-
-    /// Extend the pending run without materializing its logical samples.
-    ///
-    /// This fails once the first record has left the pending slot.
-    pub(super) fn extend_last_sample(&mut self, timestamp_us: u64, count: u64) -> io::Result<()> {
-        let Some(previous) = self.last_timestamp_us.replace(timestamp_us) else {
-            return Err(io::Error::other("Gecko run has no first sample"));
+    ) -> io::Result<()> {
+        let spool = match &mut self.spool {
+            Some(spool) => spool,
+            None => self
+                .spool
+                .insert(spool_dir.create_spool(format!("{thread_key}.samples"))?),
         };
-        let delta_us = timestamp_us.saturating_sub(previous);
-        let spool = self
-            .spool
-            .as_mut()
-            .ok_or_else(|| io::Error::other("thread spool was not initialized"))?;
-        if spool.coalesce_pending_with(|pending| {
-            pending.extend(delta_us, count);
-            self.has_non_default_weight |= pending.weight > 2;
-            true
-        })? {
-            Ok(())
-        } else {
-            Err(io::Error::other("Gecko run was already flushed"))
+        if run.count == 1
+            && spool.coalesce_pending_with(|pending| {
+                pending.append(stack_idx, run.first_timestamp_us)
+            })?
+        {
+            return Ok(());
         }
+        spool.replace_pending_with(|previous| {
+            let mut record = previous.unwrap_or_default();
+            record.stack_idx = stack_idx;
+            if run.count == 1 {
+                record.times = SampleTimes::Observed {
+                    first_us: run.first_timestamp_us,
+                    offsets: record.take_offsets(),
+                };
+            } else {
+                record.times = SampleTimes::Deferred(run);
+            }
+            record
+        })
     }
 }
