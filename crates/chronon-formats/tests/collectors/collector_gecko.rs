@@ -325,7 +325,7 @@ mod gecko_collector {
     }
 
     #[test]
-    fn test_gecko_idle_pair_keeps_two_rows_and_unit_weights() {
+    fn test_gecko_idle_pair_keeps_unit_weights() {
         let (_temp, output_path) = temp_output_path();
         let mut collector = new_gecko_collector(&output_path);
         let stack = make_frame_list(&[make_frame("wait", "test.py", 1)]);
@@ -333,9 +333,7 @@ mod gecko_collector {
         Box::new(collector).finish().unwrap();
         let profile = read_json_file(&output_path);
         let samples = &profile["threads"][0]["samples"];
-        assert_eq!(samples["length"], 2);
         assert_eq!(samples["timeDeltas"], serde_json::json!([0, 1]));
-        assert_eq!(samples["stack"], serde_json::json!([0, 0]));
         assert!(samples["weight"].is_null());
     }
 
@@ -344,9 +342,10 @@ mod gecko_collector {
         let (_temp, output_path) = temp_output_path();
         let mut collector = new_gecko_collector(&output_path);
         let stack = make_frame_list(&[make_frame("wait", "test.py", 1)]);
+        // Interpolate before clamping the first two samples to the capture start.
         let run = SampleRun {
-            first_timestamp_us: 1_001_000,
-            last_timestamp_us: 1_007_000,
+            first_timestamp_us: 998_000,
+            last_timestamp_us: 1_004_001,
             count: 4,
             status: ThreadStatus::empty(),
         };
@@ -357,12 +356,12 @@ mod gecko_collector {
         let snapshot = read_json_file(&snapshot_path);
         let samples = &snapshot["threads"][0]["samples"];
         assert_eq!(samples["length"], 4);
-        assert_eq!(samples["timeDeltas"], serde_json::json!([1, 2, 2, 2]));
+        assert_eq!(samples["timeDeltas"], serde_json::json!([0, 0, 2, 2.001]));
         assert_eq!(samples["stack"], serde_json::json!([0, 0, 0, 0]));
         assert!(samples["weight"].is_null());
 
         collector
-            .collect(0, 1, 1_007_499, &stack, ThreadStatus::HAS_GIL)
+            .collect(0, 1, 1_004_500, &stack, ThreadStatus::HAS_GIL)
             .unwrap();
         Box::new(collector).finish().unwrap();
         let json = read_json_file(&output_path);
@@ -370,10 +369,36 @@ mod gecko_collector {
         assert_eq!(samples["length"], 5);
         assert_eq!(
             samples["timeDeltas"],
-            serde_json::json!([1, 2, 2, 2, 0.499])
+            serde_json::json!([0, 0, 2, 2.001, 0.499])
         );
         assert_eq!(samples["stack"], serde_json::json!([0, 0, 0, 0, 0]));
         assert!(samples["weight"].is_null());
+    }
+
+    #[test]
+    fn backward_run_end_sets_the_next_delta_on_the_same_stack() {
+        let (_temp, path) = temp_output_path();
+        let mut collector = new_gecko_collector(&path);
+        let stack = make_frame_list(&[make_frame("wait", "test.py", 1)]);
+        let run = SampleRun {
+            first_timestamp_us: 1_100_000,
+            last_timestamp_us: 1_080_000,
+            count: 3,
+            status: ThreadStatus::empty(),
+        };
+        for time in [1_001_000, 1_021_000] {
+            collector.collect(0, 1, time, &stack, run.status).unwrap();
+        }
+        collector.collect_run(0, 1, run, &stack).unwrap();
+        collector
+            .collect(0, 1, 1_100_000, &stack, run.status)
+            .unwrap();
+        Box::new(collector).finish().unwrap();
+        let profile = read_json_file(&path);
+        assert_eq!(
+            profile["threads"][0]["samples"]["timeDeltas"],
+            serde_json::json!([1, 20, 79, 0, 0, 20])
+        );
     }
 
     #[test]

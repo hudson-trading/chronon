@@ -92,17 +92,17 @@ impl ReplayStrategy for GeckoCollector {
             return Ok(());
         }
         let thread_key = ThreadKey::new(process_id, tid);
+        let thread =
+            self.threads
+                .get_mut(&thread_key)
+                .ok_or(GeckoReplayError::ThreadNotPrepared {
+                    process_id,
+                    thread_id: tid,
+                })?;
         let cache_key = (stack_id, thread_key);
         let stack_idx = if let Some(stack_idx) = state.thread_stacks.get(&cache_key) {
             *stack_idx
         } else {
-            let thread =
-                self.threads
-                    .get_mut(&thread_key)
-                    .ok_or(GeckoReplayError::ThreadNotPrepared {
-                        process_id,
-                        thread_id: tid,
-                    })?;
             let frame_data = stack
                 .iter()
                 .map(|&frame_idx| &state.frames[frame_idx as usize]);
@@ -112,8 +112,9 @@ impl ReplayStrategy for GeckoCollector {
         };
 
         for sample in samples {
-            let elapsed_us = sample.timestamp_us.saturating_sub(self.start_timestamp_us);
-            self.add_sample_with_stack_idx(thread_key, elapsed_us, stack_idx)?;
+            let run = SampleRun::single(sample.timestamp_us, sample.status);
+            thread.push_run(&self.spool_dir, thread_key, run, stack_idx)?;
+            self.sample_count = self.sample_count.saturating_add(1);
         }
         Ok(())
     }

@@ -1588,8 +1588,10 @@ Each thread has its own timeline, with markers that show when it held the GIL, r
 on a CPU, or collected garbage. Drag across the timeline to select a time range.
 The call tree and the flamegraph then show only that part of the capture.
 
-Chronon stores each captured sample at its timestamp, so timeline width and
-selection counts follow the samples you took.
+Each sample has its own point on the timeline, even when a thread is idle.
+On Linux, a thread can take several sampling intervals to stop. In that case,
+Chronon estimates the times of the samples between the first and last observations
+by spacing them evenly.
 
 With the default sampler, omit `--mode` or use `--mode wall` for Gecko output,
 because the GIL, CPU, and GC markers need the full state of every thread.

@@ -135,6 +135,15 @@ pub struct SampleRun {
 }
 
 impl SampleRun {
+    fn single(timestamp_us: u64, status: ThreadStatus) -> Self {
+        Self {
+            first_timestamp_us: timestamp_us,
+            last_timestamp_us: timestamp_us,
+            count: 1,
+            status,
+        }
+    }
+
     fn timestamp_at(self, index: u64) -> u64 {
         let span = self
             .last_timestamp_us

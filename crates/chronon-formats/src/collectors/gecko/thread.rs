@@ -150,7 +150,6 @@ pub(super) struct ThreadData {
     pub(super) pid: i32,
     pub(super) tid: u64,
     pub(super) is_main: bool,
-    pub(super) sample_len: usize,
 
     pub(super) stack_table: StackTable,
     pub(super) frame_table: FrameTable,
@@ -191,7 +190,6 @@ impl ThreadData {
             pid,
             tid,
             is_main,
-            sample_len: 0,
             stack_table: StackTable::new(),
             frame_table: FrameTable::new(),
             func_table: FuncTable::new(),

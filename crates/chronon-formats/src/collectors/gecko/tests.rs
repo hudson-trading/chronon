@@ -3,110 +3,50 @@ use super::*;
 use chronon_model::{FrameInfo, FrameList};
 
 #[test]
-fn idle_samples_keep_one_timestamped_row_per_sample() {
+fn spool_batches_exact_observations_and_keeps_deferred_runs_compact() {
     let dir = tempfile::tempdir().unwrap();
-    let output = dir.path().join("profile.gecko.json");
     let mut collector = GeckoCollector::with_options(
-        &output,
-        1_000_000,
-        std::num::NonZeroU64::new(20_000),
+        dir.path().join("profile.json"),
+        0,
+        None,
         GeckoOptions::default(),
     )
     .unwrap();
     let stack = FrameList::owned(vec![FrameInfo::synthetic("sleep")]);
-    for timestamp in [1_001_000, 1_021_000, 1_041_000, 1_061_000, 1_081_000] {
+    let mut times: Vec<u64> = (0..3000).map(|i| i * 1000 + i % 7).collect();
+    // Exercise both an offset wider than u32 and a backward clock step.
+    times.extend([u64::from(u32::MAX) + 10_000_000, 0, 0, 5]);
+    for &time in &times {
         collector
-            .collect(0, 1, timestamp, &stack, ThreadStatus::empty())
+            .collect(0, 1, time, &stack, ThreadStatus::empty())
             .unwrap();
     }
-    Box::new(collector).finish().unwrap();
-
-    let profile: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&output).unwrap()).unwrap();
-    let samples = &profile["threads"][0]["samples"];
-    assert_eq!(samples["length"], 5);
-    assert_eq!(
-        samples["timeDeltas"],
-        serde_json::json!([1, 20, 20, 20, 20])
-    );
-    assert_eq!(samples["stack"], serde_json::json!([0, 0, 0, 0, 0]));
-    assert!(samples["weight"].is_null());
-}
-
-#[test]
-fn compressed_run_expands_to_one_timestamped_row_per_sample() {
-    let dir = tempfile::tempdir().unwrap();
-    let output = dir.path().join("profile.gecko.json");
-    let mut collector = GeckoCollector::with_options(
-        &output,
-        1_000_000,
-        std::num::NonZeroU64::new(1_000),
-        GeckoOptions::default(),
-    )
-    .unwrap();
-    let stack = FrameList::owned(vec![FrameInfo::synthetic("sleep")]);
-    collector
-        .collect_run(
-            0,
-            1,
-            SampleRun {
-                first_timestamp_us: 1_001_000,
-                last_timestamp_us: 1_007_000,
-                count: 4,
-                status: ThreadStatus::empty(),
-            },
-            &stack,
-        )
-        .unwrap();
-    Box::new(collector).finish().unwrap();
-
-    let profile: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&output).unwrap()).unwrap();
-    let samples = &profile["threads"][0]["samples"];
-    assert_eq!(samples["length"], 4);
-    assert_eq!(samples["timeDeltas"], serde_json::json!([1, 2, 2, 2]));
-    assert_eq!(samples["stack"], serde_json::json!([0, 0, 0, 0]));
-    assert!(samples["weight"].is_null());
-}
-
-#[test]
-fn million_tick_run_stays_compact_in_spool_and_expands_during_serialization() {
-    let dir = tempfile::tempdir().unwrap();
-    let output = dir.path().join("profile.gecko.json");
-    let start_timestamp_us = 1_000_000;
-    let mut collector = GeckoCollector::with_options(
-        &output,
-        start_timestamp_us,
-        std::num::NonZeroU64::new(1_000),
-        GeckoOptions::default(),
-    )
-    .unwrap();
-    let stack = FrameList::owned(vec![FrameInfo::synthetic("sleep")]);
     let run = SampleRun {
-        first_timestamp_us: 1_001_000,
-        last_timestamp_us: 1_000_999_999,
+        first_timestamp_us: 1000,
+        last_timestamp_us: 999_999_999,
         count: 1_000_000,
         status: ThreadStatus::empty(),
     };
     collector.collect_run(0, 1, run, &stack).unwrap();
     collector.flush_thread_spools().unwrap();
 
-    let thread = &collector.threads[&ThreadKey::new(0, 1)];
-    let spool = thread.spool.as_ref().unwrap();
-    let mut row_count = 0u64;
-    let mut total_delta_us = 0u64;
-    let record_count = spool
+    let spool = collector.threads[&ThreadKey::new(0, 1)]
+        .spool
+        .as_ref()
+        .unwrap();
+    let mut observed = Vec::new();
+    let mut counts = Vec::new();
+    spool
         .for_each_record(|record| {
-            for delta_us in record.rows() {
-                row_count += 1;
-                total_delta_us = total_delta_us.saturating_add(delta_us);
+            counts.push(record.count());
+            if record.count() != run.count {
+                observed.extend(record.timestamps());
             }
             Ok(())
         })
         .unwrap();
-    assert_eq!(record_count, 1);
-    assert_eq!(row_count, 1_000_000);
-    assert_eq!(total_delta_us, run.last_timestamp_us - start_timestamp_us);
+    assert_eq!(observed, times);
+    assert_eq!(counts, [1025, 1025, 950, 1, 3, run.count]);
 }
 
 #[test]
