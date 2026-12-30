@@ -319,10 +319,22 @@ impl<'a, P: ProcessMemory> FrameWalker<'a, P> {
     ) -> Result<Option<MissCause>> {
         debug_assert!(self.chunks.is_empty());
         let copy_top = self.snapshot_chunks_if_needed();
-        if copy_top.is_some_and(|top| top != expected.frame) {
+        if let Some(top) = copy_top.filter(|&top| top != expected.frame) {
             // A may have returned before the bookmark write, which no reread
-            // can see. Walking from NULL makes the sample incomplete.
-            self.ctx.initial_frame = FrameAddr::NULL;
+            // can see. One copied chunk still gives a consistent uncached walk
+            // if every frame through the base stays inside it; otherwise walk
+            // from NULL so the sample is retried as incomplete.
+            if top == self.ctx.base_frame {
+                self.ctx.initial_frame = top;
+            } else if !top.is_null()
+                && self.chunks.len() == 1
+                && super::chunks::find_frame_in_chunks(&self.chunks, top).is_some()
+            {
+                self.ctx.initial_frame = top;
+                self.chunks_only = true;
+            } else {
+                self.ctx.initial_frame = FrameAddr::NULL;
+            }
             return Ok(Some(MissCause::TopMoved));
         }
         let cause = match self.reread_bookmark_and_top(site) {

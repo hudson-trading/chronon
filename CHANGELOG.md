@@ -14,6 +14,8 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 - Gecko profiles keep every idle sample instead of merging a run into weighted
   rows, so Firefox Profiler shows the real timeline duration and selections
   count individual samples.
+- On CPython 3.15, frame caching no longer retries or drops samples when fast
+  function calls move the top frame before a single stack chunk is copied.
 
 ## 0.18.0 - 2026-12-27
 

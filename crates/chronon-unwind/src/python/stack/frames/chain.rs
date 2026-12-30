@@ -27,6 +27,8 @@ pub(in crate::python::stack) struct FrameWalker<'a, P: ProcessMemory> {
     pub(super) owner_tstate: ThreadStateAddr,
     pub(super) top_frame_snapshot: Option<FrameSnapshot>,
     pub(super) buffer: FrameWalkBuffer,
+    /// Require every non-base frame to come from `chunks` without live reads.
+    pub(super) chunks_only: bool,
     track_entry_frames: bool,
     /// First emitted Python frame still waiting for its native entry address.
     pub(super) current_group_start: Option<usize>,
@@ -53,6 +55,7 @@ impl<'a, P: ProcessMemory> FrameWalker<'a, P> {
             owner_tstate,
             top_frame_snapshot,
             buffer,
+            chunks_only: false,
             track_entry_frames,
             current_group_start: None,
             imports,
@@ -126,6 +129,7 @@ enum FrameStep {
         caller: FrameAddr,
         reason: FrameSkipReason,
     },
+    OutsideChunk,
 }
 
 // Typical stacks are under 100 frames. This catches circular chains or corrupt
@@ -191,14 +195,42 @@ impl<'a, P: ProcessMemory> FrameWalker<'a, P> {
         } else {
             match parse_frame_from_chunks(self.state, frame_addr, &self.chunks) {
                 Ok(Some(result)) => result,
-                Ok(None) | Err(_) => parse_frame_object_or_snapshot(
-                    self.state,
-                    frame_addr,
-                    self.top_frame_snapshot.as_ref(),
-                )
-                .with_context(|| {
-                    format!("failed to parse frame at 0x{:x}", frame_addr.as_usize())
-                })?,
+                Ok(None) | Err(_) => {
+                    if self.chunks_only {
+                        // A C-stack entry shim sits between the bottom chunk
+                        // frame and `base_frame`. Allow only a skipped root
+                        // shim whose caller is `base_frame`; any user frame,
+                        // heap generator frame, or re-entrant C callback shim
+                        // outside the copied chunk is unanchored.
+                        let Ok(live) = parse_frame_object_or_snapshot(
+                            self.state,
+                            frame_addr,
+                            self.top_frame_snapshot.as_ref(),
+                        ) else {
+                            return Ok(FrameStep::OutsideChunk);
+                        };
+                        let is_root_shim = !self.ctx.base_frame.is_null()
+                            && live.next_frame_addr == self.ctx.base_frame
+                            && matches!(
+                                live.frame_result,
+                                Err(FrameSkipReason::InterpreterOwned
+                                    | FrameSkipReason::NullCodeObject)
+                            );
+                        if !is_root_shim {
+                            return Ok(FrameStep::OutsideChunk);
+                        }
+                        live
+                    } else {
+                        parse_frame_object_or_snapshot(
+                            self.state,
+                            frame_addr,
+                            self.top_frame_snapshot.as_ref(),
+                        )
+                        .with_context(|| {
+                            format!("failed to parse frame at 0x{:x}", frame_addr.as_usize())
+                        })?
+                    }
+                }
             }
         };
 
@@ -318,6 +350,14 @@ impl<'a, P: ProcessMemory> FrameWalker<'a, P> {
                         reason
                     );
                     caller
+                }
+                FrameStep::OutsideChunk => {
+                    self.state
+                        .record_sample_error(SampleErrorKind::FrameChainIncomplete);
+                    return Ok(WalkOutcome::MissingExpectedBase {
+                        expected_base: self.ctx.base_frame,
+                        got: frame_addr,
+                    });
                 }
             };
             frame_addr = caller;
