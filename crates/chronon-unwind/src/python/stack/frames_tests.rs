@@ -561,3 +561,226 @@ fn raced_sample_is_kept_instead_of_retried() {
     assert!(!state.handle.return_on_chunk_read.get());
     assert_eq!(names(collect(state).unwrap()), ["leaf", "middle", "outer"]);
 }
+
+#[test]
+fn top_moved_before_chunk_copy_keeps_single_chunk_sample_instead_of_retrying() {
+    use crate::cache::{FrameBookmark, MissCause, PythonCaches};
+    use crate::python::stack::bookmark::BookmarkOffsets;
+    use chronon_process::{ProcessMemory, StructOffset};
+    use chronon_python_engine::intern::CodeMeta;
+    use chronon_python_engine::offsets::{PY_DATA_STACK_CHUNK_SIZE, STACK_CHUNK_SIZE_OFFSET};
+    use chronon_test_support::MockProcess;
+    use std::cell::Cell;
+
+    const TSTATE: usize = 0x1000;
+    const BASE: usize = 0x1080;
+    const CHUNK: usize = 0x3000;
+    const LEAF: usize = 0x3100;
+    const MIDDLE: usize = 0x3200;
+    const OUTER: usize = 0x3300;
+    const NEW_LEAF: usize = 0x3400;
+    const GEN_LEAF: usize = 0x3500;
+    const CALLBACK_LEAF: usize = 0x3600;
+    const HEAP_GEN: usize = 0x7000;
+    const ENTRY_SHIM: usize = 0x7800;
+    const REENTRANT_SHIM: usize = 0x7900;
+    const BOOKMARK: usize = 40;
+    const SEQUENCE: usize = 48;
+
+    struct MovingTopOnBookmarkWrite {
+        memory: MockProcess,
+        next_top_on_write: Cell<Option<usize>>,
+    }
+    impl ProcessMemory for MovingTopOnBookmarkWrite {
+        fn read(&self, addr: RemoteAddress, buf: &mut [u8]) -> chronon_process::Result<()> {
+            self.memory.read(addr, buf)
+        }
+        fn write(&self, addr: RemoteAddress, data: &[u8]) -> chronon_process::Result<()> {
+            self.memory.write(addr, data)?;
+            if let Some(new_top) = self.next_top_on_write.take() {
+                // Model the initial top returning (and optionally calling a new
+                // leaf) before `copy_stack_chunks` reads `current_frame`.
+                self.memory
+                    .write(RemoteAddress::new(TSTATE), &new_top.to_ne_bytes())?;
+            }
+            Ok(())
+        }
+        fn pid(&self) -> chronon_process::Pid {
+            self.memory.pid()
+        }
+        #[cfg(target_os = "macos")]
+        fn task(&self) -> mach2::mach_types::task_t {
+            0
+        }
+    }
+
+    let mut offsets = chronon_python_engine::offsets::test_support::thread_debug_offsets();
+    offsets.thread_state.last_profiled_frame = Some(StructOffset::new(BOOKMARK));
+    offsets.thread_state.last_profiled_frame_seq = Some(StructOffset::new(SEQUENCE));
+    let memory = MockProcess::new(1);
+    memory.set_value(TSTATE, [LEAF, 0, 42, CHUNK, 0x2000, 0, 7]);
+
+    let mut chunk = vec![0; PY_DATA_STACK_CHUNK_SIZE];
+    chunk[STACK_CHUNK_SIZE_OFFSET..STACK_CHUNK_SIZE_OFFSET + 8]
+        .copy_from_slice(&PY_DATA_STACK_CHUNK_SIZE.to_ne_bytes());
+    for (frame, code, caller) in [
+        (LEAF, 0x8000usize, MIDDLE),
+        (MIDDLE, 0x9000, OUTER),
+        (OUTER, 0xa000, ENTRY_SHIM),
+        (NEW_LEAF, 0xb000, MIDDLE),
+        (GEN_LEAF, 0xb000, HEAP_GEN),
+        (CALLBACK_LEAF, 0xb000, REENTRANT_SHIM),
+    ] {
+        let index = frame - CHUNK;
+        chunk[index..index + 8].copy_from_slice(&code.to_ne_bytes());
+        chunk[index + 8..index + 16].copy_from_slice(&caller.to_ne_bytes());
+    }
+    memory.set_memory(CHUNK, &chunk);
+    // Out-of-chunk caller (e.g. a heap-allocated generator frame).
+    let mut heap_frame = [0u8; chronon_python_engine::constants::SIZEOF_INTERP_FRAME];
+    heap_frame[0..8].copy_from_slice(&0x9000usize.to_ne_bytes());
+    heap_frame[8..16].copy_from_slice(&OUTER.to_ne_bytes());
+    memory.set_memory(HEAP_GEN, &heap_frame);
+    // Out-of-chunk null-code root C-stack entry shim linking OUTER to BASE.
+    let mut shim_frame = [0u8; chronon_python_engine::constants::SIZEOF_INTERP_FRAME];
+    shim_frame[8..16].copy_from_slice(&BASE.to_ne_bytes());
+    memory.set_memory(ENTRY_SHIM, &shim_frame);
+    // Out-of-chunk re-entrant C callback shim whose caller is MIDDLE (!= BASE).
+    let mut reentrant_shim = [0u8; chronon_python_engine::constants::SIZEOF_INTERP_FRAME];
+    reentrant_shim[8..16].copy_from_slice(&MIDDLE.to_ne_bytes());
+    memory.set_memory(REENTRANT_SHIM, &reentrant_shim);
+
+    let mut unwinder = crate::unwinder::RemoteUnwinder::new_for_test(
+        MovingTopOnBookmarkWrite {
+            memory,
+            next_top_on_write: Cell::new(None),
+        },
+        offsets,
+    )
+    .unwrap();
+    let state = &mut unwinder.state;
+    state.caches = PythonCaches::new(state.runtime, Some(Default::default()));
+    let (interner, code_table) = state.caches.intern_state_mut();
+    for (code, name) in [
+        (0x8000, "leaf"),
+        (0x9000, "middle"),
+        (0xa000, "outer"),
+        (0xb000, "new_leaf"),
+    ] {
+        let meta = CodeMeta {
+            func_name: interner.intern(name).unwrap(),
+            file_name: interner.intern("race.py").unwrap(),
+            basename_start: 0,
+            first_lineno: 1,
+            linetable: [].into(),
+            addr_code_adaptive: RemoteAddress::new(0),
+        };
+        code_table.insert(CodeObjectAddr::new(code), meta).unwrap();
+    }
+
+    let collect = |state: &mut crate::unwinder::RemoteUnwinderState<MovingTopOnBookmarkWrite>| {
+        let snapshot: [usize; 7] = state.handle.read_value(RemoteAddress::new(TSTATE)).unwrap();
+        collect_frames(
+            state,
+            FrameWalkContext {
+                track_entry_frames: false,
+                initial_frame: addr(snapshot[0]),
+                base_frame: addr(BASE),
+                gc_frame: FrameAddr::NULL,
+                thread_id: NativeThreadId::try_from(42u64).unwrap(),
+            },
+            ThreadStateAddr::new(TSTATE),
+            None,
+            Some(FrameReuseInput {
+                offsets: BookmarkOffsets {
+                    frame: StructOffset::new(BOOKMARK),
+                    sequence: StructOffset::new(SEQUENCE),
+                },
+                bookmark: FrameBookmark {
+                    frame: addr(snapshot[5]),
+                    sequence: snapshot[6],
+                },
+            }),
+        )
+    };
+    let names = |result: CollectedFrames| {
+        let CollectedFrames::Complete(frames) = result else {
+            panic!("expected complete single-chunk stack, got incomplete")
+        };
+        frames
+            .iter()
+            .map(|f| f.func_name.to_string())
+            .collect::<Vec<_>>()
+    };
+
+    // 1. Top moves from LEAF to NEW_LEAF inside the same single stack chunk
+    // before `copy_stack_chunks` runs: keep the fresh snapshot without caching.
+    state.handle.next_top_on_write.set(Some(NEW_LEAF));
+    assert_eq!(
+        names(collect(state).unwrap()),
+        ["new_leaf", "middle", "outer"]
+    );
+    let stats = state.caches.frame_cache().unwrap().stats();
+    assert_eq!(stats.cause(MissCause::TopMoved), 1);
+    assert_eq!(stats.cause(MissCause::WalkIncomplete), 0);
+    assert!(
+        state
+            .caches
+            .frame_cache()
+            .unwrap()
+            .predicted_top_frame(ThreadStateAddr::new(TSTATE))
+            .is_none(),
+        "unconfirmed walk must not populate the frame cache"
+    );
+
+    // 2. Top returns all the way to the base sentinel before `copy_stack_chunks`:
+    // return an empty complete stack instead of retrying.
+    state
+        .handle
+        .memory
+        .set_value(TSTATE, [LEAF, 0, 42, CHUNK, 0x2000, 0, 8]);
+    state.handle.next_top_on_write.set(Some(BASE));
+    assert!(names(collect(state).unwrap()).is_empty());
+    let stats = state.caches.frame_cache().unwrap().stats();
+    assert_eq!(stats.cause(MissCause::TopMoved), 2);
+    assert_eq!(stats.cause(MissCause::WalkIncomplete), 0);
+
+    // 3. If the moved top walks out of the copied chunk into a live heap frame
+    // (such as a generator), reject the unanchored walk as incomplete.
+    state
+        .handle
+        .memory
+        .set_value(TSTATE, [LEAF, 0, 42, CHUNK, 0x2000, 0, 9]);
+    state.handle.next_top_on_write.set(Some(GEN_LEAF));
+    match collect(state).unwrap() {
+        CollectedFrames::Incomplete { reason, .. } => {
+            assert_eq!(reason.expected_base, BASE);
+            assert_eq!(reason.actual, HEAP_GEN);
+        }
+        CollectedFrames::Complete(_) => {
+            panic!("unanchored walk across an out-of-chunk frame must be rejected")
+        }
+    }
+    let stats = state.caches.frame_cache().unwrap().stats();
+    assert_eq!(stats.cause(MissCause::WalkIncomplete), 1);
+
+    // 4. An out-of-chunk re-entrant C callback shim (whose caller is MIDDLE
+    // rather than BASE) must also be rejected so live C-stack shims cannot
+    // splice frames across a callback boundary.
+    state
+        .handle
+        .memory
+        .set_value(TSTATE, [LEAF, 0, 42, CHUNK, 0x2000, 0, 10]);
+    state.handle.next_top_on_write.set(Some(CALLBACK_LEAF));
+    match collect(state).unwrap() {
+        CollectedFrames::Incomplete { reason, .. } => {
+            assert_eq!(reason.expected_base, BASE);
+            assert_eq!(reason.actual, REENTRANT_SHIM);
+        }
+        CollectedFrames::Complete(_) => {
+            panic!("unanchored walk across a re-entrant C callback shim must be rejected")
+        }
+    }
+    let stats = state.caches.frame_cache().unwrap().stats();
+    assert_eq!(stats.cause(MissCause::WalkIncomplete), 2);
+}
