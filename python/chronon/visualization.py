@@ -118,6 +118,11 @@ def _format_percentage(pct: float) -> tuple[str, str]:
         return (pct_str, "pct-low")
 
 
+def _char_offset(line_utf8: bytes, byte_offset: int) -> int:
+    """Convert a UTF-8 byte offset, as CPython counts columns, to a string index."""
+    return len(line_utf8[:byte_offset].decode("utf-8", errors="ignore"))
+
+
 def _format_time(microseconds: int) -> str:
     """Format time in human-readable units."""
     if microseconds < 1000:
@@ -394,13 +399,18 @@ def render_heatmap_html(
         if has_line_opcodes and line_content:
             # Collect all highlights: [(col, end_col, is_specialized, count)]
             highlights = []
+            line_utf8 = line_content.encode("utf-8")
             for opcode, data in line_opcodes[lineno].items():
                 is_specialized = opcode in opcode_deopt
                 for pos_key, count in data["positions"].items():
                     # pos_key is "col,end_col" string from Rust
                     col, end_col = map(int, pos_key.split(","))
-                    if col >= 0 and end_col > col:
-                        highlights.append((col, end_col, is_specialized, count))
+                    if not 0 <= col < end_col <= len(line_utf8):
+                        continue
+                    start = _char_offset(line_utf8, col)
+                    end = _char_offset(line_utf8, end_col)
+                    if end > start:
+                        highlights.append((start, end, is_specialized, count))
 
             if highlights:
                 highlights.sort(key=lambda x: (x[0], -x[1]))
@@ -409,7 +419,7 @@ def render_heatmap_html(
                 while i < len(line_content):
                     found_highlight = None
                     for h in highlights:
-                        if h[0] == i and h[1] <= len(line_content):
+                        if h[0] == i:
                             found_highlight = h
                             break
                     if found_highlight:

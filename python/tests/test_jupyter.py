@@ -23,7 +23,8 @@ def test_heatmap_html_preserves_opcode_data_and_unicode_highlights(
                 line=1,
                 opcode=44,
                 count=2,
-                positions=[SimpleNamespace(column=1, end_column=4, count=2)],
+                # UTF-8 byte offsets: "é" takes two bytes.
+                positions=[SimpleNamespace(column=2, end_column=5, count=2)],
             )
         ],
         runtime_stats=SimpleNamespace(
@@ -48,7 +49,7 @@ def test_heatmap_html_preserves_opcode_data_and_unicode_highlights(
         'é<&"😀', cast(Any, profile), "test.py"
     )
 
-    opcode_json = json.dumps({"44": {"count": 2, "positions": {"1,4": 2}}})
+    opcode_json = json.dumps({"44": {"count": 2, "positions": {"2,5": 2}}})
     highlight = 'é<span class="code-highlight specialized">&lt;&amp;&quot;</span>😀'
     assert f'data-opcodes="{html.escape(opcode_json, quote=True)}"' in rendered
     assert f'data-spec-code="{html.escape(highlight, quote=True)}"' in rendered
