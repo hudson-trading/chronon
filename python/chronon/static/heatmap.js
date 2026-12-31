@@ -154,29 +154,31 @@
 
         highlights.sort((a, b) => b.col - a.col);
 
-        const chars = [...originalText];
+        // CPython counts columns in UTF-8 bytes.
+        const bytes = new TextEncoder().encode(originalText);
+        const decode = (start, end) => new TextDecoder().decode(bytes.subarray(start, end));
         const segments = [];
         let cursor = 0;
 
         highlights
             .map(h => ({
                 col: Math.max(0, h.col),
-                endCol: Math.min(chars.length, h.endCol)
+                endCol: Math.min(bytes.length, h.endCol)
             }))
             .filter(h => h.endCol > h.col)
             .sort((a, b) => a.col - b.col)
             .forEach(h => {
                 if (h.col < cursor) return;
                 if (h.col > cursor) {
-                    segments.push(escapeHtml(chars.slice(cursor, h.col).join('')));
+                    segments.push(escapeHtml(decode(cursor, h.col)));
                 }
                 const highlightClass = 'code-highlight' + (specialized ? ' specialized' : '') + (hot ? ' hot' : '');
-                segments.push('<span class="' + highlightClass + '">' + escapeHtml(chars.slice(h.col, h.endCol).join('')) + '</span>');
+                segments.push('<span class="' + highlightClass + '">' + escapeHtml(decode(h.col, h.endCol)) + '</span>');
                 cursor = h.endCol;
             });
 
-        if (cursor < chars.length) {
-            segments.push(escapeHtml(chars.slice(cursor).join('')));
+        if (cursor < bytes.length) {
+            segments.push(escapeHtml(decode(cursor)));
         }
 
         codeEl.innerHTML = segments.join('');
