@@ -11,6 +11,8 @@ page](https://hudson-trading.github.io/chronon/changelog/).
 
 ### Fixed
 
+- The `%%profile` heatmap counts a line once per sample in the cumulative view,
+  so recursion no longer inflates its time and percentage.
 - Gecko profiles keep every idle sample instead of merging a run into weighted
   rows, so Firefox Profiler shows the real timeline duration and selections
   count individual samples.
