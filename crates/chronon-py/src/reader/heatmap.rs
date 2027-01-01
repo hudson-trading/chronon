@@ -11,7 +11,7 @@ use chronon_formats::output::formatting::{
 };
 use pyo3::prelude::*;
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 type OpcodePositionCounts = HashMap<(i32, i32), u64>;
 type OpcodeStat = (u64, OpcodePositionCounts);
@@ -73,6 +73,7 @@ struct HeatmapState {
     collapsed_all: HashMap<String, u64>,
     collapsed_anchor: HashMap<String, u64>,
     stack_buf: String,
+    sample_lines: HashSet<i32>,
 }
 
 fn update_opcode_rows(opcode_rows: &mut LineOpcodeMap, top: &ResolvedFrame<'_>) {
@@ -96,8 +97,14 @@ fn update_line_and_opcode_stats(
     ctx: &HeatmapContext<'_>,
     resolved_frames: &[ResolvedFrame<'_>],
 ) {
+    state.sample_lines.clear();
     for frame in resolved_frames {
-        if ctx.source.matches(frame.file_name) && frame.line > 0 {
+        // Recursion can put a line on the stack more than once. Count it once
+        // per sample.
+        if ctx.source.matches(frame.file_name)
+            && frame.line > 0
+            && state.sample_lines.insert(frame.line)
+        {
             *state.cumulative_by_line.entry(frame.line).or_insert(0) += ctx.sample_interval_us;
         }
     }
@@ -428,5 +435,35 @@ mod tests {
 
         // Top frame is invalid (-1), so self map should remain empty.
         assert!(state.self_by_line.is_empty());
+    }
+
+    #[test]
+    fn recursive_lines_count_each_sample_once() {
+        let ctx = HeatmapContext {
+            source: SourceFile::new("target.py"),
+            anchor: None,
+            thread_id: None,
+            sample_interval_us: 1000,
+        };
+        let mut state = HeatmapState::default();
+        let recursive = [
+            python_frame("target.py", "recurse", 3),
+            python_frame("target.py", "recurse", 2),
+            python_frame("target.py", "recurse", 2),
+            python_frame("target.py", "<module>", 5),
+        ];
+        let flat = [
+            python_frame("target.py", "recurse", 2),
+            python_frame("target.py", "<module>", 5),
+        ];
+
+        update_line_and_opcode_stats(&mut state, &ctx, &recursive);
+        update_line_and_opcode_stats(&mut state, &ctx, &flat);
+
+        assert_eq!(
+            state.cumulative_by_line,
+            HashMap::from([(2, 2000), (3, 1000), (5, 2000)])
+        );
+        assert_eq!(state.self_by_line, HashMap::from([(2, 1000), (3, 1000)]));
     }
 }
